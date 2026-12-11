@@ -4642,10 +4642,13 @@ export class TaskView extends ItemView {
             if (tab === "check-items-tab" && currentTask.items && currentTask.items.length > 0) {
                 window.setTimeout(() => checkSection.scrollIntoView({ block: "nearest" }), 60);
             }
-            setTimeout(() => {
-                titleInput.focus();
-                titleInput.select();
-            }, 100);
+            // 移动端用虚拟键盘时，不要自动聚焦/选中标题，避免展开任务就呼出键盘
+            if (!Platform.isMobile) {
+                setTimeout(() => {
+                    titleInput.focus();
+                    titleInput.select();
+                }, 100);
+            }
         }
     }
 
