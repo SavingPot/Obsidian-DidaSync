@@ -1,4 +1,4 @@
-import { Modal } from "obsidian";
+import { Modal, Notice } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { SyncFailureDetail, SyncResult } from "../types";
 
@@ -43,7 +43,18 @@ export class SyncFailureModal extends Modal {
             }
         }
 
-        const close = contentEl.createEl("button", { text: this.plugin.t("modal.syncFailure.close") });
+        const actions = contentEl.createDiv("dida-sync-failure-actions");
+        const retry = actions.createEl("button", {
+            text: this.plugin.t("modal.syncFailure.retry"),
+            cls: "mod-cta"
+        });
+        retry.addEventListener("click", async () => {
+            retry.disabled = true;
+            const count = await this.plugin.retryFailedSyncOperations();
+            this.close();
+            if (!count) new Notice(this.plugin.t("modal.syncFailure.retryNone"));
+        });
+        const close = actions.createEl("button", { text: this.plugin.t("modal.syncFailure.close") });
         close.addEventListener("click", () => this.close());
     }
 

@@ -174,9 +174,15 @@
     justify-content: space-between;
     align-items: center;
     margin-bottom: 2px;
+    padding-top: 2px;
     padding-bottom: 2px;
     border-bottom: 1px solid var(--background-modifier-border);
     gap: 16px;
+    /* 滚动时标题栏固定，不跟着列表一起滚走 */
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--background-primary);
 }
 
 .dida-task-header h3 {
@@ -6231,6 +6237,12 @@ label+.dida-project-select {
 .dida-sync-failure-modal .dida-sync-failure-summary {
     color: var(--text-muted);
     margin-bottom: 0.75em;
+}
+
+.dida-sync-failure-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
 }
 
 .dida-sync-failure-list {

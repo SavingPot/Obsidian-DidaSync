@@ -320,6 +320,11 @@ export class TaskSyncService {
         await this.plugin.saveSettings();
     }
 
+    /** 失败明细里的“重试”按钮用：重置失败记录，让下一轮同步重新发送。 */
+    async retryFailedOperations(): Promise<number> {
+        return this.outbox.resetFailures();
+    }
+
     async markOperationFailed(task: DidaTask, error: any) {
         const operation = this.outbox.findForTask(task);
         if (operation) await this.outbox.markFailed(operation, error);

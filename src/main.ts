@@ -2200,6 +2200,13 @@ export default class DidaSyncPlugin extends Plugin {
         new SyncFailureModal(this.app, this, result).open();
     }
 
+    /** 同步失败明细里的“重试失败项”：重置卡住的队列后立刻再同步一次。 */
+    async retryFailedSyncOperations(): Promise<number> {
+        const count = await this.syncManager.retryFailedOperations();
+        if (count > 0) await this.safeManualSync();
+        return count;
+    }
+
     async manualSync() {
         if (await this.checkPluginStatusAndNotify()) {
             return this.runIntegratedSync({ silentNotes: false, noteSyncSource: "manual" });
