@@ -383,9 +383,12 @@ export class TimelineViewModal {
         const tasks = this.plugin.settings.tasks || [];
         const target = new Date(date);
         target.setHours(0, 0, 0, 0);
+        // 时间线视图同样遵循“在日历中显示已完成任务”的设置
+        const showCompleted = this.plugin.settings.defaultShowCompletedInCalendar === true;
 
         return tasks.filter(t => {
             if (!t.dueDate) return false;
+            if (!showCompleted && t.status === 2) return false;
             const d = new Date(t.dueDate);
             d.setHours(0, 0, 0, 0);
             return d.getTime() === target.getTime();
