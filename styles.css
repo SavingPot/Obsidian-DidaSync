@@ -5165,6 +5165,17 @@ label+.dida-project-select {
 }
 
 /* 重复规则图标样式 */
+/* 行内时间/重复提示的颜色跟随日期状态 */
+.dida-task-repeat-rule.is-overdue,
+.dida-task-repeat-rule.is-overdue * {
+    color: var(--text-error) !important;
+}
+
+.dida-task-repeat-rule.is-today,
+.dida-task-repeat-rule.is-today * {
+    color: var(--text-accent) !important;
+}
+
 /* 行内时间提示（如 14:00～14:00），字号跟随正文而不是 8px 小字 */
 .dida-task-reminder-inline {
     font-size: 11px !important;

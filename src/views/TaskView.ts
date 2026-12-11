@@ -1974,14 +1974,16 @@ export class TaskView extends ItemView {
             reminderSpan.addClass("dida-inline-flex-center");
             setTextWithIcon(reminderSpan, reminderInfo, "timer", { textFirst: true });
             const repeatDiv = taskItem.querySelector(".dida-task-repeat-rule");
-            if (repeatDiv) {
-                repeatDiv.appendChild(reminderSpan);
-            } else {
-                const newRepeatDiv = document.createElement("div");
-                newRepeatDiv.className = "dida-task-repeat-rule";
-                newRepeatDiv.appendChild(reminderSpan);
-                taskItem.appendChild(newRepeatDiv);
+            const timeMetaDiv = repeatDiv || document.createElement("div");
+            if (!repeatDiv) {
+                timeMetaDiv.className = "dida-task-repeat-rule";
+                taskItem.appendChild(timeMetaDiv);
             }
+            timeMetaDiv.appendChild(reminderSpan);
+            // 时间提示的颜色跟随日期状态：过期红色、今天强调色，其余保持原来的蓝色
+            const dateState = this.getTaskRowDateState(task);
+            timeMetaDiv.classList.toggle("is-overdue", dateState === "overdue");
+            timeMetaDiv.classList.toggle("is-today", dateState === "today");
         }
 
         this.updateTaskRowSubtaskCount(taskItem, task);
@@ -1991,15 +1993,10 @@ export class TaskView extends ItemView {
         const rowDateValue = task.startDate || task.dueDate;
         if (rowDateValue) {
             try {
-                const date = new Date(rowDateValue);
-                if (Number.isNaN(date.getTime())) throw new Error("invalid date");
                 dateSpan.textContent = this.formatTaskRowDateLabel(rowDateValue);
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-                const compareDate = new Date(date);
-                compareDate.setHours(0, 0, 0, 0);
-                if (task.status !== 2 && compareDate < today) dateSpan.classList.add("overdue");
-                else if (compareDate.getTime() === today.getTime()) dateSpan.classList.add("today");
+                const dateState = this.getTaskRowDateState(task);
+                if (dateState === "overdue") dateSpan.classList.add("overdue");
+                else if (dateState === "today") dateSpan.classList.add("today");
             } catch (e) {
                 dateSpan.textContent = "";
             }
@@ -4889,6 +4886,20 @@ export class TaskView extends ItemView {
                 );
             });
         });
+    }
+
+    private getTaskRowDateState(task: DidaTask): "overdue" | "today" | "future" | "none" {
+        const value = task.startDate || task.dueDate;
+        if (!value) return "none";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "none";
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const target = new Date(date);
+        target.setHours(0, 0, 0, 0);
+        if (task.status !== 2 && target.getTime() < today.getTime()) return "overdue";
+        if (target.getTime() === today.getTime()) return "today";
+        return "future";
     }
 
     formatTaskRowDateLabel(value: string | null | undefined): string {
