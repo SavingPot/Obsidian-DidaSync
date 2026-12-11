@@ -3504,6 +3504,7 @@ export class TaskView extends ItemView {
 
             const checkbox = item.createEl("input", { type: "checkbox" });
             checkbox.checked = task.status === 2;
+            this.applyPriorityClass(checkbox, task.priority || 0);
             checkbox.onchange = async () => {
                 const idx = this.resolveTaskOriginalIndex(task);
                 if (idx !== -1) {
@@ -3990,6 +3991,7 @@ export class TaskView extends ItemView {
             const content = block.createDiv("dida-time-block-task-content");
             const cb = content.createEl("input", { type: "checkbox" });
             cb.checked = task.status === 2;
+            this.applyPriorityClass(cb, task.priority || 0);
             cb.setCssStyles({ marginRight: "8px", flexShrink: "0" });
             cb.onchange = async (e) => {
                 e.stopPropagation();

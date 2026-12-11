@@ -6343,3 +6343,44 @@ label+.dida-project-select {
     font-size: 11px;
     min-height: 20px;
 }
+
+/* ── 时间段视图：复选框按优先级着色，并保证在彩色底上有足够对比度 ─────────── */
+.dida-time-block-all-day input[type="checkbox"].dida-priority-high,
+.dida-time-block-task-content input[type="checkbox"].dida-priority-high {
+    border-color: #b3261e !important;
+}
+
+.dida-time-block-all-day input[type="checkbox"].dida-priority-medium,
+.dida-time-block-task-content input[type="checkbox"].dida-priority-medium {
+    border-color: #9a6a00 !important;
+}
+
+.dida-time-block-all-day input[type="checkbox"].dida-priority-low,
+.dida-time-block-task-content input[type="checkbox"].dida-priority-low {
+    border-color: #2c5f9e !important;
+}
+
+.dida-time-block-all-day input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low),
+.dida-time-block-task-content input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low) {
+    border-color: rgb(0 0 0 / 45%) !important;
+}
+
+.theme-dark .dida-time-block-all-day input[type="checkbox"].dida-priority-high,
+.theme-dark .dida-time-block-task-content input[type="checkbox"].dida-priority-high {
+    border-color: #f08b8b !important;
+}
+
+.theme-dark .dida-time-block-all-day input[type="checkbox"].dida-priority-medium,
+.theme-dark .dida-time-block-task-content input[type="checkbox"].dida-priority-medium {
+    border-color: #f0c070 !important;
+}
+
+.theme-dark .dida-time-block-all-day input[type="checkbox"].dida-priority-low,
+.theme-dark .dida-time-block-task-content input[type="checkbox"].dida-priority-low {
+    border-color: #8ab4f0 !important;
+}
+
+.theme-dark .dida-time-block-all-day input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low),
+.theme-dark .dida-time-block-task-content input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low) {
+    border-color: rgb(255 255 255 / 55%) !important;
+}
