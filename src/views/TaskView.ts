@@ -3020,7 +3020,12 @@ export class TaskView extends ItemView {
     private getTimeBlockDayCandidates(date: Date): DidaTask[] {
         const tasks = this.plugin.settings.tasks || [];
         const startHour = this.plugin.settings.timeBlockStartHour || 0;
-        return tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
+        return tasks.filter(task => {
+            if (!this.plugin.isTaskListItem(task)) return false;
+            // 时间段视图遵循日历的“显示已完成任务”开关
+            if (!this.showCompletedInCalendar && task.status === 2) return false;
+            return taskBelongsToTimeGridDate(task, date, startHour);
+        });
     }
 
     private findTimeBlockParentTask(task: DidaTask): DidaTask | null {
