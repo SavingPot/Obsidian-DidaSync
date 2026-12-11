@@ -1993,6 +1993,18 @@
     height: 12px;
 }
 
+.dida-task-detail-project.dida-clickable-project {
+    padding: 1px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.dida-task-detail-project.dida-clickable-project:hover {
+    color: var(--text-accent);
+    background: color-mix(in srgb, var(--text-accent) 12%, transparent);
+}
+
 .dida-task-detail-date {
     color: var(--text-muted);
     padding: 1px 6px;

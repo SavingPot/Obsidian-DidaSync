@@ -4510,8 +4510,13 @@ export class TaskView extends ItemView {
             window.setTimeout(autoGrowTextarea, 0);
 
             const footer = details.createDiv("dida-task-detail-footer");
-            const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project" });
+            const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project dida-clickable-project" });
             setTextWithIcon(projectSpan, this.plugin.getProjectDisplayName(currentTask.projectName || INBOX_PROJECT_NAME), "folder");
+            projectSpan.title = this.t("taskView.switchProject");
+            projectSpan.onclick = (event) => {
+                event.stopPropagation();
+                this.openProjectSwitchMenu(currentTask, projectSpan);
+            };
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
             dateChip.title = this.t("timeline.setDueDate");
             const dueValue = currentTask.dueDate || currentTask.startDate;
@@ -4763,6 +4768,41 @@ export class TaskView extends ItemView {
                 }, 0);
             }
         }
+    }
+
+    /** 详情底部的项目芯片：点击切换任务所属分组。 */
+    private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
+        const menu = new Menu();
+        const seen = new Set<string>();
+        const currentProjectId = task.projectId || "";
+        const entries = [
+            { id: "inbox", name: this.plugin.getProjectDisplayName(INBOX_PROJECT_NAME) },
+            ...this.plugin.getProjectCatalog()
+                .filter(project => !project.isArchived && !!project.id)
+                .map(project => ({ id: project.id, name: this.plugin.getProjectDisplayName(project.name) }))
+        ];
+        entries.forEach(entry => {
+            const key = entry.id === "inbox" ? "inbox" : entry.id;
+            if (seen.has(key)) return;
+            seen.add(key);
+            const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
+            menu.addItem(item => item
+                .setTitle(entry.name)
+                .setChecked(isCurrent)
+                .onClick(async () => {
+                    if (isCurrent) return;
+                    try {
+                        await this.plugin.moveTaskToProject(task, entry.id);
+                        new Notice(this.t("taskView.taskMovedTo", { name: entry.name }));
+                        this.renderTaskList();
+                    } catch (error: any) {
+                        new Notice(error?.message || this.t("taskView.subtaskSetFailed"));
+                    }
+                })
+            );
+        });
+        const rect = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     formatTaskRowDateLabel(value: string | null | undefined): string {

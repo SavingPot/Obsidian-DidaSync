@@ -1,4 +1,4 @@
-import { App } from 'obsidian';
+import { App, Menu, Notice } from 'obsidian';
 import DidaSyncPlugin from '../main';
 import { formatYearMonth, resolveUiLocale } from '../i18n';
 import { resolveTaskIndex } from '../taskIndex';
@@ -814,8 +814,13 @@ export class TimelineViewModal {
             window.setTimeout(autoGrowTextarea, 0);
 
             const footer = details.createDiv("dida-task-detail-footer");
-            const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project" });
+            const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project dida-clickable-project" });
             setTextWithIcon(projectSpan, this.plugin.getProjectDisplayName(currentTask.projectName || INBOX_PROJECT_NAME), "folder");
+            projectSpan.title = this.plugin.t("taskView.switchProject");
+            projectSpan.onclick = (event) => {
+                event.stopPropagation();
+                this.openProjectSwitchMenu(currentTask, projectSpan);
+            };
 
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
             dateChip.title = this.plugin.t("timeline.setDueDate");
@@ -901,6 +906,39 @@ export class TimelineViewModal {
                 titleInput.select();
             }, 100);
         }
+    }
+
+    private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
+        const menu = new Menu();
+        const seen = new Set<string>();
+        const currentProjectId = task.projectId || "";
+        const entries = [
+            { id: "inbox", name: this.plugin.getProjectDisplayName(INBOX_PROJECT_NAME) },
+            ...this.plugin.getProjectCatalog()
+                .filter(project => !project.isArchived && !!project.id)
+                .map(project => ({ id: project.id, name: this.plugin.getProjectDisplayName(project.name) }))
+        ];
+        entries.forEach(entry => {
+            if (seen.has(entry.id)) return;
+            seen.add(entry.id);
+            const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
+            menu.addItem(item => item
+                .setTitle(entry.name)
+                .setChecked(isCurrent)
+                .onClick(async () => {
+                    if (isCurrent) return;
+                    try {
+                        await this.plugin.moveTaskToProject(task, entry.id);
+                        this.renderTimelineView();
+                        this.plugin.refreshTaskView();
+                    } catch (error: any) {
+                        new Notice(error?.message || this.plugin.t("taskView.subtaskSetFailed"));
+                    }
+                })
+            );
+        });
+        const rect = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     async updateTimelineTaskSchedule(index: number, date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) {
