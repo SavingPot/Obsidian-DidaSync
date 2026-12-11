@@ -1821,7 +1821,6 @@
     border: 1px solid var(--background-modifier-border);
     border-radius: 10px;
     box-shadow: 0 6px 18px rgb(0 0 0 / 6%);
-    animation: slideDown 0.18s ease-out;
     width: 100%;
     box-sizing: border-box;
 }
@@ -2162,20 +2161,6 @@ input[type="checkbox"].dida-priority-low:checked {
     min-width: 100%;
     max-width: 100%;
     position: relative;
-}
-
-@keyframes slideDown {
-    from {
-        opacity: 0;
-        transform: translateY(-10px);
-        max-height: 0;
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-        max-height: 300px;
-    }
 }
 
 .dida-task-detail-title {
