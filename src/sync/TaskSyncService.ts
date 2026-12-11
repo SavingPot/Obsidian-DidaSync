@@ -1164,7 +1164,7 @@ export class TaskSyncService {
         const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl(`/project/${projectId}/task/${task.didaId}/complete`), {
             method: "POST"
         } as any);
-        if (!res.ok) throw new Error(this.plugin.t("error.completeTaskFailed", { status: res.status }));
+        if (!res.ok) throw new Error(this.plugin.t("error.completeTaskFailed", { status: res.status }) + await this.describeErrorResponse(res));
         task.status = 2;
         ensureTaskCompletedTime(task);
     }
@@ -1353,7 +1353,7 @@ export class TaskSyncService {
                     const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl(`/project/${projectId}/task/${task.didaId}/complete`), {
                         method: "POST"
                     } as any);
-                    if (!res.ok) throw new Error(this.plugin.t("error.completeTaskFailed", { status: res.status }));
+                    if (!res.ok) throw new Error(this.plugin.t("error.completeTaskFailed", { status: res.status }) + await this.describeErrorResponse(res));
                 }
                 await this.clearOperation(task);
             } catch (e) {
