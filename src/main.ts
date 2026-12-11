@@ -1865,6 +1865,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (Platform.isMobile) return;
         if (!this.statusBarItem) {
             this.statusBarItem = this.addStatusBarItem();
+            this.statusBarItem.addClass("dida-status-bar-item");
             this.updateStatusBar(this.t("status.disconnected"));
             this.statusBarItem.addEventListener("click", () => {
                 if (this.settings.accessToken) {
@@ -1888,6 +1889,14 @@ export default class DidaSyncPlugin extends Plugin {
                     displayText = this.t("status.offline");
                 }
             } catch (e) { }
+            const warningStates = [
+                this.t("status.partialFailure"),
+                this.t("notice.syncFailedShort"),
+                this.t("status.offline"),
+                this.t("status.syncTimeout")
+            ];
+            this.statusBarItem.toggleClass("is-warning", warningStates.includes(text));
+            this.statusBarItem.setAttribute("aria-label", displayText);
             this.statusBarItem.setText(this.t("status.bar", { text: displayText }));
         }
     }
@@ -2203,7 +2212,21 @@ export default class DidaSyncPlugin extends Plugin {
     /** 同步失败明细里的“重试失败项”：重置卡住的队列后立刻再同步一次。 */
     async retryFailedSyncOperations(): Promise<number> {
         const count = await this.syncManager.retryFailedOperations();
-        if (count > 0) await this.safeManualSync();
+        if (count === 0) return 0;
+        this.refreshTaskView();
+        const result = await this.syncManager.flushPendingOperations();
+        this.refreshTaskView();
+        if (result.failures.length > 0) {
+            this.showSyncFailureDetails({
+                uploaded: result.uploaded,
+                downloaded: 0,
+                failed: result.failures.length,
+                failedDetails: result.failures,
+                failedScopes: [],
+                failedOperations: result.failed,
+                outcome: "partial"
+            } as any);
+        }
         return count;
     }
 

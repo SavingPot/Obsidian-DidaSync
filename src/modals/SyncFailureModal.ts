@@ -50,8 +50,9 @@ export class SyncFailureModal extends Modal {
         });
         retry.addEventListener("click", async () => {
             retry.disabled = true;
-            const count = await this.plugin.retryFailedSyncOperations();
+            // 先关掉旧弹窗，重试后如果有新失败会再弹一个带最新原因的
             this.close();
+            const count = await this.plugin.retryFailedSyncOperations();
             if (!count) new Notice(this.plugin.t("modal.syncFailure.retryNone"));
         });
         const close = actions.createEl("button", { text: this.plugin.t("modal.syncFailure.close") });

@@ -1142,7 +1142,9 @@ export class TaskSyncService {
                     body: JSON.stringify(payload)
                 } as any);
                 if (!res.ok) {
-                    throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + await this.describeErrorResponse(res));
+                    const errorBody = await this.readResponseText(res);
+                    console.error("[DidaSync] update task failed", { taskId: task.didaId, status: res.status, body: errorBody, payload });
+                    throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + this.formatErrorBody(errorBody));
                 }
                 const data = await this.readResponseJson(res, {});
                 const updatedSchedule = mergeRemoteTaskSchedule(task, data);
@@ -1174,16 +1176,22 @@ export class TaskSyncService {
         ensureTaskCompletedTime(task);
     }
 
-    /** 把接口返回的错误内容截断后附到异常里，400 之类的失败才能看出原因。 */
-    private async describeErrorResponse(res: { text?: () => Promise<string> }): Promise<string> {
+    private async readResponseText(res: { text?: () => Promise<string> }): Promise<string> {
         try {
             const text = typeof res.text === "function" ? await res.text() : "";
-            const trimmed = (text || "").trim();
-            if (!trimmed) return "";
-            return ` - ${trimmed.slice(0, 300)}`;
+            return (text || "").trim();
         } catch (e) {
             return "";
         }
+    }
+
+    private formatErrorBody(text: string): string {
+        return text ? ` - ${text.slice(0, 300)}` : "";
+    }
+
+    /** 把接口返回的错误内容截断后附到异常里，400 之类的失败才能看出原因。 */
+    private async describeErrorResponse(res: { text?: () => Promise<string> }): Promise<string> {
+        return this.formatErrorBody(await this.readResponseText(res));
     }
 
     private async readResponseJson<T>(res: { text?: () => Promise<string>; json?: () => Promise<any> }, fallback: T): Promise<T> {
