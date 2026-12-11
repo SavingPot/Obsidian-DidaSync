@@ -3025,15 +3025,14 @@ export class TaskView extends ItemView {
         }
     }
 
-    getTasksForTimeBlockDate(date: Date): any[] {
+    /** 当天时间段视图可见的候选任务（含子任务，未做折叠过滤）。 */
+    private getTimeBlockDayCandidates(date: Date): DidaTask[] {
         const tasks = this.plugin.settings.tasks || [];
         const startHour = this.plugin.settings.timeBlockStartHour || 0;
-        const candidates = tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
-        const candidateIds = new Set(candidates.map(task => task.id).filter((id): id is string => !!id));
-        return candidates.filter(task => this.isTimeBlockSubtaskVisible(task, candidateIds));
+        return tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
     }
 
-    private findTimeBlockParentTask(task: DidaTask): DidaTask | null {
+    findTimeBlockParentTask(task: DidaTask): DidaTask | null {
         const parentId = task.parentId;
         if (!parentId) return null;
         return (this.plugin.settings.tasks || []).find(candidate =>
@@ -3041,18 +3040,80 @@ export class TaskView extends ItemView {
         ) || null;
     }
 
-    private isTimeBlockSubtaskVisible(task: DidaTask, visibleTaskIds: Set<string>): boolean {
-        // 父任务也在当天时才跟随父任务的折叠状态；父任务不在当天则子任务独立显示。
+    /** 当天候选里属于 parent 的子任务，保持原数组顺序。 */
+    private getTimeBlockChildTasks(task: DidaTask, candidates: DidaTask[]): DidaTask[] {
+        const parentKeys = new Set(getDidaTaskTreeKeys(task));
+        return candidates.filter(candidate =>
+            candidate !== task && !!candidate.parentId && parentKeys.has(candidate.parentId)
+        );
+    }
+
+    private isTimeBlockChildrenExpanded(task: DidaTask): boolean {
+        const childTasks = this.getTaskChildTasks(task);
+        if (childTasks.length === 0) return false;
+        return !resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
+    }
+
+    /** 子任务是否作为顶层任务显示：没有父任务，或父任务不在当天。 */
+    private isTimeBlockTopLevelTask(task: DidaTask, candidateIds: Set<string>): boolean {
         if (!task.parentId) return true;
         const parent = this.findTimeBlockParentTask(task);
-        if (!parent || !visibleTaskIds.has(parent.id)) return true;
-        const childTasks = this.getTaskChildTasks(parent);
-        if (childTasks.length === 0) return true;
-        return !resolveDidaTaskCollapsedState(parent, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
+        return !parent || !candidateIds.has(parent.id);
+    }
+
+    getTasksForTimeBlockDate(date: Date): any[] {
+        const candidates = this.getTimeBlockDayCandidates(date);
+        const candidateIds = new Set(candidates.map(task => task.id).filter((id): id is string => !!id));
+        const ordered: DidaTask[] = [];
+        const emitted = new Set<string>();
+        const emitWithChildren = (task: DidaTask) => {
+            if (task.id) {
+                if (emitted.has(task.id)) return;
+                emitted.add(task.id);
+            }
+            ordered.push(task);
+            // 展开时子任务紧跟在父任务之后，避免散落到其他顶层任务之间
+            if (!this.isTimeBlockChildrenExpanded(task)) return;
+            this.getTimeBlockChildTasks(task, candidates).forEach(child => emitWithChildren(child));
+        };
+
+        candidates.filter(task => this.isTimeBlockTopLevelTask(task, candidateIds)).forEach(emitWithChildren);
+        // 兜底：只剩父子关系成环等异常情况；父任务已显示但折叠的子任务不应在这里补回来
+        candidates.forEach(task => {
+            if (task.id && emitted.has(task.id)) return;
+            const parent = task.parentId ? this.findTimeBlockParentTask(task) : null;
+            if (parent && parent.id && emitted.has(parent.id)) return;
+            if (task.id) emitted.add(task.id);
+            ordered.push(task);
+            if (this.isTimeBlockChildrenExpanded(task)) {
+                this.getTimeBlockChildTasks(task, candidates).forEach(child => emitWithChildren(child));
+            }
+        });
+        return ordered;
+    }
+
+    /** 时间段视图里的层级缩进（父任务 0，子任务递增，最多 4 级）。 */
+    private getTimeBlockDepth(task: DidaTask): number {
+        let depth = 0;
+        let current: DidaTask | null = task;
+        const seen = new Set<string>();
+        while (current && current.parentId && depth < 8) {
+            if (current.id) {
+                if (seen.has(current.id)) break;
+                seen.add(current.id);
+            }
+            const parent = this.findTimeBlockParentTask(current);
+            if (!parent) break;
+            depth += 1;
+            current = parent;
+        }
+        return Math.min(depth, 4);
     }
 
     private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
-        const childTasks = this.getTaskChildTasks(task);
+        // 只统计当天能显示出来的子任务，避免“0/18 点开却是空的”
+        const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
+        const childTasks = this.getTimeBlockChildTasks(task, dayTasks);
         if (childTasks.length === 0) return;
         const completedCount = childTasks.filter(child => child.status === 2).length;
         const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
@@ -3413,8 +3474,10 @@ export class TaskView extends ItemView {
             item.setAttribute("data-task-id", task.id);
             item.setAttribute("draggable", "true");
             item.setCssStyles({ backgroundColor: this.getTaskColor(task) });
-            if (task.parentId) {
+            const depth = this.getTimeBlockDepth(task);
+            if (depth > 0) {
                 item.classList.add("dida-time-block-subtask");
+                item.setCssStyles({ marginLeft: `${18 * depth}px`, width: `calc(100% - ${18 * depth}px)` });
             }
 
             item.addEventListener("dragstart", (e) => {
@@ -3904,7 +3967,8 @@ export class TaskView extends ItemView {
             const block = container.createDiv("dida-time-block-task");
             block.setAttribute("data-task-id", task.id);
             block.setAttribute("data-column", column.toString());
-            if (task.parentId) {
+            const subtaskDepth = this.getTimeBlockDepth(task);
+            if (subtaskDepth > 0) {
                 block.classList.add("dida-time-block-subtask");
             }
             block.setCssStyles({
@@ -3912,7 +3976,7 @@ export class TaskView extends ItemView {
                 height: heightPct + "%",
                 backgroundColor: this.getTaskColor(task)
             });
-            const subtaskIndent = task.parentId ? 12 : 0;
+            const subtaskIndent = 12 * subtaskDepth;
             block.setCssStyles({
                 left: column === 0 ? `${50 + subtaskIndent}px` : `calc(50% + ${25 + subtaskIndent}px + 2.5px)`,
                 width: `calc(50% - ${25 + subtaskIndent}px - 2.5px)`

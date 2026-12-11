@@ -106,7 +106,20 @@ async function run() {
             isAllDay: true
         };
 
-        const plugin = buildPlugin([parent, child, orphanChild, nextDay]);
+        const otherTopLevel = {
+            id: "other-local",
+            didaId: "other-dida",
+            title: "同级任务",
+            status: 0,
+            projectId: "p1",
+            projectName: "项目",
+            dueDate: "2026-12-11T00:00:00.000+08:00",
+            startDate: "2026-12-11T00:00:00.000+08:00",
+            isAllDay: true
+        };
+
+        // 子任务在数组里排在父任务之前，且中间夹着无关任务，用来验证分组顺序
+        const plugin = buildPlugin([child, otherTopLevel, parent, orphanChild, nextDay]);
         const view = new TaskView({} as any, plugin as any);
         const day = new Date("2026-12-11T00:00:00.000+08:00");
 
@@ -116,17 +129,17 @@ async function run() {
 
         // 默认折叠：只显示父任务，同时父任务不在当天的子任务仍然独立显示
         const collapsedTasks = view.getTasksForTimeBlockDate(day);
-        assert.deepEqual(collapsedTasks.map((task: any) => task.id), ["parent-local", "orphan-local"]);
+        assert.deepEqual(collapsedTasks.map((task: any) => task.id), ["other-local", "parent-local", "orphan-local"]);
 
-        // 展开后子任务跟随父任务显示
+        // 展开后子任务紧跟在父任务之后，而不是按数组原顺序散落在其他任务之间
         plugin.settings.childTaskCollapsedStates = { "parent-dida": false };
         const expandedTasks = view.getTasksForTimeBlockDate(day);
-        assert.deepEqual(expandedTasks.map((task: any) => task.id), ["parent-local", "child-local", "orphan-local"]);
+        assert.deepEqual(expandedTasks.map((task: any) => task.id), ["other-local", "parent-local", "child-local", "orphan-local"]);
 
         // 显式折叠仍然隐藏
         plugin.settings.childTaskCollapsedStates = { "parent-dida": true };
         const reCollapsedTasks = view.getTasksForTimeBlockDate(day);
-        assert.deepEqual(reCollapsedTasks.map((task: any) => task.id), ["parent-local", "orphan-local"]);
+        assert.deepEqual(reCollapsedTasks.map((task: any) => task.id), ["other-local", "parent-local", "orphan-local"]);
 
         console.log("Time block subtask tests passed");
     } finally {

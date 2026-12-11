@@ -4131,18 +4131,15 @@ label+.dida-project-select {
     line-height: 1;
 }
 
-/* 时间段视图：子任务缩进，跟随父任务显示 */
-.dida-time-block-all-day.dida-time-block-subtask {
-    width: calc(100% - 18px);
-    margin-left: 18px;
-}
-
+/* 时间段视图：子任务缩进与层级标记（缩进量按层级由脚本写入行内样式） */
+.dida-time-block-all-day.dida-time-block-subtask,
 .dida-time-block-task.dida-time-block-subtask {
-    border-left: 2px solid rgb(0 0 0 / 12%);
+    border-left: 2px solid rgb(0 0 0 / 14%);
 }
 
+.theme-dark .dida-time-block-all-day.dida-time-block-subtask,
 .theme-dark .dida-time-block-task.dida-time-block-subtask {
-    border-left-color: rgb(255 255 255 / 20%);
+    border-left-color: rgb(255 255 255 / 22%);
 }
 
 .dida-time-block-all-day .dida-task-delete {
