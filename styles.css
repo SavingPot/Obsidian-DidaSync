@@ -6319,8 +6319,8 @@ label+.dida-project-select {
 
 /* ── 时间段视图：全天任务行统一尺寸（覆盖上面重复定义的旧规则）──────────────── */
 .dida-time-block-item.dida-time-block-all-day {
-    min-height: 36px;
-    padding: 6px 8px;
+    min-height: 34px;
+    padding: 5px 8px;
     border-radius: 8px;
     box-sizing: border-box;
     gap: 6px;
