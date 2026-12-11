@@ -4852,7 +4852,7 @@ export class TaskView extends ItemView {
         });
     }
 
-    /** 详情底部的项目芯片：点击切换任务所属分组。 */
+    /** 详情底部的项目名按钮：点击切换任务所属分组。 */
     private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
         const seen = new Set<string>();
         const currentProjectId = task.projectId || "";
