@@ -3035,7 +3035,7 @@ export class TaskView extends ItemView {
         return tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
     }
 
-    findTimeBlockParentTask(task: DidaTask): DidaTask | null {
+    private findTimeBlockParentTask(task: DidaTask): DidaTask | null {
         const parentId = task.parentId;
         if (!parentId) return null;
         return (this.plugin.settings.tasks || []).find(candidate =>
@@ -4409,13 +4409,19 @@ export class TaskView extends ItemView {
 
             // ---- 行内详情：标题 / 检查项 / 描述 / 底部信息，参考滴答清单的详情面板
             const titleRow = details.createDiv("dida-task-detail-header");
-            const titleInput = titleRow.createEl("input", {
-                type: "text",
-                value: currentTask.title,
+            const titleInput = titleRow.createEl("textarea", {
                 cls: "dida-task-detail-title-input"
             });
+            titleInput.value = currentTask.title || "";
             titleInput.placeholder = this.t("taskView.detailTitlePlaceholder");
             titleInput.spellcheck = false;
+            titleInput.rows = 1;
+            const autoGrowTitle = () => {
+                titleInput.setCssStyles({ height: "auto" });
+                titleInput.setCssStyles({ height: `${Math.max(24, titleInput.scrollHeight)}px` });
+            };
+            titleInput.addEventListener("input", autoGrowTitle);
+            window.setTimeout(autoGrowTitle, 0);
 
             const checkSection = details.createDiv("dida-task-detail-check-items");
             const checkList = checkSection.createDiv("dida-check-items-list");
@@ -4480,7 +4486,8 @@ export class TaskView extends ItemView {
                 });
                 this.updateTaskSubtasks(taskIndex, currentTask.items);
                 renderCheckItems();
-                const lastInput = checkList.querySelector("input[type=\"text\"]:last-of-type") as HTMLInputElement | null;
+                const checkInputs = Array.from(checkList.querySelectorAll("input[type=\"text\"]")) as HTMLInputElement[];
+                const lastInput = checkInputs[checkInputs.length - 1];
                 if (lastInput) lastInput.focus();
             };
 
@@ -4551,7 +4558,9 @@ export class TaskView extends ItemView {
                 if (nextTitle === savedTitle && nextContent === savedContent) return;
                 savedTitle = nextTitle;
                 savedContent = nextContent;
-                await this.saveTaskDetails(taskIndex, nextTitle, nextContent, contentField);
+                const liveIndex = this.resolveTaskOriginalIndex(currentTask);
+                if (liveIndex === -1) return;
+                await this.saveTaskDetails(liveIndex, nextTitle, nextContent, contentField);
                 const mainRow = taskItem.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, nextTitle);

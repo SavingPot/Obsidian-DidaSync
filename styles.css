@@ -1836,14 +1836,20 @@
 .dida-task-detail-title-input {
     width: 100%;
     min-width: 0;
+    min-height: 24px;
     border: none !important;
     background: transparent !important;
     box-shadow: none !important;
+    font-family: inherit;
     font-size: 16px;
     font-weight: 600;
     line-height: 1.35;
     padding: 2px 0;
     color: var(--text-normal);
+    resize: none;
+    overflow: hidden;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .dida-task-detail-title-input:focus,
