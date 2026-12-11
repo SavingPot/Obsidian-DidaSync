@@ -6267,14 +6267,18 @@ label+.dida-project-select {
     overflow-wrap: anywhere;
 }
 
-/* 状态栏条目：可点击的“滴答清单：…”入口 */
+/* 状态栏条目：沿用 Obsidian 原生状态栏的悬停胶囊样式 */
 .dida-status-bar-item {
     cursor: pointer;
-    transition: color 0.15s ease;
+    color: var(--text-muted);
+    border-radius: var(--radius-s);
+    padding: 0 var(--size-2-2);
+    transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .dida-status-bar-item:hover {
-    color: var(--text-accent);
+    color: var(--text-normal);
+    background-color: var(--background-modifier-hover);
 }
 
 .dida-status-bar-item.is-warning {
@@ -6284,5 +6288,5 @@ label+.dida-project-select {
 
 .dida-status-bar-item.is-warning:hover {
     color: var(--text-error);
-    text-decoration: underline;
+    background-color: color-mix(in srgb, var(--text-error) 12%, transparent);
 }
