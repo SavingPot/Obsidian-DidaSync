@@ -3659,14 +3659,23 @@ export class TaskView extends ItemView {
         if (idx === -1) return;
 
         const task = this.plugin.settings.tasks[idx];
+        const wasCompleted = task.status === 2;
 
         task.isAllDay = false;
         task.startDate = newStartDate.toISOString();
         task.dueDate = newEndDate.toISOString();
         task.updatedAt = new Date().toISOString();
         task.status = 0;
+        task.completed = false;
+        task.completedTime = null;
 
         await this.plugin.saveSettings();
+
+        // Rescheduling a completed task back into a time slot un-completes it,
+        // so integration plugins should remove the mirrored entry too.
+        if (wasCompleted) {
+            this.plugin.emitTaskUncompletedEvent(task);
+        }
 
         if (this.plugin.settings.accessToken && task.didaId) {
             this.plugin.updateTaskInDidaList(task).catch(console.error);
