@@ -1118,14 +1118,16 @@ export class TaskSyncService {
             if (trackPending) await this.queueOperation(task, "upsert");
             let content = task.content || task.desc || "";
             const remoteParentId = await this.resolveRemoteParentId(task);
+            // 滴答的更新接口要求 projectId 必须是非空字符串，收集箱任务也要带上
+            const remoteProjectId = await this.resolveRemoteProjectId(task.projectId || "inbox");
             const payload: any = {
                 id: task.didaId,
+                projectId: remoteProjectId,
                 title: task.title,
                 content,
                 desc: content
             };
             if (task.status !== 2) payload.status = task.status;
-            if (task.projectId && !this.isInboxProjectId(task.projectId)) payload.projectId = await this.resolveRemoteProjectId(task.projectId);
             applyTaskScheduleToPayload(payload, task, this.getUserTimeZone());
             if (task.priority !== undefined) payload.priority = task.priority;
             if (includeParent && remoteParentId !== undefined) payload.parentId = this.encodeParentIdForTaskUpdate(remoteParentId);
