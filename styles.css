@@ -4428,12 +4428,6 @@ label+.dida-project-select {
     box-sizing: border-box;
 }
 
-.dida-time-block-all-day input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    margin-right: 6px;
-}
-
 .dida-time-block-all-day .dida-time-block-task-text {
     flex: 1;
     min-width: 0;
@@ -6332,14 +6326,6 @@ label+.dida-project-select {
     font-size: 13px;
     line-height: 1.35;
     font-weight: 600;
-}
-
-.dida-time-block-all-day input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    transform: none;
-    margin: 0 6px 0 0;
-    flex-shrink: 0;
 }
 
 .dida-time-block-all-day .dida-time-block-parent-label {
