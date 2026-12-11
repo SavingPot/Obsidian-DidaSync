@@ -2014,30 +2014,30 @@
 
 /* 优先级：复选框描边与详情底部芯片都跟随优先级颜色 */
 input[type="checkbox"].dida-priority-high {
-    border-color: var(--text-error) !important;
+    border-color: #e5484d !important;
 }
 
 input[type="checkbox"].dida-priority-high:checked {
-    background-color: var(--text-error);
-    border-color: var(--text-error);
+    background-color: #e5484d;
+    border-color: #e5484d;
 }
 
 input[type="checkbox"].dida-priority-medium {
-    border-color: var(--color-orange) !important;
+    border-color: #f2a63b !important;
 }
 
 input[type="checkbox"].dida-priority-medium:checked {
-    background-color: var(--color-orange);
-    border-color: var(--color-orange);
+    background-color: #f2a63b;
+    border-color: #f2a63b;
 }
 
 input[type="checkbox"].dida-priority-low {
-    border-color: var(--color-blue) !important;
+    border-color: #4c8dd8 !important;
 }
 
 input[type="checkbox"].dida-priority-low:checked {
-    background-color: var(--color-blue);
-    border-color: var(--color-blue);
+    background-color: #4c8dd8;
+    border-color: #4c8dd8;
 }
 
 .dida-task-detail-priority {
@@ -2050,18 +2050,18 @@ input[type="checkbox"].dida-priority-low:checked {
 }
 
 .dida-task-detail-priority.dida-priority-high {
-    color: var(--text-error);
-    background: color-mix(in srgb, var(--text-error) 12%, transparent);
+    color: #e5484d;
+    background: color-mix(in srgb, #e5484d 12%, transparent);
 }
 
 .dida-task-detail-priority.dida-priority-medium {
-    color: var(--color-orange);
-    background: color-mix(in srgb, var(--color-orange) 14%, transparent);
+    color: #c9821c;
+    background: color-mix(in srgb, #f2a63b 18%, transparent);
 }
 
 .dida-task-detail-priority.dida-priority-low {
-    color: var(--color-blue);
-    background: color-mix(in srgb, var(--color-blue) 14%, transparent);
+    color: #3f7bc4;
+    background: color-mix(in srgb, #4c8dd8 14%, transparent);
 }
 
 .dida-task-detail-priority:hover {
