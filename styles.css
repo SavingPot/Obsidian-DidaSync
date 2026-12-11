@@ -4474,12 +4474,14 @@ label+.dida-project-select {
     line-height: 1;
 }
 
-/* 时间段视图：子任务缩进与层级标记（缩进量按层级由脚本写入行内样式） */
+/* 时间段视图：左侧层级竖线与阴影，父任务和子任务一致（缩进量由脚本写入行内样式） */
+.dida-time-block-all-day,
 .dida-time-block-all-day.dida-time-block-subtask,
 .dida-time-block-task.dida-time-block-subtask {
     border-left: 2px solid rgb(0 0 0 / 14%);
 }
 
+.theme-dark .dida-time-block-all-day,
 .theme-dark .dida-time-block-all-day.dida-time-block-subtask,
 .theme-dark .dida-time-block-task.dida-time-block-subtask {
     border-left-color: rgb(255 255 255 / 22%);
