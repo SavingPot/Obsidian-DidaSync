@@ -3103,6 +3103,18 @@ export class TaskView extends ItemView {
         return Math.min(depth, 4);
     }
 
+    /**
+     * 时间段视图里子任务紧跟在父任务后面，默认不再显示「↳ 父任务名」；
+     * 只有父任务不在当天（子任务单独出现）时才需要这行标签。
+     */
+    private shouldShowTimeBlockParentLabel(task: DidaTask): boolean {
+        if (!task.parentId) return false;
+        const parent = this.findTimeBlockParentTask(task);
+        if (!parent) return true;
+        const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
+        return !dayTasks.some(candidate => candidate.id === parent.id);
+    }
+
     private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
         // 只统计当天能显示出来的子任务，避免“0/18 点开却是空的”
         const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
@@ -3507,7 +3519,7 @@ export class TaskView extends ItemView {
                 cls: task.status === 2 ? "dida-task-completed" : "dida-task-title"
             });
             this.renderTaskTitleContent(titleSpan, task.title || "");
-            const parentLabel = this.getTaskParentLabel(task);
+            const parentLabel = this.shouldShowTimeBlockParentLabel(task) ? this.getTaskParentLabel(task) : "";
             if (parentLabel) {
                 titleStack.createEl("span", {
                     cls: "dida-time-block-parent-label",
@@ -4004,7 +4016,7 @@ export class TaskView extends ItemView {
 
             const titleDiv = block.createDiv("dida-time-block-task-title");
             this.renderTaskTitleContent(titleDiv, task.title || "");
-            const parentLabel = this.getTaskParentLabel(task);
+            const parentLabel = this.shouldShowTimeBlockParentLabel(task) ? this.getTaskParentLabel(task) : "";
             if (parentLabel) {
                 block.createDiv({
                     cls: "dida-time-block-parent-label",
