@@ -2005,6 +2005,13 @@
     background: color-mix(in srgb, var(--text-accent) 12%, transparent);
 }
 
+/* 优先级：复选框描边与详情底部芯片都跟随优先级颜色；描边加粗以保证颜色可辨 */
+.dida-task-item input[type="checkbox"],
+.dida-timeline-task-item input[type="checkbox"] {
+    border-width: 2px !important;
+    border-style: solid;
+}
+
 /* 优先级：复选框描边与详情底部芯片都跟随优先级颜色 */
 input[type="checkbox"].dida-priority-high {
     border-color: var(--text-error) !important;
