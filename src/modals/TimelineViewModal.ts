@@ -20,6 +20,7 @@ export class TimelineViewModal {
     overlayElement: HTMLElement | null;
     contentEl: HTMLElement | null;
     eventCleanupHandlers: (() => void)[];
+    private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
 
     constructor(app: App, plugin: DidaSyncPlugin) {
         this.app = app;
@@ -941,6 +942,22 @@ export class TimelineViewModal {
         button.setAttribute("aria-label", this.priorityLabel(priority));
     }
 
+    private showToggleMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
+        const now = Date.now();
+        const lastClosed = this.lastPopupClose;
+        this.lastPopupClose = { anchor: null, at: 0 };
+        if (lastClosed.anchor === anchor && now - lastClosed.at < 400) {
+            return;
+        }
+        const menu = new Menu();
+        build(menu);
+        menu.onHide(() => {
+            this.lastPopupClose = { anchor, at: Date.now() };
+        });
+        const rect = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    }
+
     private buildPriorityMenuTitle(label: string, kind: string): DocumentFragment {
         const fragment = document.createDocumentFragment();
         const iconEl = document.createElement("span");
@@ -959,24 +976,23 @@ export class TimelineViewModal {
     }
 
     private openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
-        const menu = new Menu();
         const current = task.priority || 0;
-        ([
-            { value: 5, label: this.plugin.t("taskView.priorityMenuHigh") },
-            { value: 3, label: this.plugin.t("taskView.priorityMenuMedium") },
-            { value: 1, label: this.plugin.t("taskView.priorityMenuLow") },
-            { value: 0, label: this.plugin.t("taskView.priorityNone") }
-        ] as Array<{ value: number; label: string }>).forEach(option => {
-            menu.addItem(item => {
-                item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
-                    .setChecked(current === option.value)
-                    .onClick(async () => {
-                        await this.setTimelineTaskPriority(task, option.value);
-                    });
+        this.showToggleMenu(anchor, menu => {
+            ([
+                { value: 5, label: this.plugin.t("taskView.priorityMenuHigh") },
+                { value: 3, label: this.plugin.t("taskView.priorityMenuMedium") },
+                { value: 1, label: this.plugin.t("taskView.priorityMenuLow") },
+                { value: 0, label: this.plugin.t("taskView.priorityNone") }
+            ] as Array<{ value: number; label: string }>).forEach(option => {
+                menu.addItem(item => {
+                    item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
+                        .setChecked(current === option.value)
+                        .onClick(async () => {
+                            await this.setTimelineTaskPriority(task, option.value);
+                        });
+                });
             });
         });
-        const rect = anchor.getBoundingClientRect();
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     private async setTimelineTaskPriority(task: DidaTask, priority: number) {
@@ -996,7 +1012,6 @@ export class TimelineViewModal {
     }
 
     private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
-        const menu = new Menu();
         const seen = new Set<string>();
         const currentProjectId = task.projectId || "";
         const entries = [
@@ -1005,27 +1020,27 @@ export class TimelineViewModal {
                 .filter(project => !project.isArchived && !!project.id)
                 .map(project => ({ id: project.id, name: this.plugin.getProjectDisplayName(project.name) }))
         ];
-        entries.forEach(entry => {
-            if (seen.has(entry.id)) return;
-            seen.add(entry.id);
-            const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
-            menu.addItem(item => item
-                .setTitle(entry.name)
-                .setChecked(isCurrent)
-                .onClick(async () => {
-                    if (isCurrent) return;
-                    try {
-                        await this.plugin.moveTaskToProject(task, entry.id);
-                        this.renderTimelineView();
-                        this.plugin.refreshTaskView();
-                    } catch (error: any) {
-                        new Notice(error?.message || this.plugin.t("taskView.subtaskSetFailed"));
-                    }
-                })
-            );
+        this.showToggleMenu(anchor, menu => {
+            entries.forEach(entry => {
+                if (seen.has(entry.id)) return;
+                seen.add(entry.id);
+                const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
+                menu.addItem(item => item
+                    .setTitle(entry.name)
+                    .setChecked(isCurrent)
+                    .onClick(async () => {
+                        if (isCurrent) return;
+                        try {
+                            await this.plugin.moveTaskToProject(task, entry.id);
+                            this.renderTimelineView();
+                            this.plugin.refreshTaskView();
+                        } catch (error: any) {
+                            new Notice(error?.message || this.plugin.t("taskView.subtaskSetFailed"));
+                        }
+                    })
+                );
+            });
         });
-        const rect = anchor.getBoundingClientRect();
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     async updateTimelineTaskSchedule(index: number, date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) {

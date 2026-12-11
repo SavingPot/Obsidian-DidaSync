@@ -33,6 +33,7 @@ export class TaskView extends ItemView {
     calendarCompletedMonthKey: string;
     calendarCompletedError: string;
     lastOpenTaskItem: HTMLElement | null = null;
+    private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
     isPomodoroVisible: boolean;
     pomodoroInterval: number | null;
     pomodoroTargetEndAt: number | null;
@@ -4773,6 +4774,27 @@ export class TaskView extends ItemView {
         return this.t("taskView.priorityNone");
     }
 
+    /**
+     * 弹出菜单的开关：点击同一个锚点第二次时只关闭，不再重开。
+     * Obsidian 的菜单在点击外部时会先自行关闭并触发 onHide，
+     * 因此用一个很短的时间窗把“关掉它的那一次点击”识别出来。
+     */
+    private showToggleMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
+        const now = Date.now();
+        const lastClosed = this.lastPopupClose;
+        this.lastPopupClose = { anchor: null, at: 0 };
+        if (lastClosed.anchor === anchor && now - lastClosed.at < 400) {
+            return;
+        }
+        const menu = new Menu();
+        build(menu);
+        menu.onHide(() => {
+            this.lastPopupClose = { anchor, at: Date.now() };
+        });
+        const rect = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    }
+
     private buildPriorityMenuTitle(label: string, kind: string): DocumentFragment {
         const fragment = document.createDocumentFragment();
         const iconEl = document.createElement("span");
@@ -4805,35 +4827,33 @@ export class TaskView extends ItemView {
         button.setAttribute("aria-label", this.priorityLabel(priority));
     }
 
-    private async openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
-        const menu = new Menu();
+    private openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
         const current = task.priority || 0;
-        ([
-            { value: 5, label: this.t("taskView.priorityMenuHigh") },
-            { value: 3, label: this.t("taskView.priorityMenuMedium") },
-            { value: 1, label: this.t("taskView.priorityMenuLow") },
-            { value: 0, label: this.t("taskView.priorityNone") }
-        ] as Array<{ value: number; label: string }>).forEach(option => {
-            menu.addItem(item => {
-                item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
-                    .setChecked(current === option.value)
-                    .onClick(async () => {
-                        const idx = this.resolveTaskOriginalIndex(task);
-                        if (idx === -1) {
-                            new Notice(this.t("taskView.notFoundPriority"));
-                            return;
-                        }
-                        await this.setTaskPriority(idx, option.value);
-                    });
+        this.showToggleMenu(anchor, menu => {
+            ([
+                { value: 5, label: this.t("taskView.priorityMenuHigh") },
+                { value: 3, label: this.t("taskView.priorityMenuMedium") },
+                { value: 1, label: this.t("taskView.priorityMenuLow") },
+                { value: 0, label: this.t("taskView.priorityNone") }
+            ] as Array<{ value: number; label: string }>).forEach(option => {
+                menu.addItem(item => {
+                    item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
+                        .setChecked(current === option.value)
+                        .onClick(async () => {
+                            const idx = this.resolveTaskOriginalIndex(task);
+                            if (idx === -1) {
+                                new Notice(this.t("taskView.notFoundPriority"));
+                                return;
+                            }
+                            await this.setTaskPriority(idx, option.value);
+                        });
+                });
             });
         });
-        const rect = anchor.getBoundingClientRect();
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     /** 详情底部的项目芯片：点击切换任务所属分组。 */
     private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
-        const menu = new Menu();
         const seen = new Set<string>();
         const currentProjectId = task.projectId || "";
         const entries = [
@@ -4842,28 +4862,28 @@ export class TaskView extends ItemView {
                 .filter(project => !project.isArchived && !!project.id)
                 .map(project => ({ id: project.id, name: this.plugin.getProjectDisplayName(project.name) }))
         ];
-        entries.forEach(entry => {
-            const key = entry.id === "inbox" ? "inbox" : entry.id;
-            if (seen.has(key)) return;
-            seen.add(key);
-            const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
-            menu.addItem(item => item
-                .setTitle(entry.name)
-                .setChecked(isCurrent)
-                .onClick(async () => {
-                    if (isCurrent) return;
-                    try {
-                        await this.plugin.moveTaskToProject(task, entry.id);
-                        new Notice(this.t("taskView.taskMovedTo", { name: entry.name }));
-                        this.renderTaskList();
-                    } catch (error: any) {
-                        new Notice(error?.message || this.t("taskView.subtaskSetFailed"));
-                    }
-                })
-            );
+        this.showToggleMenu(anchor, menu => {
+            entries.forEach(entry => {
+                const key = entry.id === "inbox" ? "inbox" : entry.id;
+                if (seen.has(key)) return;
+                seen.add(key);
+                const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
+                menu.addItem(item => item
+                    .setTitle(entry.name)
+                    .setChecked(isCurrent)
+                    .onClick(async () => {
+                        if (isCurrent) return;
+                        try {
+                            await this.plugin.moveTaskToProject(task, entry.id);
+                            new Notice(this.t("taskView.taskMovedTo", { name: entry.name }));
+                            this.renderTaskList();
+                        } catch (error: any) {
+                            new Notice(error?.message || this.t("taskView.subtaskSetFailed"));
+                        }
+                    })
+                );
+            });
         });
-        const rect = anchor.getBoundingClientRect();
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
     formatTaskRowDateLabel(value: string | null | undefined): string {
