@@ -4046,11 +4046,21 @@ label+.dida-project-select {
 .dida-calendar-completed-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 3px;
     min-width: 0;
     font-size: 12px;
+    line-height: 1;
     color: var(--text-muted);
     white-space: nowrap;
+    cursor: pointer;
+}
+
+/* 「显示已完成」的勾选框缩小一点，并贴近文字 */
+.dida-calendar-completed-toggle input[type="checkbox"] {
+    transform: scale(0.8);
+    transform-origin: center;
+    margin: 0;
+    flex-shrink: 0;
 }
 
 .dida-calendar-week-view,
