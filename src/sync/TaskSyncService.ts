@@ -1137,8 +1137,7 @@ export class TaskSyncService {
                     body: JSON.stringify(payload)
                 } as any);
                 if (!res.ok) {
-                    await res.text();
-                    throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }));
+                    throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + await this.describeErrorResponse(res));
                 }
                 const data = await this.readResponseJson(res, {});
                 const updatedSchedule = mergeRemoteTaskSchedule(task, data);
@@ -1168,6 +1167,18 @@ export class TaskSyncService {
         if (!res.ok) throw new Error(this.plugin.t("error.completeTaskFailed", { status: res.status }));
         task.status = 2;
         ensureTaskCompletedTime(task);
+    }
+
+    /** 把接口返回的错误内容截断后附到异常里，400 之类的失败才能看出原因。 */
+    private async describeErrorResponse(res: { text?: () => Promise<string> }): Promise<string> {
+        try {
+            const text = typeof res.text === "function" ? await res.text() : "";
+            const trimmed = (text || "").trim();
+            if (!trimmed) return "";
+            return ` - ${trimmed.slice(0, 300)}`;
+        } catch (e) {
+            return "";
+        }
     }
 
     private async readResponseJson<T>(res: { text?: () => Promise<string>; json?: () => Promise<any> }, fallback: T): Promise<T> {
@@ -1212,7 +1223,7 @@ export class TaskSyncService {
             const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl(`/project/${remoteProjectId}/task/${taskId}`), {
                 method: "DELETE"
             } as any);
-            if (!res.ok) throw new Error(this.plugin.t("error.deleteTaskFailed", { status: res.status }));
+            if (!res.ok) throw new Error(this.plugin.t("error.deleteTaskFailed", { status: res.status }) + await this.describeErrorResponse(res));
             await this.clearOperation(task);
         } catch (e) {
             if (trackPending) await this.markOperationFailed(task, e);
