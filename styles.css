@@ -186,12 +186,28 @@
 }
 
 .dida-task-header h3 {
-    margin: 0;
-    margin-left: 5px !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 0 5px !important;
+    padding: 0;
     flex: 0 0 auto;
     text-align: left;
-    font-size: 1.1em;
-    line-height: 1.35;
+    font-size: 1.05em;
+    line-height: 1.3;
+}
+
+/* 标题里的图标与文字统一尺寸、垂直居中，避免高度不一致或贴在一起 */
+.dida-task-header h3 > span {
+    display: inline-flex;
+    align-items: center;
+}
+
+.dida-task-header h3 svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
 }
 
 .dida-task-header-controls {
