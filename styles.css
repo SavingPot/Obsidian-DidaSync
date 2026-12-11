@@ -1592,6 +1592,9 @@
 }
 
 .dida-project-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     margin: 0;
     padding-left: 10px;
     color: var(--text-muted);
@@ -6409,4 +6412,18 @@ label+.dida-project-select {
 .theme-dark .dida-time-block-all-day input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low),
 .theme-dark .dida-time-block-task-content input[type="checkbox"]:not(.dida-priority-high):not(.dida-priority-medium):not(.dida-priority-low) {
     border-color: rgb(255 255 255 / 55%) !important;
+}
+
+/* 项目分组标题里的图标 */
+.dida-project-title-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.dida-project-title-icon svg {
+    width: 14px;
+    height: 14px;
+    display: block;
 }

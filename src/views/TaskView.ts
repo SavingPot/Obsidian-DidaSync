@@ -2369,6 +2369,9 @@ export class TaskView extends ItemView {
                     const displayProjectName = this.plugin.getProjectDisplayName(projectName);
                     const countText = visibleSubtaskCount > 0 ? `${displayProjectName} (${projectTasks.length}+${visibleSubtaskCount})` : `${displayProjectName} (${projectTasks.length})`;
 
+                    // 项目名前面带上图标（收集箱用 inbox 图标，其他项目用各自配置/默认图标）
+                    const projectIcon = titleEl.createSpan({ cls: "dida-project-title-icon" });
+                    setIconElement(projectIcon, this.plugin.getProjectIconName(projectInfo.id, projectName));
                     titleEl.createEl("span", { text: countText });
                     if (projectInfo.isArchived) {
                         const archived = titleEl.createSpan({ cls: "dida-project-archived-icon" });
