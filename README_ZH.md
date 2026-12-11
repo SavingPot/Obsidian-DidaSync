@@ -6,10 +6,12 @@
 在手机上快速记录，在 Obsidian 中安排、书写和回顾。DidaSync 将行动系统与笔记系统连接为一个连续的工作流。
 </p>
 
+> **Fork 说明**：本仓库是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的个人 fork。原作者与许可证（MIT）保持不变；本 fork 主要增加时间段视图中的子任务显示。
+
 <p align="center">
-<a href="https://github.com/CYZice/Obsidian-DidaSync/stargazers"><img src="https://img.shields.io/github/stars/CYZice/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
-<a href="https://github.com/CYZice/Obsidian-DidaSync/releases/latest"><img src="https://img.shields.io/github/v/release/CYZice/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release"></a>
-<a href="https://github.com/CYZice/Obsidian-DidaSync/blob/main/LICENSE"><img src="https://img.shields.io/github/license/CYZice/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers"><img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest"><img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE"><img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License"></a>
 </p>
 
 <p align="center"><a href="./README.md">English</a> | <b>简体中文</b></p>
@@ -86,7 +88,7 @@
 
 ### 手动安装
 
-1. 从 [Releases](https://github.com/CYZice/Obsidian-DidaSync/releases) 下载最新的 `main.js`、`manifest.json` 和 `styles.css`。
+1. 从 [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases) 下载最新的 `main.js`、`manifest.json` 和 `styles.css`。
 2. 放入 `<vault>/.obsidian/plugins/didasync/`。
 3. 在 Obsidian 设置中启用插件。
 
@@ -101,7 +103,7 @@
 
 ## 支持
 
-欢迎提交 [Issue](https://github.com/CYZice/Obsidian-DidaSync/issues) 或 Pull Request。
+欢迎提交 [Issue](https://github.com/SavingPot/Obsidian-DidaSync/issues) 或 Pull Request。
 
 ## 许可证
 

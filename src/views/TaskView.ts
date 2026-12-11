@@ -3028,7 +3028,44 @@ export class TaskView extends ItemView {
     getTasksForTimeBlockDate(date: Date): any[] {
         const tasks = this.plugin.settings.tasks || [];
         const startHour = this.plugin.settings.timeBlockStartHour || 0;
-        return tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
+        const candidates = tasks.filter(task => this.plugin.isTaskListItem(task) && taskBelongsToTimeGridDate(task, date, startHour));
+        const candidateIds = new Set(candidates.map(task => task.id).filter((id): id is string => !!id));
+        return candidates.filter(task => this.isTimeBlockSubtaskVisible(task, candidateIds));
+    }
+
+    private findTimeBlockParentTask(task: DidaTask): DidaTask | null {
+        const parentId = task.parentId;
+        if (!parentId) return null;
+        return (this.plugin.settings.tasks || []).find(candidate =>
+            candidate.id === parentId || candidate.didaId === parentId
+        ) || null;
+    }
+
+    private isTimeBlockSubtaskVisible(task: DidaTask, visibleTaskIds: Set<string>): boolean {
+        // 父任务也在当天时才跟随父任务的折叠状态；父任务不在当天则子任务独立显示。
+        if (!task.parentId) return true;
+        const parent = this.findTimeBlockParentTask(task);
+        if (!parent || !visibleTaskIds.has(parent.id)) return true;
+        const childTasks = this.getTaskChildTasks(parent);
+        if (childTasks.length === 0) return true;
+        return !resolveDidaTaskCollapsedState(parent, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
+    }
+
+    private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
+        const childTasks = this.getTaskChildTasks(task);
+        if (childTasks.length === 0) return;
+        const completedCount = childTasks.filter(child => child.status === 2).length;
+        const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
+        const control = host.createSpan({ cls: "dida-child-task-count dida-task-count-base dida-task-count-child dida-time-block-child-count" });
+        this.renderChildCountControl(control, completedCount, childTasks.length, collapsed, true);
+        control.title = collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks");
+        control.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        control.onmousedown = (event) => event.stopPropagation();
+        control.onclick = async (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            await this.toggleTaskChildrenCollapsed(task);
+        };
     }
 
     getCalendarTasksForRange(range = getCalendarMonthRange(this.calendarDisplayDate)) {
@@ -3376,6 +3413,9 @@ export class TaskView extends ItemView {
             item.setAttribute("data-task-id", task.id);
             item.setAttribute("draggable", "true");
             item.setCssStyles({ backgroundColor: this.getTaskColor(task) });
+            if (task.parentId) {
+                item.classList.add("dida-time-block-subtask");
+            }
 
             item.addEventListener("dragstart", (e) => {
                 const target = e.target as HTMLElement;
@@ -3418,6 +3458,7 @@ export class TaskView extends ItemView {
                     text: `↳ ${parentLabel}`
                 });
             }
+            this.renderTimeBlockChildToggle(item, task);
 
             // Edit title logic
             titleSpan.contentEditable = "false";
@@ -3863,14 +3904,18 @@ export class TaskView extends ItemView {
             const block = container.createDiv("dida-time-block-task");
             block.setAttribute("data-task-id", task.id);
             block.setAttribute("data-column", column.toString());
+            if (task.parentId) {
+                block.classList.add("dida-time-block-subtask");
+            }
             block.setCssStyles({
                 top: topPct + "%",
                 height: heightPct + "%",
                 backgroundColor: this.getTaskColor(task)
             });
+            const subtaskIndent = task.parentId ? 12 : 0;
             block.setCssStyles({
-                left: column === 0 ? "50px" : "calc(50% + 25px + 2.5px)",
-                width: "calc(50% - 25px - 2.5px)"
+                left: column === 0 ? `${50 + subtaskIndent}px` : `calc(50% + ${25 + subtaskIndent}px + 2.5px)`,
+                width: `calc(50% - ${25 + subtaskIndent}px - 2.5px)`
             });
 
             const content = block.createDiv("dida-time-block-task-content");
@@ -3909,6 +3954,7 @@ export class TaskView extends ItemView {
                     text: `↳ ${parentLabel}`
                 });
             }
+            this.renderTimeBlockChildToggle(block, task);
             titleDiv.contentEditable = "true";
             titleDiv.setCssStyles({
                 outline: "none",

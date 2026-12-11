@@ -8,27 +8,29 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 
 </p>
 
-<p align="center"><a href="https://github.com/CYZice/Obsidian-DidaSync/stargazers">
+> **Fork notice**: this repository is a personal fork of [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync). Upstream author and license (MIT) are unchanged; the fork adds subtask display in the time block view.
 
-<img src="https://img.shields.io/github/stars/CYZice/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars">
+<p align="center"><a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers">
 
-</a>
-
-<a href="https://github.com/CYZice/Obsidian-DidaSync/releases/latest">
-
-<img src="https://img.shields.io/github/v/release/CYZice/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release">
+<img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars">
 
 </a>
 
-<a href="https://github.com/CYZice/Obsidian-DidaSync/releases">
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest">
 
-<img src="https://img.shields.io/github/downloads/CYZice/Obsidian-DidaSync/total?style=flat-square&color=0984e3" alt="Downloads">
+<img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release">
 
 </a>
 
-<a href="https://github.com/CYZice/Obsidian-DidaSync/blob/main/LICENSE">
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases">
 
-<img src="https://img.shields.io/github/license/CYZice/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License">
+<img src="https://img.shields.io/github/downloads/SavingPot/Obsidian-DidaSync/total?style=flat-square&color=0984e3" alt="Downloads">
+
+</a>
+
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE">
+
+<img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License">
 
 </a>
 
@@ -185,7 +187,7 @@ If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and
 
 ### Manual Installation
 
-1. Download the latest `main.js`, `manifest.json`, and `styles.css` from [Releases](https://github.com/CYZice/Obsidian-DidaSync/releases).
+1. Download the latest `main.js`, `manifest.json`, and `styles.css` from [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases).
 2. Create the folder `<vault>/.obsidian/plugins/didasync/`.
 3. Copy the files into that folder and enable the plugin in Obsidian settings.
 
@@ -203,7 +205,7 @@ If DidaSync is helpful, consider starring the repository or opening an issue to 
 
 <p align="center">
 
-<a href="https://github.com/CYZice/Obsidian-DidaSync/issues" target="_blank">
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/issues" target="_blank">
 <img src="https://img.shields.io/badge/Report-Issues-red?style=for-the-badge" alt="Issues">
 </a>
 
