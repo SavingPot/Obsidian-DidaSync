@@ -4990,7 +4990,7 @@ label+.dida-project-select {
 
 /* 重复规则显示样式 */
 .dida-task-repeat-rule {
-    font-size: 8px !important;
+    font-size: 10px !important;
     color: #0066cc !important;
     margin-left: 25px;
     margin-right: 8px;
@@ -5172,6 +5172,18 @@ label+.dida-project-select {
 }
 
 /* 重复规则图标样式 */
+/* 行内时间提示（如 14:00～14:00），字号跟随正文而不是 8px 小字 */
+.dida-task-reminder-inline {
+    font-size: 11px !important;
+    line-height: 1.25;
+    gap: 4px;
+}
+
+.dida-task-reminder-inline svg {
+    width: 12px !important;
+    height: 12px !important;
+}
+
 .dida-task-repeat-rule svg.lucide-repeat-icon {
     width: 8px !important;
     height: 8px !important;
