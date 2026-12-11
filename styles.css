@@ -2040,32 +2040,71 @@ input[type="checkbox"].dida-priority-low:checked {
     border-color: #4c8dd8;
 }
 
-.dida-task-detail-priority {
-    padding: 1px 6px;
+.dida-task-detail-priority-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
     border-radius: 4px;
-    cursor: pointer;
     color: var(--text-muted);
-    background: var(--background-modifier-hover);
+    cursor: pointer;
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.dida-task-detail-priority.dida-priority-high {
+.dida-task-detail-priority-btn:hover {
+    background: var(--background-modifier-hover) !important;
+}
+
+.dida-task-detail-priority-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.dida-task-detail-priority-btn.dida-priority-high {
     color: #e5484d;
-    background: color-mix(in srgb, #e5484d 12%, transparent);
 }
 
-.dida-task-detail-priority.dida-priority-medium {
-    color: #c9821c;
-    background: color-mix(in srgb, #f2a63b 18%, transparent);
+.dida-task-detail-priority-btn.dida-priority-medium {
+    color: #f2a63b;
 }
 
-.dida-task-detail-priority.dida-priority-low {
-    color: #3f7bc4;
-    background: color-mix(in srgb, #4c8dd8 14%, transparent);
+.dida-task-detail-priority-btn.dida-priority-low {
+    color: #4c8dd8;
 }
 
-.dida-task-detail-priority:hover {
-    filter: brightness(0.95);
+/* 优先级菜单：彩色旗帜 */
+.dida-priority-menu-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 8px;
+    color: var(--text-muted);
+}
+
+.dida-priority-menu-icon svg {
+    width: 14px;
+    height: 14px;
+}
+
+.dida-priority-menu-icon-high {
+    color: #e5484d;
+}
+
+.dida-priority-menu-icon-medium {
+    color: #f2a63b;
+}
+
+.dida-priority-menu-icon-low {
+    color: #4c8dd8;
+}
+
+.dida-priority-menu-icon-none {
+    color: var(--text-muted);
 }
 
 .dida-task-detail-date {

@@ -4505,12 +4505,13 @@ export class TaskView extends ItemView {
                 this.openProjectSwitchMenu(currentTask, projectSpan);
             };
 
-            const priorityChip = footer.createEl("span", { cls: "dida-task-detail-priority dida-clickable-project" });
-            this.applyPriorityChipState(priorityChip, currentTask.priority || 0);
-            priorityChip.title = this.t("taskView.priorityTooltip");
-            priorityChip.onclick = (event) => {
+            const priorityBtn = footer.createEl("button", { cls: "dida-task-detail-priority-btn" });
+            setIconElement(priorityBtn, "flag");
+            priorityBtn.title = this.t("taskView.priorityLabel");
+            this.applyPriorityButtonState(priorityBtn, currentTask.priority || 0);
+            priorityBtn.onclick = (event) => {
                 event.stopPropagation();
-                this.openPriorityMenu(currentTask, priorityChip);
+                this.openPriorityMenu(currentTask, priorityBtn);
             };
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
             dateChip.title = this.t("timeline.setDueDate");
@@ -4772,6 +4773,23 @@ export class TaskView extends ItemView {
         return this.t("taskView.priorityNone");
     }
 
+    private buildPriorityMenuTitle(label: string, kind: string): DocumentFragment {
+        const fragment = document.createDocumentFragment();
+        const iconEl = document.createElement("span");
+        iconEl.className = `dida-priority-menu-icon dida-priority-menu-icon-${kind}`;
+        setIconElement(iconEl, "flag");
+        fragment.appendChild(iconEl);
+        fragment.appendChild(document.createTextNode(label));
+        return fragment;
+    }
+
+    private priorityClassName(priority: number): string {
+        if (priority === 5) return "high";
+        if (priority === 3) return "medium";
+        if (priority === 1) return "low";
+        return "none";
+    }
+
     private applyPriorityClass(element: HTMLElement, priority: number) {
         element.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
         if (priority === 5) element.classList.add("dida-priority-high");
@@ -4779,35 +4797,35 @@ export class TaskView extends ItemView {
         else if (priority === 1) element.classList.add("dida-priority-low");
     }
 
-    private applyPriorityChipState(chip: HTMLElement, priority: number) {
-        chip.textContent = this.priorityLabel(priority);
-        chip.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
-        if (priority === 5) chip.classList.add("dida-priority-high");
-        else if (priority === 3) chip.classList.add("dida-priority-medium");
-        else if (priority === 1) chip.classList.add("dida-priority-low");
+    private applyPriorityButtonState(button: HTMLElement, priority: number) {
+        button.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
+        if (priority === 5) button.classList.add("dida-priority-high");
+        else if (priority === 3) button.classList.add("dida-priority-medium");
+        else if (priority === 1) button.classList.add("dida-priority-low");
+        button.setAttribute("aria-label", this.priorityLabel(priority));
     }
 
     private async openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
         const menu = new Menu();
         const current = task.priority || 0;
         ([
-            { value: 0, label: this.t("taskView.priorityNone") },
-            { value: 1, label: this.t("taskView.priorityLow") },
-            { value: 3, label: this.t("taskView.priorityMedium") },
-            { value: 5, label: this.t("taskView.priorityHigh") }
+            { value: 5, label: this.t("taskView.priorityMenuHigh") },
+            { value: 3, label: this.t("taskView.priorityMenuMedium") },
+            { value: 1, label: this.t("taskView.priorityMenuLow") },
+            { value: 0, label: this.t("taskView.priorityNone") }
         ] as Array<{ value: number; label: string }>).forEach(option => {
-            menu.addItem(item => item
-                .setTitle(option.label)
-                .setChecked(current === option.value)
-                .onClick(async () => {
-                    const idx = this.resolveTaskOriginalIndex(task);
-                    if (idx === -1) {
-                        new Notice(this.t("taskView.notFoundPriority"));
-                        return;
-                    }
-                    await this.setTaskPriority(idx, option.value);
-                })
-            );
+            menu.addItem(item => {
+                item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
+                    .setChecked(current === option.value)
+                    .onClick(async () => {
+                        const idx = this.resolveTaskOriginalIndex(task);
+                        if (idx === -1) {
+                            new Notice(this.t("taskView.notFoundPriority"));
+                            return;
+                        }
+                        await this.setTaskPriority(idx, option.value);
+                    });
+            });
         });
         const rect = anchor.getBoundingClientRect();
         menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
