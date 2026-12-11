@@ -433,6 +433,7 @@ export class TimelineViewModal {
             elementContainer.createDiv("dida-timeline-time-label").textContent = this.plugin.t("schedule.allDay");
 
             const cb = elementContainer.createEl("input", { type: "checkbox" });
+            this.applyPriorityClass(cb, task.priority || 0);
             cb.checked = task.status === 2;
 
             const titleStack = item.createDiv("dida-timeline-task-main");
@@ -562,6 +563,7 @@ export class TimelineViewModal {
             timeLabel.textContent = timeStr;
 
             const cb = elementContainer.createEl("input", { type: "checkbox" });
+            this.applyPriorityClass(cb, task.priority || 0);
             cb.checked = task.status === 2;
             const titleStack = item.createDiv("dida-timeline-task-main");
             const titleSpan = titleStack.createEl("span", {
@@ -822,6 +824,14 @@ export class TimelineViewModal {
                 this.openProjectSwitchMenu(currentTask, projectSpan);
             };
 
+            const priorityChip = footer.createEl("span", { cls: "dida-task-detail-priority dida-clickable-project" });
+            this.applyPriorityChipState(priorityChip, currentTask.priority || 0);
+            priorityChip.title = this.plugin.t("taskView.priorityTooltip");
+            priorityChip.onclick = (event) => {
+                event.stopPropagation();
+                this.openPriorityMenu(currentTask, priorityChip);
+            };
+
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
             dateChip.title = this.plugin.t("timeline.setDueDate");
             const dueValue = currentTask.dueDate || currentTask.startDate;
@@ -905,6 +915,65 @@ export class TimelineViewModal {
                 titleInput.focus();
                 titleInput.select();
             }, 100);
+        }
+    }
+
+    private priorityLabel(priority: number): string {
+        if (priority === 5) return this.plugin.t("taskView.priorityHigh");
+        if (priority === 3) return this.plugin.t("taskView.priorityMedium");
+        if (priority === 1) return this.plugin.t("taskView.priorityLow");
+        return this.plugin.t("taskView.priorityNone");
+    }
+
+    private applyPriorityClass(element: HTMLElement, priority: number) {
+        element.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
+        if (priority === 5) element.classList.add("dida-priority-high");
+        else if (priority === 3) element.classList.add("dida-priority-medium");
+        else if (priority === 1) element.classList.add("dida-priority-low");
+    }
+
+    private applyPriorityChipState(chip: HTMLElement, priority: number) {
+        chip.textContent = this.priorityLabel(priority);
+        chip.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
+        if (priority === 5) chip.classList.add("dida-priority-high");
+        else if (priority === 3) chip.classList.add("dida-priority-medium");
+        else if (priority === 1) chip.classList.add("dida-priority-low");
+    }
+
+    private openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
+        const menu = new Menu();
+        const current = task.priority || 0;
+        ([
+            { value: 0, label: this.plugin.t("taskView.priorityNone") },
+            { value: 1, label: this.plugin.t("taskView.priorityLow") },
+            { value: 3, label: this.plugin.t("taskView.priorityMedium") },
+            { value: 5, label: this.plugin.t("taskView.priorityHigh") }
+        ] as Array<{ value: number; label: string }>).forEach(option => {
+            menu.addItem(item => item
+                .setTitle(option.label)
+                .setChecked(current === option.value)
+                .onClick(async () => {
+                    await this.setTimelineTaskPriority(task, option.value);
+                })
+            );
+        });
+        const rect = anchor.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    }
+
+    private async setTimelineTaskPriority(task: DidaTask, priority: number) {
+        const index = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
+        if (index === -1) return;
+        const target = this.plugin.settings.tasks[index];
+        target.priority = priority;
+        target.updatedAt = new Date().toISOString();
+        await this.plugin.saveSettings();
+        this.renderTimelineView();
+        this.plugin.refreshTaskView();
+        if (this.plugin.settings.accessToken && target.didaId) {
+            setTimeout(async () => {
+                try { await this.plugin.updateTaskInDidaList(target); } catch (e) { }
+            }, 0);
         }
     }
 
