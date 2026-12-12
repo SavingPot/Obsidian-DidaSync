@@ -1,219 +1,113 @@
 <h1 align="center">DidaSync</h1>
 
-<p align="center"><b>Sync tasks between Obsidian and Dida365 or TickTick.</b></p>
+<p align="center"><b>让滴答清单 / TickTick 的任务，自然进入 Obsidian。</b></p>
 
 <p align="center">
-
-A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into your notes, with timeline, time block, Pomodoro, and sidebar management views.
-
+在手机上快速记录，在 Obsidian 中安排、书写和回顾。DidaSync 将行动系统与笔记系统连接为一个连续的工作流。
 </p>
 
-
-<p align="center"><a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers">
-
-<img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars">
-
-</a>
-
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest">
-
-<img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release">
-
-</a>
-
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases">
-
-<img src="https://img.shields.io/github/downloads/SavingPot/Obsidian-DidaSync/total?style=flat-square&color=0984e3" alt="Downloads">
-
-</a>
-
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE">
-
-<img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License">
-
-</a>
-
-</p>
 
 <p align="center">
-
-<b>English</b> | <a href="./README_ZH.md">简体中文</a>
-
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers"><img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest"><img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE"><img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License"></a>
 </p>
 
-## Why DidaSync
+<p align="center"><a href="./README_EN.md">English</a> | <b>简体中文</b></p>
 
-- Faster sync: keep tasks synchronized between Obsidian and Dida365 / TickTick.
-- More native visualization: manage work with sidebar, time block, timeline, and Pomodoro views.
-- Smarter task workflows: use native task sync, task-to-note export, Markdown backlinks, and optional MCP integration.
+## 从收集，到完成，再到回顾
 
-## Product Overview
+| 记录行动 | 安排执行 | 沉淀回顾 |
+| :-- | :-- | :-- |
+| 在滴答清单 / TickTick 中快速记录任务和笔记。 | 在 Obsidian 侧边栏、时间块和日历中组织任务。 | 将任务写入日记、周记或复盘笔记。 |
 
-| Time Block View | List View |
-|:--:|:--:|
-|![Time Block View](./assets/time-block-view.png) | ![Timeline View](./assets/timeline-view.png) |
-| Schedule and drag tasks by day. | Review progress and deadlines quickly. |
+| 任务侧边栏 | 时间块视图 |
+| :--: | :--: |
+| ![任务侧边栏](./assets/sidebar-view.png) | ![时间块视图](./assets/time-block-view.png) |
 
-## Core Capabilities
+## 选择你的工作方式
 
-| Capability | Description |
-|---------|-------------|
-| 🔄 **Two-way Sync And Native Task Flow** | Sync task status, content, and details between Obsidian and Dida365 / TickTick, and create or update tasks from native `- [ ]` syntax. |
-| 🗓️ **Multi-view Task Management** | Use sidebar, time block, timeline, and Pomodoro views for planning, execution, and review. |
-| 🌲 **Task Structure Management** | Organize tasks with nested subtasks, drag reordering, drag-to-parent nesting, and cross-project moves. |
-| ✅ **Completed Task Review** | View completed tasks by time range to support reviews, reporting, and summaries. |
-| 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, and jump back from note links to the related task. |
-| 🤖 **MCP / AI Integration** | Optionally expose a local MCP service so AI tools can read, create, update, and schedule tasks. |
+### 同步任务
 
-## Quick Start
+在 Obsidian 中查看、创建、完成和整理滴答任务。支持项目、子任务、拖拽、日期、提醒与重复规则的双向同步。
 
-For the full English walkthrough, see the [User Guide](./docs/USER_GUIDE_EN.md).
+### 在笔记里行动
 
-1. [Install and enable the plugin](#installation).
-2. Open plugin settings and click **Authorize** to connect your Dida365 or TickTick account through official OAuth 2.0.
-3. Open the sidebar or use the ribbon icon to start syncing tasks.
-4. On mobile, if the browser cannot return to the local callback page automatically, finish authorization by copying the returned `code` back into the plugin.
+把 Markdown 的 `- [ ]` 关联到滴答任务；或按日、周、月、年把任务写进你的笔记模板。
 
-## Common Workflows
+要创建子任务，请先在“同步”设置中开启“根据缩进创建子任务”，再同步或关联父任务，缩进其下方的 checkbox 并执行创建滴答任务。
 
-### 1. Use Native Obsidian Task Syntax `- [ ]`
+### 把闪念带回 Vault
 
-1. Enable **Settings -> DidaSync -> Sync Settings -> Enable Native Task Sync**.
-2. Type native Obsidian task syntax such as `- [ ] ` in a Markdown document.
-3. DidaSync opens an action menu for creating, linking, or enriching the task with dates and details.
-4. After sync, the line gets a Dida link appended, and later checking `- [x]` can also update the remote task status.
-5. To create a subtask, first enable **Create subtasks from indentation** in Sync settings, then sync or link its parent and indent the child checkbox beneath it before choosing **Insert/create Dida task**.
+将滴答 NOTE 一条一文件同步为 Markdown，继续在 Obsidian 中扩写、整理和回顾。
 
-### 2. Organize Nested Subtasks And Drag Structure
+## 功能一览
 
-1. Expand a parent task in the sidebar task list.
-2. Drag a task above or below another task to reorder it.
-3. Drag a task under a parent task to turn it into a nested subtask.
-4. Drag a task onto another project header or container to move it across projects.
+| 功能 | 何时使用 | 入口 |
+| --- | --- | --- |
+| 双向任务同步 | 在两个应用中处理同一组任务 | DidaSync 侧边栏 / 命令“手动双向同步” |
+| 原生任务同步 | 希望在笔记中直接管理待办 | 设置 -> 同步 -> 启用原生任务同步 |
+| 任务写入笔记 | 写日记、周记、计划与复盘 | 命令“同步任务到笔记” |
+| 滴答笔记同步 | 保存手机闪念或滴答 NOTE | 设置 -> 同步 -> 启用滴答笔记同步 |
+| 时间块、日历、番茄钟 | 安排一天、回顾进度、专注执行 | 任务侧边栏顶部入口 |
+| MCP / AI | 让兼容 MCP 的 AI 协助管理任务 | 设置 -> MCP（桌面端） |
 
-Organize complex task structures more naturally inside Obsidian and sync the result back to Dida365 or TickTick.
+> **两种笔记功能的区别**：任务写入笔记是按时间范围生成任务汇总；滴答笔记同步是把 NOTE 保存为单独的 Markdown 文件。两者可以同时使用。
 
-### 3. Sync Tasks To Notes
+## 3 步开始
 
-1. Open **Settings -> DidaSync -> Sync Settings -> Task Note Sync Settings**.
-2. Set the target block, note folder, week start day, and whether to query remote tasks before writing.
-3. Open the command palette and run `Sync tasks to note`.
-4. Choose a day, week, month, year, or custom date range.
-5. DidaSync writes the matching tasks into the range note, or creates a fresh note when "Always create a new note" is enabled.
+1. [安装并启用插件](#安装)。
+2. 打开 `设置 -> DidaSync -> OAuth`，完成 Dida365 或 TickTick 授权。
+3. 点击功能区 DidaSync 图标，或运行 **打开滴答清单**，然后执行一次 **手动双向同步**。
 
-| Month Calendar | Year Calendar |
-|:--:|:--:|
-| ![Month Calendar](./assets/monthcalender.png) | ![Year Calendar](./assets/yearcalendar.png) |
-| Review tasks in a monthly calendar layout. | See long-range completion patterns across the full year. |
+日常使用建议在 `设置 -> 同步` 开启自动同步。
 
-The calendar views make it easier to browse workload by month or year while keeping note-based sync configuration inside DidaSync.
+## 使用指南
 
-You can also define a block-based sync view inside any working note. The default block header can be `> [!didasync]`, or the custom header configured in sync settings:
+完整操作与边界说明请阅读 [DidaSync 使用指南](./docs/USER_GUIDE_ZH.md)：
 
-```md
-> [!didasync] {"range":"2026-01-01~2026-12-31","projects":["project1","id:abc123"]}
-> [!todo] {"range":"2026-01-01~2026-12-31","projects":["project1"]}
-```
+- [同步并组织任务](./docs/USER_GUIDE_ZH.md#同步并组织任务)
+- [在 Markdown 中管理待办](./docs/USER_GUIDE_ZH.md#在-markdown-中管理待办)
+- [将任务写入笔记](./docs/USER_GUIDE_ZH.md#将任务写入笔记)
+- [同步滴答笔记](./docs/USER_GUIDE_ZH.md#同步滴答笔记)
+- [安排、回顾与专注](./docs/USER_GUIDE_ZH.md#安排回顾与专注)
+- [MCP / AI](./docs/USER_GUIDE_ZH.md#mcp--ai桌面端)
 
-When you open the `Sync tasks to note` modal, it automatically switches to "sync current file block" mode if the current file already contains a didasync block. In that mode, you can insert a new sync block or update an existing one with the date picker and project selector instead of editing JSON manually. The file block remains the source of truth during execution. The current version supports `range` and `projects`; `range` accepts `YYYY-MM-DD` or `YYYY-MM-DD~YYYY-MM-DD`, and `projects` accepts either a project name or `id:<projectId>`. Tag and title matching are not supported yet.
+插件内也提供 **设置 -> DidaSync -> 指南**：按使用场景说明功能，并可直接跳转到相应设置。
 
-### Drag Tasks Into Markdown Documents
+## 安装
 
-You can drag tasks from the sidebar task list directly into any Obsidian editor:
+### 官方插件市场
 
-1. Find the target task in the sidebar.
-2. Drag it into a Markdown document.
-3. DidaSync inserts a native Obsidian task line with a Dida link, for example:
+1. 打开 Obsidian 的 `设置 -> 第三方插件`。
+2. 点击 `浏览`，搜索 `DidaSync`。
+3. 安装并启用插件。
 
-```md
-- [ ] Digital logic notes [🔗Dida](obsidian://dida-task?didaId=xxxx) 📅 2026-05-25
-```
+![社区插件市场](./assets/market.png)
 
-This lets you check the task inside the note and jump back to the linked Dida task.
+### 手动安装
 
-### 4. View Completed Tasks
+1. 从 [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases) 下载最新的 `main.js`、`manifest.json` 和 `styles.css`。
+2. 放入 `<vault>/.obsidian/plugins/didasync/`。
+3. 在 Obsidian 设置中启用插件。
 
-1. Open the filter menu in the search box at the top of the sidebar task list.
-2. Click `Completed tasks`.
-3. Select the start date and end date.
-4. Click `Query` to fetch completed tasks in that range.
+## 授权与隐私
 
-## OAuth Troubleshooting
+- DidaSync 通过官方 OAuth 2.0 连接 Dida365 或 TickTick，不保存用户名或密码。
+- OAuth token、MCP token 与插件设置均保存在本地 Obsidian 插件数据中。
+- MCP 服务仅监听本机 `127.0.0.1`；请勿公开 token。
+- 插件不上传遥测数据，也不包含广告。
 
-OAuth authorization is supported out of the box. If authorization fails, check these items first:
+授权失败、移动端手动授权或同步异常，请查看[使用指南中的常见问题](./docs/USER_GUIDE_ZH.md#常见问题)。
 
-1. Make sure your network connection is working, and try switching proxy or VPN state if the Dida authorization page is unstable.
-2. On mobile, if the browser cannot return to the callback page automatically, use the manual `code` flow instead.
-3. Check whether local port `8080` is already in use.
-4. If you changed the OAuth callback port in plugin settings, update the redirect URL in the Dida developer console as well.
-5. By default, keep using `http://localhost:<port>/callback` so existing app registrations continue to work.
-6. If Windows redirects back to a blank or unresponsive callback page, switch the plugin's callback mode to `127.0.0.1`, then update the Dida developer console to `http://127.0.0.1:<port>/callback`.
+## 支持
 
-If port `8080` is occupied, the local OAuth callback server usually cannot start. In that case, change **Settings -> DidaSync -> OAuth Settings -> Server Port** to another available port, keep the redirect URL in sync with the mode shown in plugin settings, and retry authorization.
+欢迎提交 [Issue](https://github.com/SavingPot/Obsidian-DidaSync/issues) 或 Pull Request。
 
-## MCP / AI Plugin Usage
+## 特别鸣谢
 
-Enable **Settings -> DidaSync -> Advanced/Reset -> MCP Service**, then add this configuration to an MCP-compatible AI plugin:
+本项目最初是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的分支。由于原作者后续维护有限，导致开发困难（需要处理各种 git 问题），现已基于当时的上游 `main` 独立发展为个人项目，后续也有可能合并上游的部分修改。感谢原作者与贡献者打下的基础。
 
-```json
-{
-  "transport": "http",
-  "url": "http://127.0.0.1:35829/mcp",
-  "headers": {
-    "Authorization": "Bearer <DIDASYNC_MCP_TOKEN>"
-  }
-}
-```
-
-The MCP service mainly covers three groups of operations:
-
-- Read: list tasks, get tasks, search tasks, list projects, list completed tasks
-- Write: create, update, schedule, complete, delete, and move tasks
-- Sync: trigger a manual sync
-
-If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and only enable it when you want AI tools to operate on your tasks directly.
-
-## Installation
-
-### Official Community Plugins Installation
-
-1. Open `Settings -> Community plugins` in Obsidian.
-2. Turn off `Restricted mode` if needed, then click `Browse`.
-3. Search for `DidaSync`.
-4. Click `Install`, then enable the plugin.
-
-![Community Plugin Market](./assets/market.png)
-
-### Manual Installation
-
-1. Download the latest `main.js`, `manifest.json`, and `styles.css` from [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases).
-2. Create the folder `<vault>/.obsidian/plugins/didasync/`.
-3. Copy the files into that folder and enable the plugin in Obsidian settings.
-
-## Release And Privacy Notes
-
-- DidaSync connects via **official OAuth 2.0** — no username or password is ever required or stored by the plugin.
-- The plugin makes network requests to official Dida365 or TickTick APIs to read, create, update, complete, delete, move, and sync tasks.
-- The plugin does not upload telemetry or include ads.
-- When MCP service is enabled, the plugin starts a local HTTP server bound to `127.0.0.1` and protects it with your configured token.
-- OAuth tokens, MCP tokens, and plugin settings are stored locally using Obsidian's plugin data storage.
-
-## Support
-
-If DidaSync is helpful, consider starring the repository or opening an issue to help improve it.
-
-<p align="center">
-
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/issues" target="_blank">
-<img src="https://img.shields.io/badge/Report-Issues-red?style=for-the-badge" alt="Issues">
-</a>
-
-</p>
-
-## Special Thanks
-
-This project started as a fork of [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync). As upstream maintenance became limited, it has since been developed independently as a personal project, based on the upstream `main` at the time it was forked. Thanks to the original author and contributors for the solid foundation.
-
-## License
+## 许可证
 
 [MIT License](LICENSE)
