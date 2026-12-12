@@ -106,7 +106,7 @@
 
 ## 特别鸣谢
 
-本项目最初是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的分支。由于原作者后续维护有限，现已基于当时的上游 `main` 独立发展为个人项目。感谢原作者与贡献者打下的基础。
+本项目最初是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的分支。由于原作者后续维护有限，导致开发困难（需要处理各种 git 问题），现已基于当时的上游 `main` 独立发展为个人项目，后续也有可能合并上游的部分修改。感谢原作者与贡献者打下的基础。
 
 ## 许可证
 
