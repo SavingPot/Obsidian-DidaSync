@@ -2930,7 +2930,7 @@ export class TaskView extends ItemView {
             text: "‹",
             cls: "dida-timeline-nav-btn"
         }).onclick = () => {
-            this.selectedDate!.setDate(this.selectedDate!.getDate() - 7);
+            this.selectedDate!.setDate(this.selectedDate!.getDate() - 1);
             this.renderTaskList();
         };
 
@@ -2946,7 +2946,7 @@ export class TaskView extends ItemView {
             text: "›",
             cls: "dida-timeline-nav-btn"
         }).onclick = () => {
-            this.selectedDate!.setDate(this.selectedDate!.getDate() + 7);
+            this.selectedDate!.setDate(this.selectedDate!.getDate() + 1);
             this.renderTaskList();
         };
 
