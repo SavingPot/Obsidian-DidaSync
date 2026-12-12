@@ -829,7 +829,7 @@ export class TimelineViewModal {
                             ? this.plugin.t("taskView.dueYesterday")
                             : `${dueDate.getMonth() + 1}/${dueDate.getDate()}`;
                 dateChip.textContent = currentTask.isAllDay
-                    ? `${dayLabel} · ${this.plugin.t("schedule.allDay")}`
+                    ? (this.plugin.settings.hideAllDayTimeRange ? dayLabel : `${dayLabel} · ${this.plugin.t("schedule.allDay")}`)
                     : `${dayLabel} ${timeLabel}`;
                 if (currentTask.status !== 2 && compareDay.getTime() < dayStart.getTime()) {
                     dateChip.addClass("overdue");
