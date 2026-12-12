@@ -2,7 +2,7 @@
 	"id": "didasync",
 	"name": "DidaSync",
 	"minAppVersion": "1.8.7",
-	"description": "Sync tasks between Dida365 or TickTick and your notes. Personal fork of CYZice/DidaSync with subtask support in the time block view.",
+	"description": "Sync tasks between Dida365 or TickTick and your notes, with subtask support in the time block view.",
 	"author": "SavingPot",
 	"authorUrl": "https://github.com/SavingPot",
 	"isDesktopOnly": false,

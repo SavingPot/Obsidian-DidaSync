@@ -1,7 +1,7 @@
 {
     "name": "obsidian-didasync",
     "version": "1.9.35",
-    "description": "Sync tasks between Dida365 or TickTick and your notes. Personal fork of CYZice/DidaSync with subtask support in the time block view.",
+    "description": "Sync tasks between Dida365 or TickTick and your notes, with subtask support in the time block view.",
     "main": "main.js",
     "scripts": {
         "dev": "node esbuild.config.mjs",

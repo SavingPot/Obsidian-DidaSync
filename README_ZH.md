@@ -6,7 +6,6 @@
 在手机上快速记录，在 Obsidian 中安排、书写和回顾。DidaSync 将行动系统与笔记系统连接为一个连续的工作流。
 </p>
 
-> **Fork 说明**：本仓库是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的个人 fork。原作者与许可证（MIT）保持不变；本 fork 主要增加时间段视图中的子任务显示。
 
 <p align="center">
 <a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers"><img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
@@ -104,6 +103,10 @@
 ## 支持
 
 欢迎提交 [Issue](https://github.com/SavingPot/Obsidian-DidaSync/issues) 或 Pull Request。
+
+## 特别鸣谢
+
+本项目最初是 [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync) 的分支。由于原作者后续维护有限，现已基于当时的上游 `main` 独立发展为个人项目。感谢原作者与贡献者打下的基础。
 
 ## 许可证
 

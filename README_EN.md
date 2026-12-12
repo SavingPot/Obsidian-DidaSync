@@ -8,7 +8,6 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 
 </p>
 
-> **Fork notice**: this repository is a personal fork of [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync). Upstream author and license (MIT) are unchanged; the fork adds subtask display in the time block view.
 
 <p align="center"><a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers">
 
@@ -204,6 +203,10 @@ If DidaSync is helpful, consider starring the repository or opening an issue to 
 </a>
 
 </p>
+
+## Special Thanks
+
+This project started as a fork of [CYZice/Obsidian-DidaSync](https://github.com/CYZice/Obsidian-DidaSync). As upstream maintenance became limited, it has since been developed independently as a personal project, based on the upstream `main` at the time it was forked. Thanks to the original author and contributors for the solid foundation.
 
 ## License
 
