@@ -1944,7 +1944,9 @@ export class TaskView extends ItemView {
         let reminderInfo = "";
         try {
             if (task.isAllDay) {
-                reminderInfo = this.t("schedule.allDay");
+                if (!this.plugin.settings.hideAllDayTimeRange) {
+                    reminderInfo = this.t("schedule.allDay");
+                }
             } else {
                 const hasStartDate = !!task.startDate;
                 const hasDueDate = !!task.dueDate;
@@ -4551,7 +4553,7 @@ export class TaskView extends ItemView {
                 const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
                 const dayLabel = this.formatTaskRowDateLabel(dueValue);
                 dateChip.textContent = currentTask.isAllDay
-                    ? `${dayLabel} · ${this.t("schedule.allDay")}`
+                    ? (this.plugin.settings.hideAllDayTimeRange ? dayLabel : `${dayLabel} · ${this.t("schedule.allDay")}`)
                     : `${dayLabel} ${timeLabel}`;
                 const todayStart = new Date();
                 todayStart.setHours(0, 0, 0, 0);
