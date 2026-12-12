@@ -6886,3 +6886,15 @@ label+.dida-project-select {
     margin-left: 4px;
 }
 
+/* 时间段视图日视图：当前选中的日期加蓝色圆形背景，增强辨识度 */
+.dida-time-block-week-day.is-selected .dida-time-block-date {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #4c8dd8;
+    color: #fff;
+}
+
