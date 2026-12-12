@@ -887,7 +887,7 @@ export class TaskView extends ItemView {
             timeEl = ringCenter.createSpan({ cls: "dida-pomodoro-time" });
             hintEl = ringCenter.createSpan({ cls: "dida-pomodoro-hint" });
             if (timeEl) {
-                timeEl.title = this.getPomodoroHintText(this.pomodoroState.phase);
+                timeEl.setAttribute("aria-label", this.getPomodoroHintText(this.pomodoroState.phase));
                 timeEl.setAttribute("role", "button");
                 timeEl.setAttribute("tabindex", "0");
                 timeEl.addEventListener("click", async (event) => {
@@ -908,7 +908,7 @@ export class TaskView extends ItemView {
             header.createDiv({ cls: "dida-pomodoro-picker-title", text: config.title });
             const closeBtn = header.createEl("button", { cls: "dida-pomodoro-picker-close-btn", text: "×" });
             closeBtn.type = "button";
-            closeBtn.title = this.t("pomodoro.closePicker");
+            closeBtn.setAttribute("aria-label", this.t("pomodoro.closePicker"));
             closeBtn.addEventListener("click", () => this.closePomodoroDurationPicker());
 
             const grid = picker.createDiv("dida-pomodoro-picker-grid");
@@ -920,7 +920,6 @@ export class TaskView extends ItemView {
                     option.classList.add("is-removable");
                     const removeBtn = option.createEl("button", { cls: "dida-pomodoro-picker-remove-btn", text: "−" });
                     removeBtn.type = "button";
-                    removeBtn.title = this.t("common.delete");
                     removeBtn.setAttribute("aria-label", this.t("pomodoro.removeOption", { minutes: value }));
                     removeBtn.addEventListener("click", async (event) => {
                         event.preventDefault();
@@ -934,7 +933,7 @@ export class TaskView extends ItemView {
                 text: "+"
             });
             customToggle.type = "button";
-            customToggle.title = this.t("pomodoro.customDuration");
+            customToggle.setAttribute("aria-label", this.t("pomodoro.customDuration"));
             customToggle.addEventListener("click", () => {
                 this.isPomodoroCustomInputVisible = !this.isPomodoroCustomInputVisible;
                 if (!this.isPomodoroCustomInputVisible) this.pomodoroCustomMinutes = "";
@@ -976,13 +975,13 @@ export class TaskView extends ItemView {
                 cls: "dida-pomodoro-control-btn dida-pomodoro-primary-btn dida-pomodoro-single-start-btn"
             });
             startBtn.type = "button";
-            startBtn.title = this.t("pomodoro.start");
+            startBtn.setAttribute("aria-label", this.t("pomodoro.start"));
             startBtn.textContent = this.t("pomodoro.start");
             startBtn.addEventListener("click", async () => this.startPomodoro());
             if (isBreakPhase) {
                 const stopBreak = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
                 stopBreak.type = "button";
-                stopBreak.title = this.t("pomodoro.stopBreakAndFocus");
+                stopBreak.setAttribute("aria-label", this.t("pomodoro.stopBreakAndFocus"));
                 setIconElement(stopBreak, "square");
                 stopBreak.addEventListener("click", () => this.stopPomodoro());
             }
@@ -997,12 +996,12 @@ export class TaskView extends ItemView {
             });
             const stopBtn = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
             stopBtn.type = "button";
-            stopBtn.title = this.t("pomodoro.stop");
+            stopBtn.setAttribute("aria-label", this.t("pomodoro.stop"));
             setIconElement(stopBtn, "square");
             stopBtn.addEventListener("click", () => this.stopPomodoro());
             const soundBtn = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
             soundBtn.type = "button";
-            soundBtn.title = this.t("pomodoro.switchSound");
+            soundBtn.setAttribute("aria-label", this.t("pomodoro.switchSound"));
             soundBtn.addEventListener("click", async () => this.cyclePomodoroSound());
             this.pomodoroElements = {
                 wrapper: panel,
@@ -1089,17 +1088,17 @@ export class TaskView extends ItemView {
         if (this.pomodoroElements.phaseEl) this.pomodoroElements.phaseEl.textContent = this.getPomodoroPhaseLabel();
         if (this.pomodoroElements.timeEl) this.pomodoroElements.timeEl.textContent = this.formatPomodoroTime(remaining);
         if (this.pomodoroElements.hintEl) this.pomodoroElements.hintEl.textContent = this.getPomodoroHintText(this.pomodoroState.phase);
-        if (this.pomodoroElements.timeEl) this.pomodoroElements.timeEl.title = this.getPomodoroHintText(this.pomodoroState.phase);
+        if (this.pomodoroElements.timeEl) this.pomodoroElements.timeEl.setAttribute("aria-label", this.getPomodoroHintText(this.pomodoroState.phase));
         const sound = this.getPomodoroSoundOptions().find((item) => item.value === settings.selectedSound);
         if (this.pomodoroElements.summaryEl) {
             this.pomodoroElements.summaryEl.textContent = this.t("pomodoro.todaySummary", { sessions: stats.sessions || 0, minutes: stats.minutes || 0 });
         }
         if (this.pomodoroElements.toggleBtn) {
-            this.pomodoroElements.toggleBtn.title = this.pomodoroState.isRunning ? this.t("pomodoro.pause") : this.t("pomodoro.resume");
+            this.pomodoroElements.toggleBtn.setAttribute("aria-label", this.pomodoroState.isRunning ? this.t("pomodoro.pause") : this.t("pomodoro.resume"));
             setIconElement(this.pomodoroElements.toggleBtn, this.pomodoroState.isRunning ? "pause" : "play");
         }
         if (this.pomodoroElements.soundBtn) {
-            this.pomodoroElements.soundBtn.title = sound ? sound.label : this.t("pomodoro.noSound");
+            this.pomodoroElements.soundBtn.setAttribute("aria-label", sound ? sound.label : this.t("pomodoro.noSound"));
             setIconElement(this.pomodoroElements.soundBtn, sound ? sound.icon : "music");
         }
     }
@@ -1253,7 +1252,12 @@ export class TaskView extends ItemView {
             if (this.dateFilter === "overdue") {
                 show = !!(taskDate && taskDate < today);
             } else if (this.dateFilter === "today") {
-                show = !!(taskDate && taskDate.getTime() === today.getTime());
+                const includeOverdue = this.plugin.settings.includeOverdueInTodayFilter !== false;
+                show = !!(taskDate && (taskDate.getTime() === today.getTime() || (includeOverdue && taskDate < today)));
+            } else if (this.dateFilter === "tomorrow") {
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                show = !!(taskDate && taskDate.getTime() === tomorrow.getTime());
             } else if (this.dateFilter === "next3days") {
                 const next3 = new Date(today);
                 next3.setDate(next3.getDate() + 2);
@@ -1542,6 +1546,25 @@ export class TaskView extends ItemView {
         });
     }
 
+    renderQuickDateFilterTabs(container: HTMLElement) {
+        const tabs = container.createDiv("dida-quick-date-filter-tabs");
+        const options: { label: string; value: string }[] = [
+            { label: this.t("taskView.quickDateFilter.all"), value: "" },
+            { label: this.t("taskView.quickDateFilter.today"), value: "today" },
+            { label: this.t("taskView.quickDateFilter.tomorrow"), value: "tomorrow" },
+            { label: this.t("taskView.quickDateFilter.next3days"), value: "next3days" },
+            { label: this.t("taskView.quickDateFilter.next7days"), value: "next7days" }
+        ];
+        options.forEach((option) => {
+            const btn = tabs.createEl("button", {
+                text: option.label,
+                cls: option.value === "" ? "dida-quick-date-filter-tab dida-quick-date-filter-all" : "dida-quick-date-filter-tab"
+            });
+            btn.classList.toggle("is-active", (this.dateFilter || "") === option.value);
+            btn.onclick = () => this.applyTaskDateFilter(option.value);
+        });
+    }
+
     renderTaskFilterBar(container: HTMLElement) {
         const filterBar = container.createDiv("dida-task-filter-bar");
         filterBar.toggleClass("is-task-composer-open", this.isTaskComposerOpen);
@@ -1562,16 +1585,14 @@ export class TaskView extends ItemView {
             cls: "dida-search-clear-btn"
         });
         clearBtn.type = "button";
-        clearBtn.title = this.isTaskComposerOpen ? this.t("taskView.cancelAdd") : this.t("taskView.clearFilters");
-        clearBtn.setAttribute("aria-label", clearBtn.title);
+        clearBtn.setAttribute("aria-label", this.isTaskComposerOpen ? this.t("taskView.cancelAdd") : this.t("taskView.clearFilters"));
         setIconElement(clearBtn, "x");
         clearBtn.setCssStyles({ display: "flex" });
 
         if (!this.isTaskComposerOpen) {
             const addBtn = searchInputWrap.createEl("button", { cls: "dida-search-add-btn" });
             addBtn.type = "button";
-            addBtn.title = this.t("taskView.addTask");
-            addBtn.setAttribute("aria-label", addBtn.title);
+            addBtn.setAttribute("aria-label", this.t("taskView.addTask"));
             setIconElement(addBtn, "plus");
             addBtn.onclick = (event) => {
                 event.preventDefault();
@@ -1676,8 +1697,7 @@ export class TaskView extends ItemView {
             const dateBtn = composerActions.createEl("button", { cls: "dida-task-composer-date" });
             dateBtn.type = "button";
             composerActions.insertBefore(dateBtn, projectBtn);
-            dateBtn.title = this.t("taskView.setDateAndTime");
-            dateBtn.setAttribute("aria-label", dateBtn.title);
+            dateBtn.setAttribute("aria-label", this.t("taskView.setDateAndTime"));
             setTextWithIcon(dateBtn, this.getTaskComposerScheduleLabel(), "calendar-days");
             dateBtn.toggleClass("is-overdue", this.isTaskComposerScheduleOverdue());
             dateBtn.onclick = () => {
@@ -1746,7 +1766,7 @@ export class TaskView extends ItemView {
             cls: this.taskStatusFilter === "completed" ? "dida-task-status-toggle is-completed" : "dida-task-status-toggle"
         });
         statusBtn.type = "button";
-        statusBtn.title = this.taskStatusFilter === "completed" ? this.t("taskView.toggleToActive") : this.t("taskView.toggleToCompleted");
+        statusBtn.setAttribute("aria-label", this.taskStatusFilter === "completed" ? this.t("taskView.toggleToActive") : this.t("taskView.toggleToCompleted"));
         setIconElement(statusBtn, this.taskStatusFilter === "completed" ? "check-check" : "circle");
         statusBtn.onclick = () => {
             const nextStatus = this.taskStatusFilter === "completed" ? "active" : "completed";
@@ -1804,7 +1824,7 @@ export class TaskView extends ItemView {
             const leftContent = mainRow.createDiv("dida-task-left-content");
             const checkbox = leftContent.createEl("input", { type: "checkbox" });
             checkbox.checked = true;
-            checkbox.title = this.t("taskView.restoreIncomplete");
+            checkbox.setAttribute("aria-label", this.t("taskView.restoreIncomplete"));
             checkbox.onchange = async () => {
                 checkbox.disabled = true;
                 try {
@@ -2008,7 +2028,7 @@ export class TaskView extends ItemView {
         }
 
         dateSpan.addClass("dida-clickable-date");
-        dateSpan.title = this.t("taskView.setStartTime");
+        dateSpan.setAttribute("aria-label", this.t("taskView.setStartTime"));
         dateSpan.onclick = (e) => {
             e.stopPropagation();
             const idx = this.resolveTaskOriginalIndex(task);
@@ -2042,12 +2062,12 @@ export class TaskView extends ItemView {
         if (task.syncPlacementPending) {
             syncStatusSpan.removeClass("synced", "unsynced");
             syncStatusSpan.addClass("pending");
-            syncStatusSpan.title = this.t("taskView.placementSyncing");
+            syncStatusSpan.setAttribute("aria-label", this.t("taskView.placementSyncing"));
             setIconElement(syncStatusSpan, "git-branch-plus");
         } else if (task.syncPlacementError) {
             syncStatusSpan.removeClass("synced", "unsynced");
             syncStatusSpan.addClass("error");
-            syncStatusSpan.title = task.syncPlacementError;
+            syncStatusSpan.setAttribute("aria-label", task.syncPlacementError);
             setIconElement(syncStatusSpan, "cloud-alert");
         } else {
             setIconElement(syncStatusSpan, task.didaId ? "cloud-check" : "cloud-alert");
@@ -2110,13 +2130,13 @@ export class TaskView extends ItemView {
 
             if (this.viewMode === "note") {
                 setIconElement(viewToggleBtn, "list-checks");
-                viewToggleBtn.title = this.t("taskView.switchToList");
+                viewToggleBtn.setAttribute("aria-label", this.t("taskView.switchToList"));
             } else if (this.viewMode === "timeblock") {
                 setIconElement(viewToggleBtn, "list-checks");
-                viewToggleBtn.title = this.t("taskView.switchToList");
+                viewToggleBtn.setAttribute("aria-label", this.t("taskView.switchToList"));
             } else {
                 setIconElement(viewToggleBtn, "align-start-vertical");
-                viewToggleBtn.title = this.t("taskView.switchToTimeBlock");
+                viewToggleBtn.setAttribute("aria-label", this.t("taskView.switchToTimeBlock"));
             }
             viewToggleBtn.onclick = async () => {
                 if (this.isPomodoroVisible) {
@@ -2134,7 +2154,7 @@ export class TaskView extends ItemView {
                     cls: "dida-sync-btn dida-note-sync-btn"
                 });
                 setIconElement(noteSyncBtn, "notebook-tabs");
-                noteSyncBtn.title = this.t("taskView.viewNotes");
+                noteSyncBtn.setAttribute("aria-label", this.t("taskView.viewNotes"));
                 noteSyncBtn.onclick = async () => {
                     if (this.plugin.isPluginActivated) {
                         this.viewMode = "note";
@@ -2154,11 +2174,11 @@ export class TaskView extends ItemView {
             const syncing = this.plugin.isManualSyncing || syncState?.isRunning === true || this.plugin.syncManager?.isSyncing === true;
             syncBtn.classList.toggle("is-syncing", syncing);
             syncBtn.disabled = this.plugin.isManualSyncing;
-            syncBtn.title = syncState?.queued
+            syncBtn.setAttribute("aria-label", syncState?.queued
                 ? this.t("taskView.queuedAfterSync")
                 : syncing
                     ? this.t("taskView.syncingClickToQueue", { message: syncState?.message || this.t("taskView.syncing") })
-                    : this.t("taskView.manualSync");
+                    : this.t("taskView.manualSync"));
             syncBtn.onclick = async () => {
                 if (this.plugin.isPluginActivated) {
                     await this.plugin.safeManualSync();
@@ -2172,7 +2192,7 @@ export class TaskView extends ItemView {
                     cls: "dida-timeline-btn"
                 });
                 setIconElement(timelineBtn, "calendar-check");
-                timelineBtn.title = this.t("taskView.openTimeline");
+                timelineBtn.setAttribute("aria-label", this.t("taskView.openTimeline"));
                 timelineBtn.onclick = async () => {
                     if (this.isPomodoroVisible) {
                         await this.exitPomodoroPanel();
@@ -2187,7 +2207,7 @@ export class TaskView extends ItemView {
                     cls: "dida-timeline-btn dida-pomodoro-toggle-btn"
                 });
                 setIconElement(pomodoroToggleBtn, "circle-star");
-                pomodoroToggleBtn.title = this.isPomodoroVisible ? this.t("taskView.pomodoroModeHint") : this.t("taskView.showPomodoro");
+                pomodoroToggleBtn.setAttribute("aria-label", this.isPomodoroVisible ? this.t("taskView.pomodoroModeHint") : this.t("taskView.showPomodoro"));
                 pomodoroToggleBtn.disabled = this.isPomodoroVisible;
                 if (this.isPomodoroVisible) {
                     pomodoroToggleBtn.classList.add("is-locked");
@@ -2220,6 +2240,9 @@ export class TaskView extends ItemView {
             this.renderTimeBlockView(taskListContainer);
         } else {
             this.renderTaskFilterBar(taskListContainer);
+            if (this.plugin.settings.showQuickDateFilters !== false && this.taskStatusFilter !== "completed" && !this.isTaskComposerOpen) {
+                this.renderQuickDateFilterTabs(taskListContainer);
+            }
             if (this.taskStatusFilter === "completed") {
                 this.renderCompletedTasksInline(taskListContainer);
                 return;
@@ -2607,7 +2630,6 @@ export class TaskView extends ItemView {
                 const deleteBtn = rightButtons.createEl("button", {
                     cls: "dida-task-delete",
                     attr: {
-                        title: this.t("taskView.removeSyncRecord"),
                         "aria-label": this.t("taskView.removeSyncRecordAria", { name: record.title || record.path || this.t("taskView.noteLabel") })
                     }
                 });
@@ -2619,7 +2641,7 @@ export class TaskView extends ItemView {
                 };
 
                 const syncStatusSpan = rightButtons.createEl("span", { cls: `dida-sync-status ${status}` });
-                syncStatusSpan.title = fileMissing
+                syncStatusSpan.setAttribute("aria-label", fileMissing
                     ? this.t("taskView.status.localMdMissing")
                     : record.status === "missing" || record.remoteMissing
                         ? this.t("taskView.status.remoteNoteGone")
@@ -2627,7 +2649,7 @@ export class TaskView extends ItemView {
                             ? this.t("taskView.status.manualMerge")
                             : record.status === "error"
                                 ? (record.error || this.t("taskView.status.syncFailed"))
-                                : this.t("taskView.status.synced");
+                                : this.t("taskView.status.synced"));
                 setIconElement(syncStatusSpan, status === "synced" ? "cloud-check" : "cloud-alert");
 
                 item.onclick = async () => {
@@ -2979,7 +3001,7 @@ export class TaskView extends ItemView {
                     taskCountDiv.createEl("span", {
                         text: "+" + totalTasks,
                         cls: "dida-timeline-task-more"
-                    }).title = this.t("taskView.taskCountTitle", { count: totalTasks });
+                    }).setAttribute("aria-label", this.t("taskView.taskCountTitle", { count: totalTasks }));
                 } else {
                     const rows = Math.ceil(Math.min(totalTasks, maxDots) / 5);
                     let pendingCount = Math.min(incompleteTasks.length, maxDots);
@@ -3001,7 +3023,7 @@ export class TaskView extends ItemView {
                             rowDiv.createEl("span", { text: "•", cls: cls });
                         }
                     }
-                    taskCountDiv.title = this.t("taskView.taskCountTitle", { count: totalTasks });
+                    taskCountDiv.setAttribute("aria-label", this.t("taskView.taskCountTitle", { count: totalTasks }));
                 }
             }
 
@@ -3129,7 +3151,7 @@ export class TaskView extends ItemView {
         const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
         const control = host.createSpan({ cls: "dida-child-task-count dida-task-count-base dida-task-count-child dida-time-block-child-count" });
         this.renderChildCountControl(control, completedCount, childTasks.length, collapsed, true);
-        control.title = collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks");
+        control.setAttribute("aria-label", collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks"));
         control.setAttribute("aria-expanded", collapsed ? "false" : "true");
         control.onmousedown = (event) => event.stopPropagation();
         control.onclick = async (event) => {
@@ -3190,7 +3212,7 @@ export class TaskView extends ItemView {
             text: String(date.getDate()),
             cls: "dida-calendar-cell-date"
         });
-        dateButton.title = this.t("taskView.viewDay");
+        dateButton.setAttribute("aria-label", this.t("taskView.viewDay"));
         dateButton.onclick = () => {
             this.selectedDate = new Date(date);
             this.calendarDisplayDate = new Date(date);
@@ -3424,7 +3446,7 @@ export class TaskView extends ItemView {
                     dayEl.addClass(`heat-${Math.min(4, totalCount)}`);
                 }
                 if (totalCount > 0) {
-                    dayEl.title = this.t("taskView.dayCompletionSummary", { pending: pendingCount, completed: completedCount });
+                    dayEl.setAttribute("aria-label", this.t("taskView.dayCompletionSummary", { pending: pendingCount, completed: completedCount }));
                 }
                 dayEl.onclick = () => {
                     this.selectedDate = new Date(cell.date);
@@ -3440,7 +3462,7 @@ export class TaskView extends ItemView {
         const chip = container.createDiv(completed ? "dida-calendar-task-chip is-completed" : "dida-calendar-task-chip");
         chip.setCssStyles({ backgroundColor: completed ? "" : this.getTaskColor(task) });
         if (task.parentId) chip.addClass("is-subtask");
-        chip.title = this.getTaskPathLabel(task);
+        chip.setAttribute("aria-label", this.getTaskPathLabel(task));
         chip.textContent = `${task.parentId ? "↳ " : ""}${task.title || this.t("common.untitledTask")}`;
         chip.onclick = (event) => {
             event.stopPropagation();
@@ -3611,7 +3633,7 @@ export class TaskView extends ItemView {
             }
 
             dateSpan.addClass("dida-clickable-date");
-            dateSpan.title = this.t("taskView.setTime");
+            dateSpan.setAttribute("aria-label", this.t("taskView.setTime"));
             dateSpan.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
@@ -4530,7 +4552,7 @@ export class TaskView extends ItemView {
             const footer = details.createDiv("dida-task-detail-footer");
             const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project dida-clickable-project" });
             setTextWithIcon(projectSpan, this.plugin.getProjectDisplayName(currentTask.projectName || INBOX_PROJECT_NAME), "folder");
-            projectSpan.title = this.t("taskView.switchProject");
+            projectSpan.setAttribute("aria-label", this.t("taskView.switchProject"));
             projectSpan.onclick = (event) => {
                 event.stopPropagation();
                 this.openProjectSwitchMenu(currentTask, projectSpan);
@@ -4538,14 +4560,14 @@ export class TaskView extends ItemView {
 
             const priorityBtn = footer.createEl("button", { cls: "dida-task-detail-priority-btn" });
             setIconElement(priorityBtn, "flag");
-            priorityBtn.title = this.t("taskView.priorityLabel");
+            priorityBtn.setAttribute("aria-label", this.t("taskView.priorityLabel"));
             this.applyPriorityButtonState(priorityBtn, currentTask.priority || 0);
             priorityBtn.onclick = (event) => {
                 event.stopPropagation();
                 this.openPriorityMenu(currentTask, priorityBtn);
             };
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
-            dateChip.title = this.t("timeline.setDueDate");
+            dateChip.setAttribute("aria-label", this.t("timeline.setDueDate"));
             const dueValue = currentTask.dueDate || currentTask.startDate;
             const dueDate = dueValue ? new Date(dueValue) : null;
             const hasValidDue = !!dueDate && !Number.isNaN(dueDate.getTime());
@@ -4578,7 +4600,7 @@ export class TaskView extends ItemView {
                             await this.plugin.jumpToDidaIdInFile(currentTask.didaId!, jumpBtn);
                         };
 
-                        const unlinkBtn = footer.createEl("button", { cls: "dida-task-delete-link-btn", title: this.t("taskView.unlinkMarkdown") });
+                        const unlinkBtn = footer.createEl("button", { cls: "dida-task-delete-link-btn", attr: { "aria-label": this.t("taskView.unlinkMarkdown") } });
                         setIconElement(unlinkBtn, "x");
                         unlinkBtn.onclick = async (e) => {
                             e.stopPropagation();
@@ -5183,7 +5205,7 @@ export class TaskView extends ItemView {
             span.className = "dida-subtask-count";
             setTextWithIcon(span, `${completedItems}/${task.items.length}`, "list-todo");
             span.addClass("dida-task-count-base", "dida-task-count-sub");
-            span.title = this.t("timeline.checkItemsHint");
+            span.setAttribute("aria-label", this.t("timeline.checkItemsHint"));
             span.onclick = () => this.toggleTaskDetails(taskItem, task, "check-items-tab");
             if (!existing) taskItem.querySelector(".dida-task-left-content")?.appendChild(span);
         } else if (existing) {
@@ -5201,7 +5223,7 @@ export class TaskView extends ItemView {
             span.addClass("dida-task-count-base", "dida-task-count-child");
             const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
             this.renderChildCountControl(span, completedChilds, childTasks.length, collapsed, true);
-            span.title = collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks");
+            span.setAttribute("aria-label", collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks"));
             span.onclick = async (event) => {
                 event.stopPropagation();
                 await this.toggleTaskChildrenCollapsed(task);

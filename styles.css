@@ -6898,3 +6898,41 @@ label+.dida-project-select {
     color: #fff;
 }
 
+/* 任务列表：项目清单上方的按时间快捷筛选标签 */
+.dida-quick-date-filter-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 0 8px;
+    margin-bottom: 4px;
+}
+
+.dida-quick-date-filter-tab {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 999px;
+    background: var(--background-primary);
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dida-quick-date-filter-tab:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.dida-quick-date-filter-tab.is-active {
+    border-color: #4c8dd8;
+    background: #4c8dd8;
+    color: #fff;
+}
+
+.dida-quick-date-filter-all {
+    margin-right: 6px;
+}
+

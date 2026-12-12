@@ -227,7 +227,6 @@ export class TaskSchedulePicker {
             const currentMode = this.state.isAllDay ? this.t("schedule.allDay") : this.t("schedule.timed");
             const nextMode = this.state.isAllDay ? this.t("schedule.timed") : this.t("schedule.allDay");
             this.modeButton.textContent = currentMode;
-            this.modeButton.title = this.t("schedule.switchToMode", { mode: nextMode });
             this.modeButton.setAttribute("aria-label", this.t("schedule.currentModeSwitch", { current: currentMode, next: nextMode }));
             this.modeButton.toggleClass("is-timed", !this.state.isAllDay);
         }

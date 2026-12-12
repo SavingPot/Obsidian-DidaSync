@@ -48,7 +48,7 @@ export class AddTaskModal {
             });
             const projectSelect = primaryRow.createEl("select", {
                 cls: "dida-task-create-project-select",
-                attr: { "aria-label": t("modal.addTask.project"), title: t("modal.addTask.chooseProject") }
+                attr: { "aria-label": t("modal.addTask.project") }
             });
             this.options.projects.forEach(project => {
                 projectSelect.createEl("option", { text: this.options.plugin.getProjectDisplayName(project.name), value: project.id });

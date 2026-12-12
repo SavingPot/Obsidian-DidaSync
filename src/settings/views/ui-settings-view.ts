@@ -46,6 +46,16 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+        new Setting(containerEl).setName(t("settings.views.showQuickDateFilters.name")).setDesc(t("settings.views.showQuickDateFilters.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showQuickDateFilters !== false).onChange(async value => {
+            this.plugin.settings.showQuickDateFilters = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
+        new Setting(containerEl).setName(t("settings.views.includeOverdueInToday.name")).setDesc(t("settings.views.includeOverdueInToday.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.includeOverdueInTodayFilter !== false).onChange(async value => {
+            this.plugin.settings.includeOverdueInTodayFilter = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
 
         containerEl.createEl("h3", { text: t("settings.views.calendarHeading") });
         const defaultCalendarMode = this.plugin.settings.defaultCalendarMode === "month" || this.plugin.settings.defaultCalendarMode === "year" ? this.plugin.settings.defaultCalendarMode : "day";

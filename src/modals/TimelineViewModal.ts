@@ -328,11 +328,11 @@ export class TimelineViewModal {
                         }
 
                         const dot = rowDiv.createEl("span", { text: "•", cls: cls });
-                        if (isDone) dot.title = this.plugin.t("timeline.completedDot");
+                        if (isDone) dot.setAttribute("aria-label", this.plugin.t("timeline.completedDot"));
                     }
                 }
             }
-            countDiv.title = this.plugin.t("timeline.taskCount", { count: totalCount });
+            countDiv.setAttribute("aria-label", this.plugin.t("timeline.taskCount", { count: totalCount }));
         }
 
         if (this.isCalendarExpanded && date.getMonth() !== this.displayMonth) {
@@ -418,7 +418,7 @@ export class TimelineViewModal {
                 cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
             });
             this.renderTimelineTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
-            titleSpan.title = this.getTaskPathLabel(task);
+            titleSpan.setAttribute("aria-label", this.getTaskPathLabel(task));
 
             titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
 
@@ -460,7 +460,7 @@ export class TimelineViewModal {
                 const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
                 setTextWithIcon(subSpan, `${activeCount}/${task.items.length}`, "list-todo");
                 subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
-                subSpan.title = this.plugin.t("timeline.checkItemsHint");
+                subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
                 subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
             }
 
@@ -470,7 +470,7 @@ export class TimelineViewModal {
                 const childSpan = item.createEl("span", { cls: "dida-child-task-count" });
                 childSpan.addClass("dida-task-count-base", "dida-task-count-child", "dida-child-task-count-static");
                 this.renderChildCountBadge(childSpan, completedChilds, childTasks.length);
-                childSpan.title = this.plugin.t("timeline.subtaskCount");
+                childSpan.setAttribute("aria-label", this.plugin.t("timeline.subtaskCount"));
             }
 
             const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
@@ -496,7 +496,7 @@ export class TimelineViewModal {
             }
 
             dateSpan.addClass("dida-clickable-date");
-            dateSpan.title = this.plugin.t("timeline.setDueDate");
+            dateSpan.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
             dateSpan.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
@@ -547,7 +547,7 @@ export class TimelineViewModal {
                 cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
             });
             this.renderTimelineTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
-            titleSpan.title = this.getTaskPathLabel(task);
+            titleSpan.setAttribute("aria-label", this.getTaskPathLabel(task));
             titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
 
             const parentLabel = this.getParentTaskLabel(task);
@@ -588,7 +588,7 @@ export class TimelineViewModal {
                 const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
                 setTextWithIcon(subSpan, `${activeCount}/${task.items.length}`, "list-todo");
                 subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
-                subSpan.title = this.plugin.t("timeline.checkItemsHint");
+                subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
                 subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
             }
 
@@ -598,7 +598,7 @@ export class TimelineViewModal {
                 const childSpan = item.createEl("span", { cls: "dida-child-task-count" });
                 childSpan.addClass("dida-task-count-base", "dida-task-count-child", "dida-child-task-count-static");
                 this.renderChildCountBadge(childSpan, completedChilds, childTasks.length);
-                childSpan.title = this.plugin.t("timeline.subtaskCount");
+                childSpan.setAttribute("aria-label", this.plugin.t("timeline.subtaskCount"));
             }
 
             const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
@@ -621,7 +621,7 @@ export class TimelineViewModal {
                 dateSpan.classList.add("no-date");
             }
             dateSpan.addClass("dida-clickable-date");
-            dateSpan.title = this.plugin.t("timeline.setDueDate");
+            dateSpan.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
             dateSpan.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
@@ -795,7 +795,7 @@ export class TimelineViewModal {
             const footer = details.createDiv("dida-task-detail-footer");
             const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project dida-clickable-project" });
             setTextWithIcon(projectSpan, this.plugin.getProjectDisplayName(currentTask.projectName || INBOX_PROJECT_NAME), "folder");
-            projectSpan.title = this.plugin.t("taskView.switchProject");
+            projectSpan.setAttribute("aria-label", this.plugin.t("taskView.switchProject"));
             projectSpan.onclick = (event) => {
                 event.stopPropagation();
                 this.openProjectSwitchMenu(currentTask, projectSpan);
@@ -803,7 +803,7 @@ export class TimelineViewModal {
 
             const priorityBtn = footer.createEl("button", { cls: "dida-task-detail-priority-btn" });
             setIconElement(priorityBtn, "flag");
-            priorityBtn.title = this.plugin.t("taskView.priorityLabel");
+            priorityBtn.setAttribute("aria-label", this.plugin.t("taskView.priorityLabel"));
             this.applyPriorityButtonState(priorityBtn, currentTask.priority || 0);
             priorityBtn.onclick = (event) => {
                 event.stopPropagation();
@@ -811,7 +811,7 @@ export class TimelineViewModal {
             };
 
             const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
-            dateChip.title = this.plugin.t("timeline.setDueDate");
+            dateChip.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
             const dueValue = currentTask.dueDate || currentTask.startDate;
             const dueDate = dueValue ? new Date(dueValue) : null;
             if (dueDate && !Number.isNaN(dueDate.getTime())) {

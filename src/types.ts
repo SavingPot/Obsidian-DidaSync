@@ -380,6 +380,8 @@ export interface DidaSyncSettings {
     showTimelineEntry?: boolean;
     showPomodoroEntry?: boolean;
     hideAllDayTimeRange?: boolean;
+    showQuickDateFilters?: boolean;
+    includeOverdueInTodayFilter?: boolean;
     timeBlockHourHeight: number;
     timeBlockStartHour: number;
 
@@ -470,6 +472,8 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     defaultShowCompletedInCalendar: false,
     showTimelineEntry: true,
     showPomodoroEntry: true,
+    showQuickDateFilters: true,
+    includeOverdueInTodayFilter: true,
     timeBlockHourHeight: 80,
     timeBlockStartHour: 0,
     pomodoroSettings: {
