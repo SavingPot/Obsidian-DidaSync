@@ -386,6 +386,79 @@ async function run() {
     assert.equal(deletedTask.remoteDeleted, true, "a verified 404 should be classified as a remote deletion");
     assert.equal(verifyCalls, 1);
 
+    // 滴答的删除是软删除：任务从清单里消失，但 GET task 仍可能返回旧对象。
+    const trashedTask: any = { id: "local-trashed", didaId: "remote-trashed", projectId: "p1", status: 0 };
+    const trashPlugin = {
+        settings: { accessToken: "token", tasks: [trashedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        apiClient: {
+            buildApiUrl,
+            async makeAuthenticatedRequest(url: string) {
+                if (url.endsWith("/task/remote-trashed")) {
+                    return { ok: true, status: 200, async json() { return { id: "remote-trashed", projectId: "p1", status: 0 }; } };
+                }
+                if (url.endsWith("/project/p1/data")) {
+                    return { ok: true, status: 200, async json() { return { tasks: [{ id: "other-task", projectId: "p1", status: 0 }] }; } };
+                }
+                return { ok: false, status: 404 };
+            }
+        },
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const trashManager = new SyncManager(withTestTranslator(trashPlugin, "zh") as any);
+    const trashed = await trashManager._decideReverseCompletion(trashedTask, { verifyBudget: { value: 20 }, decisionCache: new Map() });
+    assert.equal(trashed, true, "a task missing from the project list is deleted even if GET still returns it");
+    assert.equal(trashedTask.remoteDeleted, true);
+
+    const listedTask: any = { id: "local-listed", didaId: "remote-listed", projectId: "p1", status: 0 };
+    const listedPlugin = {
+        settings: { accessToken: "token", tasks: [listedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        apiClient: {
+            buildApiUrl,
+            async makeAuthenticatedRequest(url: string) {
+                if (url.endsWith("/task/remote-listed")) {
+                    return { ok: true, status: 200, async json() { return { id: "remote-listed", projectId: "p1", status: 0 }; } };
+                }
+                if (url.endsWith("/project/p1/data")) {
+                    return { ok: true, status: 200, async json() { return { tasks: [{ id: "remote-listed", projectId: "p1", status: 0 }] }; } };
+                }
+                return { ok: false, status: 404 };
+            }
+        },
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const listedManager = new SyncManager(withTestTranslator(listedPlugin, "zh") as any);
+    const listed = await listedManager._decideReverseCompletion(listedTask, { verifyBudget: { value: 20 }, decisionCache: new Map() });
+    assert.equal(listed, false, "a task still present in the project list must not be classified as deleted");
+    assert.equal(listedTask.remoteDeleted, false);
+
+    const uncertainTask: any = { id: "local-uncertain", didaId: "remote-uncertain", projectId: "p1", status: 0 };
+    const uncertainPlugin = {
+        settings: { accessToken: "token", tasks: [uncertainTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        apiClient: {
+            buildApiUrl,
+            async makeAuthenticatedRequest(url: string) {
+                if (url.endsWith("/task/remote-uncertain")) {
+                    return { ok: true, status: 200, async json() { return { id: "remote-uncertain", projectId: "p1", status: 0 }; } };
+                }
+                return { ok: false, status: 503 };
+            }
+        },
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const uncertainManager = new SyncManager(withTestTranslator(uncertainPlugin, "zh") as any);
+    const uncertain = await uncertainManager._decideReverseCompletion(uncertainTask, { verifyBudget: { value: 20 }, decisionCache: new Map() });
+    assert.equal(uncertain, false, "a failed project-list check must not delete the task");
+    assert.equal(uncertainTask.remoteDeleted, false);
+
     const remotelyCompletedTask = {
         id: "local-completed",
         didaId: "remote-completed",

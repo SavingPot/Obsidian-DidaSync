@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS = {
     showPomodoroEntry: true,
     hideAllDayTimeRange: false,
     timeBlockHourHeight: 80,
-    timeBlockStartHour: 0,
+    timeBlockStartHour: 5,
     pomodoroSettings: {
         focusMinutes: 25,
         shortBreakMinutes: 5,

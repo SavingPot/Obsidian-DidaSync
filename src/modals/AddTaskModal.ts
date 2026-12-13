@@ -16,6 +16,7 @@ interface AddTaskModalOptions {
     defaultDate?: Date;
     triggerElement?: HTMLElement | null;
     scopeElement?: HTMLElement | null;
+    heading?: string;
 }
 
 export class AddTaskModal {
@@ -39,7 +40,7 @@ export class AddTaskModal {
         const t = (key: MessageKey, params?: MessageParams) => this.options.plugin.t(key, params);
         this.popup.open(container => {
             const fields = container.createDiv("dida-task-create-fields");
-            fields.createEl("h3", { text: t("modal.addTask.title") });
+            fields.createEl("h3", { text: this.options.heading || t("modal.addTask.title") });
             const primaryRow = fields.createDiv("dida-task-create-primary-row");
             const titleInput = primaryRow.createEl("input", {
                 type: "text",

@@ -3,11 +3,13 @@ import DidaSyncPlugin from '../main';
 import { Menu, Platform } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
+import { TaskContextMenu } from './TaskContextMenu';
 import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } from '../calendarCompletedFetch';
 import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
 import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
+import { isTaskAbandoned } from '../taskStatus';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
@@ -33,7 +35,11 @@ export class TaskView extends ItemView {
     calendarCompletedLoading: boolean;
     calendarCompletedMonthKey: string;
     calendarCompletedError: string;
-    lastOpenTaskItem: HTMLElement | null = null;
+    taskDetailsPopupEl: HTMLElement | null = null;
+    taskDetailsAnchorEl: HTMLElement | null = null;
+    taskContextMenu: TaskContextMenu | null = null;
+    private taskDetailsPopupCleanup: (() => void) | null = null;
+    private taskDetailsFlush: (() => void) | null = null;
     private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
     isPomodoroVisible: boolean;
     pomodoroInterval: number | null;
@@ -120,7 +126,7 @@ export class TaskView extends ItemView {
         }, 300);
     }
 
-    private resolveTaskOriginalIndex(task: { id?: string; didaId?: string | null; originalIndex?: number }) {
+    resolveTaskOriginalIndex(task: { id?: string; didaId?: string | null; originalIndex?: number }) {
         return resolveTaskIndex(
             this.plugin.settings.tasks,
             task,
@@ -130,7 +136,29 @@ export class TaskView extends ItemView {
 
     private getTaskChildTasks(task: DidaTask): DidaTask[] {
         const parentKeys = new Set(getDidaTaskTreeKeys(task));
-        return this.plugin.settings.tasks.filter((candidate) => !!candidate.parentId && parentKeys.has(candidate.parentId));
+        return this.plugin.settings.tasks.filter((candidate) => !!candidate.parentId && !isTaskAbandoned(candidate) && parentKeys.has(candidate.parentId));
+    }
+
+    private buildTaskKeyMap(): Map<string, DidaTask> {
+        const map = new Map<string, DidaTask>();
+        (this.plugin.settings.tasks || []).forEach((task) => {
+            getDidaTaskTreeKeys(task).forEach((key) => map.set(key, task));
+        });
+        return map;
+    }
+
+    /** 放弃父任务后，子任务也不应作为根任务单独出现在列表/日历里。 */
+    private isTaskHiddenByAbandonedAncestor(task: DidaTask, taskByKey: Map<string, DidaTask>): boolean {
+        let parentId = task.parentId;
+        const seen = new Set<string>();
+        while (parentId && !seen.has(parentId)) {
+            seen.add(parentId);
+            const parent = taskByKey.get(parentId);
+            if (!parent) return false;
+            if (isTaskAbandoned(parent)) return true;
+            parentId = parent.parentId;
+        }
+        return false;
     }
 
     private async toggleTaskChildrenCollapsed(task: DidaTask) {
@@ -1234,6 +1262,8 @@ export class TaskView extends ItemView {
     }
 
     async onClose() {
+        this.closeTaskDetailsPopup();
+        this.closeTaskContextMenu();
         this.clearPomodoroInterval();
         this.stopPomodoroBackgroundSound();
         this.pomodoroState.isRunning = false;
@@ -1420,23 +1450,12 @@ export class TaskView extends ItemView {
     }
 
     toggleCompletedTaskDetails(taskItem: HTMLElement, task: DidaTask) {
-        document.querySelectorAll(".dida-task-details").forEach((el) => {
-            if (!taskItem.contains(el)) el.remove();
-        });
-
-        const existing = taskItem.querySelector(".dida-task-details");
-        if (existing) {
-            existing.remove();
-            if (this.lastOpenTaskItem === taskItem) this.lastOpenTaskItem = null;
+        if (this.taskDetailsPopupEl && this.taskDetailsAnchorEl === taskItem) {
+            this.closeTaskDetailsPopup();
             return;
         }
 
-        if (this.lastOpenTaskItem && this.lastOpenTaskItem !== taskItem && this.lastOpenTaskItem.hasAttribute("draggable")) {
-            this.lastOpenTaskItem.setAttribute("draggable", "true");
-        }
-        this.lastOpenTaskItem = taskItem;
-
-        const details = taskItem.createDiv("dida-task-details dida-completed-task-details");
+        const details = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
         const fields = [
             {
                 label: this.t("taskView.details.completedAt"),
@@ -1467,6 +1486,8 @@ export class TaskView extends ItemView {
                 text: field.value
             });
         });
+
+        this.positionTaskDetailsPopup();
     }
 
     renderQuickDateFilterTabs(container: HTMLElement) {
@@ -1758,6 +1779,158 @@ export class TaskView extends ItemView {
         });
     }
 
+    private getAbandonedTasksForArchive(): DidaTask[] {
+        return (this.plugin.settings.tasks || [])
+            .filter((task): task is DidaTask => {
+                if (!task || !this.plugin.isTaskListItem(task) || !isTaskAbandoned(task)) return false;
+                const projectInfo = this.plugin.resolveTaskProjectInfo(task);
+                if (!this.plugin.settings.showArchivedProjects && projectInfo.isArchived) return false;
+                if (!this.plugin.isProjectVisible(projectInfo.id, projectInfo.name)) return false;
+                return true;
+            })
+            .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0 as any).getTime()
+                - new Date(a.updatedAt || a.createdAt || 0 as any).getTime());
+    }
+
+    private getDeletedTasksForArchive(): DidaTask[] {
+        return (this.plugin.settings.deletedTasks || [])
+            .filter((task): task is DidaTask => !!task && this.plugin.isTaskListItem(task))
+            .sort((a, b) => new Date(b.deletedAt || b.updatedAt || 0 as any).getTime()
+                - new Date(a.deletedAt || a.updatedAt || 0 as any).getTime());
+    }
+
+    private filterArchivedTasksForSearch(tasks: DidaTask[]): DidaTask[] {
+        if (!this.searchQuery || !this.searchQuery.trim()) return tasks;
+        const query = this.searchQuery.toLowerCase().trim();
+        return tasks.filter(task => [task.title, task.content, task.desc, task.projectName]
+            .some(value => String(value || "").toLowerCase().includes(query)));
+    }
+
+    private renderArchivedTaskSections(container: HTMLElement): boolean {
+        // 日期筛选是“当前范围内的任务”，不混入归档内容；搜索仍可命中归档任务。
+        if (this.dateFilter) return false;
+        const showAbandoned = this.plugin.settings.showAbandonedList !== false;
+        const showDeleted = this.plugin.settings.showDeletedList !== false;
+        if (!showAbandoned && !showDeleted) return false;
+        const abandoned = showAbandoned ? this.filterArchivedTasksForSearch(this.getAbandonedTasksForArchive()) : [];
+        const deleted = showDeleted ? this.filterArchivedTasksForSearch(this.getDeletedTasksForArchive()) : [];
+        let rendered = false;
+        if (abandoned.length > 0) {
+            this.renderArchivedTaskSection(
+                container,
+                "__didasync_abandoned_tasks__",
+                "circle-slash",
+                this.t("taskView.abandonedList"),
+                abandoned,
+                "abandoned",
+                true
+            );
+            rendered = true;
+        }
+        if (deleted.length > 0) {
+            this.renderArchivedTaskSection(
+                container,
+                "__didasync_deleted_tasks__",
+                "trash-2",
+                this.t("taskView.deletedList"),
+                deleted,
+                "deleted",
+                !rendered
+            );
+            rendered = true;
+        }
+        return rendered;
+    }
+
+    private renderArchivedTaskSection(
+        container: HTMLElement,
+        collapseKey: string,
+        iconName: string,
+        label: string,
+        tasks: DidaTask[],
+        kind: "abandoned" | "deleted",
+        startsGroup: boolean
+    ) {
+        // 该分组的第一个表头才做“组间分隔”，这样上一组被设置项隐藏后不会留下空线或空距。
+        const groupClass = startsGroup ? " dida-group-start" : "";
+        const header = container.createDiv(`dida-project-header dida-archived-header dida-archived-${kind}${groupClass}`);
+        const titleEl = header.createEl("h4", { cls: "dida-project-title dida-archived-title" });
+        const icon = titleEl.createSpan({ cls: "dida-project-title-icon" });
+        setIconElement(icon, iconName);
+        titleEl.createEl("span", { text: `${label} (${tasks.length})` });
+
+        const list = container.createDiv("dida-project-tasks dida-archived-tasks");
+        titleEl.onclick = () => this.toggleProjectCollapse(header, list, collapseKey);
+        if (!this.searchQuery && this.plugin.settings.projectCollapsedStates[collapseKey]) {
+            list.classList.add("collapsed");
+            header.classList.add("collapsed");
+        }
+
+        tasks.forEach(task => {
+            const item = list.createDiv("dida-task-item dida-archived-task-item");
+            const mainRow = item.createDiv("dida-task-main-row");
+            const left = mainRow.createDiv("dida-task-left-content dida-archived-task-left");
+            const taskIcon = left.createSpan({ cls: "dida-archived-task-icon" });
+            setIconElement(taskIcon, kind === "abandoned" ? "circle-slash" : "trash-2");
+            const textWrap = left.createDiv("dida-archived-task-text");
+            const title = textWrap.createEl("span", { cls: "dida-task-title dida-archived-task-title" });
+            this.renderTaskTitleContent(title, task.title || this.t("common.untitledTask"));
+
+            const metaParts: string[] = [];
+            if (task.projectName) metaParts.push(task.projectName);
+            if (kind === "deleted") {
+                metaParts.push(this.t(task.deletedFrom === "remote" ? "taskView.deletedSourceRemote" : "taskView.deletedSourceLocal"));
+            }
+            if (metaParts.length > 0) {
+                textWrap.createDiv({ cls: "dida-archived-task-meta", text: metaParts.join(" · ") });
+            }
+
+            const actions = mainRow.createDiv("dida-archived-task-actions");
+            const restoreBtn = actions.createEl("button", {
+                cls: "dida-archived-action",
+                text: this.t("taskView.restoreTask"),
+                attr: { type: "button" }
+            });
+            restoreBtn.onclick = async () => {
+                restoreBtn.disabled = true;
+                try {
+                    if (kind === "abandoned") {
+                        await this.plugin.restoreAbandonedTask(task);
+                        new Notice(this.t("taskView.abandonedRestored"));
+                    } else {
+                        await this.plugin.restoreDeletedTask(task);
+                        new Notice(this.t("taskView.deletedRestored"));
+                    }
+                    this.renderTaskList({ preserveSearch: true });
+                } catch (error: any) {
+                    restoreBtn.disabled = false;
+                    new Notice(error?.message || this.t("taskView.moveFailed"));
+                }
+            };
+
+            const purgeBtn = actions.createEl("button", {
+                cls: "dida-archived-action is-danger",
+                text: this.t("taskView.purgeTask"),
+                attr: { type: "button" }
+            });
+            purgeBtn.onclick = async () => {
+                if (!window.confirm(this.t("taskView.purgeTaskConfirm", {
+                    title: task.title || this.t("common.untitledTask")
+                }))) return;
+                purgeBtn.disabled = true;
+                try {
+                    if (kind === "abandoned") await this.plugin.purgeAbandonedTask(task);
+                    else await this.plugin.purgeDeletedTask(task);
+                    new Notice(this.t("taskView.taskPurged"));
+                    this.renderTaskList({ preserveSearch: true });
+                } catch (error: any) {
+                    purgeBtn.disabled = false;
+                    new Notice(error?.message || this.t("taskView.moveFailed"));
+                }
+            };
+        });
+    }
+
     resolveVisibleRootTask(task: DidaTask, taskByKey: Map<string, DidaTask>) {
         let current = task;
         const seen = new Set<string>();
@@ -1803,6 +1976,12 @@ export class TaskView extends ItemView {
         taskItem.style.setProperty("--dida-task-depth", String(visualDepth));
         taskItem.style.paddingLeft = `${visualDepth * 18}px`;
         taskItem.setAttribute("draggable", "true");
+        taskItem.addEventListener("contextmenu", (event) => {
+            if (event.target instanceof Element && event.target.closest("input, textarea, button")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.openTaskContextMenu(task, taskItem, event);
+        });
         taskItem.addEventListener("dragstart", (e) => {
             e.stopPropagation();
             taskItem.classList.add("dragging");
@@ -2000,6 +2179,8 @@ export class TaskView extends ItemView {
     }
 
     async renderTaskList(options: { preserveSearch?: boolean } = {}) {
+        this.closeTaskDetailsPopup();
+        this.closeTaskContextMenu();
         const container = this.containerEl.children[1];
         let taskListContainer: HTMLElement;
 
@@ -2172,10 +2353,17 @@ export class TaskView extends ItemView {
                 }
             } catch (e) { }
 
+            const taskByKey = this.buildTaskKeyMap();
             const tasks = (this.plugin.settings.tasks || [])
                 .map((task, index) => task ? { ...task, originalIndex: index } : task)
-                .filter((task) => task && this.plugin.isTaskListItem(task) && task.status !== 2);
-            if (tasks.length === 0 && this.plugin.getProjectCatalog().length === 0) {
+                .filter((task) => task
+                    && this.plugin.isTaskListItem(task)
+                    && task.status !== 2
+                    && !isTaskAbandoned(task)
+                    && !this.isTaskHiddenByAbandonedAncestor(task, taskByKey));
+            const hasArchivedTasks = !this.dateFilter && (this.getAbandonedTasksForArchive().length > 0
+                || this.getDeletedTasksForArchive().length > 0);
+            if (tasks.length === 0 && this.plugin.getProjectCatalog().length === 0 && !hasArchivedTasks) {
                 taskListContainer.createEl("p", {
                     text: this.t("taskView.noTasks"),
                     cls: "dida-empty-state"
@@ -2216,6 +2404,7 @@ export class TaskView extends ItemView {
                 const matchedTasks: DidaTask[] = [];
                 const canIncludeTaskInFilteredTree = (task: DidaTask) => {
                     if (!this.plugin.isTaskListItem(task)) return false;
+                    if (isTaskAbandoned(task)) return false;
                     const projectInfo = this.plugin.resolveTaskProjectInfo(task);
                     if (!this.plugin.settings.showArchivedProjects && projectInfo.isArchived) return false;
                     if (!this.plugin.isProjectVisible(projectInfo.id, projectInfo.name)) return false;
@@ -2263,10 +2452,12 @@ export class TaskView extends ItemView {
                 });
 
                 if (projectMap.size === 0) {
-                    taskListContainer.createEl("p", {
-                        text: this.t("taskView.noTasks"),
-                        cls: "dida-empty-state"
-                    });
+                    if (!this.renderArchivedTaskSections(taskListContainer)) {
+                        taskListContainer.createEl("p", {
+                            text: this.t("taskView.noTasks"),
+                            cls: "dida-empty-state"
+                        });
+                    }
                     return;
                 }
 
@@ -2282,8 +2473,9 @@ export class TaskView extends ItemView {
                 // 它是虚拟清单，不参与排序、拖拽和右键菜单。
                 const allTaskListsKey = "__didasync_all_task_lists__";
                 const allProjectTasks = sortedProjects.flatMap(([, projectTasks]) => projectTasks);
-                if (allProjectTasks.length > 0) {
-                    const allProjectHeader = taskListContainer.createDiv("dida-project-header");
+                const showAllTaskLists = this.plugin.settings.showAllTaskLists !== false;
+                if (showAllTaskLists && allProjectTasks.length > 0) {
+                    const allProjectHeader = taskListContainer.createDiv("dida-project-header dida-all-lists-header");
                     const allTitleEl = allProjectHeader.createEl("h4", { cls: "dida-project-title" });
                     const allIcon = allTitleEl.createSpan({ cls: "dida-project-title-icon" });
                     setIconElement(allIcon, "layers");
@@ -2306,14 +2498,21 @@ export class TaskView extends ItemView {
                         allProjectHeader.classList.add("collapsed");
                     }
 
-                    sortDidaTasksForTree(allProjectTasks as DidaTask[]).forEach(task => {
+                    sortDidaTasksForTree(allProjectTasks as DidaTask[])
+                        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+                        .forEach(task => {
                         this.renderTaskTreeItem(allTasksContainer, task, taskTreeIndex.childrenByParentId, renderableTaskKeys, matchedTaskKeys, forceExpandedTaskKeys);
                     });
                 }
 
+                // 普通清单是同一个视觉分组，只有第一个需要“组间分隔”（且仅当上方渲染了“所有”组时才生效）。
+                let isFirstProjectGroup = true;
                 for (const [projectName, projectTasks] of sortedProjects) {
                     const projectInfo = projectInfoMap.get(projectName) || { name: projectName, id: "inbox" };
-                    const projectHeader = taskListContainer.createDiv("dida-project-header");
+                    const projectHeader = taskListContainer.createDiv(
+                        isFirstProjectGroup ? "dida-project-header dida-group-start" : "dida-project-header"
+                    );
+                    isFirstProjectGroup = false;
 
                     const titleEl = projectHeader.createEl("h4", {
                         cls: projectInfo.isArchived ? "dida-project-title archived" : "dida-project-title"
@@ -2447,10 +2646,15 @@ export class TaskView extends ItemView {
                         projectHeader.classList.add("collapsed");
                     }
 
-                    sortDidaTasksForTree(projectTasks as DidaTask[]).forEach(task => {
+                    sortDidaTasksForTree(projectTasks as DidaTask[])
+                        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+                        .forEach(task => {
                         this.renderTaskTreeItem(tasksContainer, task, taskTreeIndex.childrenByParentId, renderableTaskKeys, matchedTaskKeys, forceExpandedTaskKeys);
                     });
                 }
+
+                // “已放弃 / 已删除”固定放在所有任务清单之后。
+                this.renderArchivedTaskSections(taskListContainer);
             }
         }
     }
@@ -2988,9 +3192,12 @@ export class TaskView extends ItemView {
     /** 当天时间段视图可见的候选任务（含子任务，未做折叠过滤）。 */
     private getTimeBlockDayCandidates(date: Date): DidaTask[] {
         const tasks = this.plugin.settings.tasks || [];
+        const taskByKey = this.buildTaskKeyMap();
         const startHour = this.plugin.settings.timeBlockStartHour || 0;
         return tasks.filter(task => {
             if (!this.plugin.isTaskListItem(task)) return false;
+            if (isTaskAbandoned(task)) return false;
+            if (this.isTaskHiddenByAbandonedAncestor(task, taskByKey)) return false;
             // 时间段视图遵循日历的“显示已完成任务”开关
             if (!this.showCompletedInCalendar && task.status === 2) return false;
             return taskBelongsToTimeGridDate(task, date, startHour);
@@ -3107,11 +3314,14 @@ export class TaskView extends ItemView {
     }
 
     getCalendarTasksForRange(range = getCalendarMonthRange(this.calendarDisplayDate)) {
+        const taskByKey = this.buildTaskKeyMap();
         const localTasks = (this.plugin.settings.tasks || [])
             .map((task, index) => task ? { ...task, originalIndex: index } : task)
             .filter((task) => {
                 if (!task) return false;
                 if (!this.plugin.isTaskListItem(task)) return false;
+                if (isTaskAbandoned(task)) return false;
+                if (this.isTaskHiddenByAbandonedAncestor(task, taskByKey)) return false;
                 if (!this.showCompletedInCalendar && task.status === 2) return false;
                 const projectInfo = this.plugin.resolveTaskProjectInfo(task);
                 if (!this.plugin.settings.showArchivedProjects && projectInfo.isArchived) return false;
@@ -4356,11 +4566,13 @@ export class TaskView extends ItemView {
         projectName: string = INBOX_PROJECT_NAME,
         projectId: string = "inbox",
         target: HTMLElement | null = null,
-        defaultDate: Date = new Date()
+        defaultDate: Date = new Date(),
+        options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
     ) {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
         new AddTaskModal(this.app, async (title, project, schedule) => {
-            await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
+            const created = await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
+            await options.onCreated?.(created);
             await this.renderTaskList();
         }, {
             plugin: this.plugin,
@@ -4368,41 +4580,148 @@ export class TaskView extends ItemView {
             defaultProjectId: projectId,
             defaultDate,
             triggerElement: target,
-            scopeElement: this.containerEl
+            scopeElement: this.containerEl,
+            heading: options.heading
         }).open();
     }
 
-    toggleTaskDetails(taskItem: HTMLElement, task: any, tab: string = "task-tab") {
-        // Remove existing details
-        document.querySelectorAll(".dida-task-details").forEach(el => {
-            if (!taskItem.contains(el)) el.remove();
-        });
+    openTaskContextMenu(task: DidaTask, taskItem: HTMLElement, event: MouseEvent) {
+        this.closeTaskContextMenu();
+        const menu = new TaskContextMenu(this, task, taskItem);
+        this.taskContextMenu = menu;
+        menu.openAt(event);
+    }
 
-        const existing = taskItem.querySelector(".dida-task-details");
-        if (existing) {
-            existing.remove();
-            taskItem.setAttribute("draggable", "true");
-            if (this.lastOpenTaskItem === taskItem) this.lastOpenTaskItem = null;
+    closeTaskContextMenu() {
+        if (this.taskContextMenu) {
+            this.taskContextMenu.close();
+            this.taskContextMenu = null;
+        }
+    }
+
+    private closeTaskDetailsPopup() {
+        const flush = this.taskDetailsFlush;
+        this.taskDetailsFlush = null;
+        if (flush) {
+            try { flush(); } catch (e) { }
+        }
+        if (this.taskDetailsPopupCleanup) {
+            this.taskDetailsPopupCleanup();
+            this.taskDetailsPopupCleanup = null;
+        }
+        if (this.taskDetailsPopupEl) {
+            this.taskDetailsPopupEl.remove();
+            this.taskDetailsPopupEl = null;
+        }
+        this.taskDetailsAnchorEl = null;
+    }
+
+    private positionTaskDetailsPopup() {
+        const popup = this.taskDetailsPopupEl;
+        const anchor = this.taskDetailsAnchorEl;
+        if (!popup || !anchor) return;
+        if (!anchor.isConnected) {
+            this.closeTaskDetailsPopup();
             return;
         }
 
-        const details = taskItem.createDiv("dida-task-details");
-        // 禁用当前任务项拖拽，并恢复上一个任务项的拖拽
-        if (this.lastOpenTaskItem && this.lastOpenTaskItem !== taskItem && this.lastOpenTaskItem.hasAttribute("draggable")) {
-            this.lastOpenTaskItem.setAttribute("draggable", "true");
+        const margin = 8;
+        const anchorRect = anchor.getBoundingClientRect();
+        const popupRect = popup.getBoundingClientRect();
+        if (anchorRect.bottom < 0 || anchorRect.top > window.innerHeight) {
+            this.closeTaskDetailsPopup();
+            return;
         }
-        taskItem.setAttribute("draggable", "false");
-        this.lastOpenTaskItem = taskItem;
+
+        const maxLeft = Math.max(margin, window.innerWidth - popupRect.width - margin);
+        const left = Math.min(Math.max(margin, anchorRect.left), maxLeft);
+        let top = anchorRect.bottom + 6;
+        if (top + popupRect.height > window.innerHeight - margin) {
+            const above = anchorRect.top - popupRect.height - 6;
+            top = above >= margin ? above : Math.max(margin, window.innerHeight - popupRect.height - margin);
+        }
+
+        popup.style.left = `${Math.round(left)}px`;
+        popup.style.top = `${Math.round(top)}px`;
+    }
+
+    private openTaskDetailsPopup(anchor: HTMLElement, extraClass: string = ""): HTMLElement {
+        this.closeTaskDetailsPopup();
+
+        const popup = document.body.createDiv(
+            extraClass
+                ? `dida-task-details dida-task-details-popup ${extraClass}`
+                : "dida-task-details dida-task-details-popup"
+        );
+        const anchorRect = anchor.getBoundingClientRect();
+        const viewportWidth = Math.max(200, window.innerWidth - 16);
+        const width = Math.min(Math.max(anchorRect.width, 280), 460, viewportWidth);
+        popup.style.width = `${Math.round(width)}px`;
+        popup.style.maxHeight = `${Math.max(240, window.innerHeight - 32)}px`;
+
+        this.taskDetailsPopupEl = popup;
+        this.taskDetailsAnchorEl = anchor;
+
+        const doc = anchor.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const onPointerDown = (event: PointerEvent) => {
+            if (this.taskDetailsPopupEl !== popup) return;
+            const target = event.target as Node | null;
+            if (!target) return;
+            if (popup.contains(target) || anchor === target || anchor.contains(target)) return;
+            const targetEl = target instanceof Element ? target : target.parentElement;
+            // 日期选择器、菜单等浮层里的点击不应关闭详情面板。
+            if (targetEl?.closest(".dida-calendar-popup, .menu, .modal-container, .dida-timeline-custom-window")) return;
+            this.closeTaskDetailsPopup();
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape" || event.key === "Esc") {
+                this.closeTaskDetailsPopup();
+            }
+        };
+        const onReflow = (event: Event) => {
+            if (event.type === "scroll") {
+                const target = event.target as Node | null;
+                if (target && popup.contains(target)) return;
+            }
+            this.positionTaskDetailsPopup();
+        };
+
+        doc.addEventListener("pointerdown", onPointerDown, true);
+        doc.addEventListener("keydown", onKeyDown, true);
+        win.addEventListener("resize", onReflow);
+        doc.addEventListener("scroll", onReflow, true);
+        this.taskDetailsPopupCleanup = () => {
+            doc.removeEventListener("pointerdown", onPointerDown, true);
+            doc.removeEventListener("keydown", onKeyDown, true);
+            win.removeEventListener("resize", onReflow);
+            doc.removeEventListener("scroll", onReflow, true);
+        };
+
+        return popup;
+    }
+
+    toggleTaskDetails(taskItem: HTMLElement, task: any, tab: string = "task-tab") {
+        if (this.taskDetailsPopupEl && this.taskDetailsAnchorEl === taskItem) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
+
+        const details = this.openTaskDetailsPopup(taskItem);
 
         const taskIndex = this.resolveTaskOriginalIndex(task);
         const currentTask = taskIndex !== -1 ? this.plugin.settings.tasks[taskIndex] : null;
+        if (!currentTask) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
 
         if (currentTask) {
             currentTask.content = typeof currentTask.content === "string" ? currentTask.content : (currentTask.content || "");
             currentTask.desc = typeof currentTask.desc === "string" ? currentTask.desc : (currentTask.desc || "");
             currentTask.items = currentTask.items || [];
 
-            // ---- 行内详情：标题 / 检查项 / 描述 / 底部信息，参考滴答清单的详情面板
+            // ---- 浮层详情：标题 / 检查项 / 描述 / 底部信息，参考滴答清单的详情面板
             const titleRow = details.createDiv("dida-task-detail-header");
             const titleInput = titleRow.createEl("textarea", {
                 cls: "dida-task-detail-title-input"
@@ -4414,6 +4733,7 @@ export class TaskView extends ItemView {
             const autoGrowTitle = () => {
                 titleInput.setCssStyles({ height: "auto" });
                 titleInput.setCssStyles({ height: `${Math.max(24, titleInput.scrollHeight)}px` });
+                this.positionTaskDetailsPopup();
             };
             titleInput.addEventListener("input", autoGrowTitle);
             window.setTimeout(autoGrowTitle, 0);
@@ -4500,6 +4820,7 @@ export class TaskView extends ItemView {
             const autoGrowTextarea = () => {
                 contentTextarea.setCssStyles({ height: "auto" });
                 contentTextarea.setCssStyles({ height: `${Math.max(64, contentTextarea.scrollHeight)}px` });
+                this.positionTaskDetailsPopup();
             };
             contentTextarea.addEventListener("input", autoGrowTextarea);
             window.setTimeout(autoGrowTextarea, 0);
@@ -4562,7 +4883,7 @@ export class TaskView extends ItemView {
                             e.preventDefault();
                             if (confirm(this.t("taskView.confirmRemoveAllLinks"))) {
                                 await this.plugin.deleteDidaIdFromMarkdown(currentTask.didaId!);
-                                details.remove();
+                                this.closeTaskDetailsPopup();
                             }
                         };
                     }
@@ -4588,6 +4909,7 @@ export class TaskView extends ItemView {
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, nextTitle);
             };
+            this.taskDetailsFlush = () => { void flushDetails(); };
 
             // 详情里的日期：点开日期/时间选择器，先落盘当前编辑内容
             dateChip.onclick = async (e) => {
@@ -4628,6 +4950,7 @@ export class TaskView extends ItemView {
                     titleInput.select();
                 }, 100);
             }
+            this.positionTaskDetailsPopup();
         }
     }
 
@@ -4954,6 +5277,47 @@ export class TaskView extends ItemView {
                     await this.plugin.updateTaskInDidaList(task);
                 } catch (e) { }
             }, 0);
+        }
+    }
+
+    async duplicateTaskFromMenu(index: number) {
+        const source = this.plugin.settings.tasks[index];
+        if (!source) return;
+        const now = new Date().toISOString();
+        const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const copy: DidaTask = {
+            ...source,
+            id: suffix(),
+            didaId: null,
+            status: 0,
+            completed: false,
+            completedTime: null,
+            createdAt: now,
+            updatedAt: now,
+            etag: null,
+            hasLink: false,
+            linkPath: undefined,
+            remoteDeleted: false,
+            syncPlacementPending: false,
+            syncPlacementError: undefined,
+            pinned: false,
+            abandoned: false,
+            tags: Array.isArray(source.tags) ? [...source.tags] : [],
+            items: Array.isArray(source.items)
+                ? source.items.map((item) => ({ ...item, id: suffix() }))
+                : []
+        };
+        this.plugin.settings.tasks.push(copy);
+        await this.plugin.saveSettings();
+        this.renderTaskList();
+
+        if (this.plugin.settings.accessToken) {
+            try {
+                await this.plugin.createTaskInDidaList(copy);
+                await this.renderTaskList();
+            } catch (error: any) {
+                new Notice(error?.message || this.plugin.t("taskContextMenu.failed", { message: String(error) }));
+            }
         }
     }
 

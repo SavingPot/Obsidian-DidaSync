@@ -7025,3 +7025,202 @@ label+.dida-project-select {
     margin: -2px -6px 6px;
     padding-top: 0;
 }
+
+/* 任务详情改为浮层：不再挤占列表空间，而是锚定在任务行附近弹出 */
+.dida-task-details.dida-task-details-popup {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 900;
+    margin: 0;
+    width: min(460px, calc(100vw - 16px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+    animation: dida-task-details-popup-in 120ms ease-out;
+}
+
+.dida-task-details.dida-task-details-popup.dida-completed-task-details {
+    padding: 10px 12px;
+}
+
+@keyframes dida-task-details-popup-in {
+    from {
+        opacity: 0;
+        transform: translateY(-2px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 任务列表右键浮层菜单 */
+.dida-task-context-menu,
+.dida-task-context-submenu {
+    position: fixed;
+    z-index: 930;
+    padding: 6px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+    font-size: 13px;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.dida-task-context-menu {
+    width: 236px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    animation: dida-task-context-menu-in 120ms ease-out;
+}
+
+.dida-task-context-submenu {
+    z-index: 931;
+    min-width: 168px;
+    max-width: 280px;
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.dida-task-context-menu-label { padding: 6px 8px 2px; color: var(--text-muted); font-size: 11px; }
+
+.dida-task-context-quick-row { display: flex; align-items: center; gap: 2px; padding: 2px 4px 6px; }
+
+.dida-task-context-icon-btn {
+    width: 32px; height: 28px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; border-radius: 6px; background: transparent; box-shadow: none; cursor: pointer;
+}
+.dida-task-context-icon-btn:hover,
+.dida-task-context-icon-btn.is-active { background: var(--background-modifier-hover); }
+.dida-task-context-icon-btn.is-active { color: var(--interactive-accent); }
+.dida-task-context-icon-btn svg { width: 16px; height: 16px; }
+.dida-task-context-icon-btn.is-priority-high { color: #e5534b; }
+.dida-task-context-icon-btn.is-priority-medium { color: #d4a72c; }
+.dida-task-context-icon-btn.is-priority-low { color: #3b82f6; }
+.dida-task-context-icon-btn.is-priority-none { color: var(--text-muted); }
+
+.dida-task-context-menu-item {
+    display: flex; align-items: center; gap: 10px;
+    height: 30px; padding: 0 8px; border-radius: 6px;
+    cursor: pointer; white-space: nowrap;
+}
+.dida-task-context-menu-item:hover,
+.dida-task-context-menu-item:focus,
+.dida-task-context-menu-item:focus-visible {
+    background: var(--background-modifier-hover); outline: none;
+}
+.dida-task-context-menu-item.is-disabled { opacity: 0.45; pointer-events: none; }
+.dida-task-context-menu-item.is-danger { color: var(--text-error); }
+
+.dida-task-context-menu-icon,
+.dida-task-context-menu-check,
+.dida-task-context-menu-chevron { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.dida-task-context-menu-icon { width: 16px; height: 16px; }
+.dida-task-context-menu-check { width: 14px; height: 14px; color: var(--interactive-accent); }
+.dida-task-context-menu-chevron { width: 14px; height: 14px; color: var(--text-muted); }
+.dida-task-context-menu-text { flex: 1; }
+
+.dida-task-context-menu-separator { height: 1px; margin: 4px 6px; background: var(--background-modifier-border); }
+
+@keyframes dida-task-context-menu-in {
+    from { opacity: 0; transform: translateY(-2px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── 已放弃 / 已删除 视图（追加规则，放在最后生效） ── */
+.dida-archived-header {
+    margin-top: 0;
+}
+
+.dida-archived-task-item {
+    padding: 2px 0;
+}
+
+.dida-archived-task-left {
+    align-items: flex-start;
+    gap: 6px;
+    padding-top: 5px;
+}
+
+.dida-archived-task-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--text-muted);
+}
+
+.dida-archived-task-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+}
+
+.dida-archived-task-title {
+    max-width: 100%;
+    color: var(--text-muted);
+}
+
+.dida-archived-task-meta {
+    font-size: 11px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dida-archived-task-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.dida-archived-action {
+    height: 24px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 6px;
+    box-shadow: none;
+    background: var(--background-modifier-hover);
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.dida-archived-action:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+}
+
+.dida-archived-action.is-danger:hover {
+    color: var(--text-error);
+}
+
+.dida-archived-action:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* 侧栏分三组：①“所有” ②普通清单（收集箱等，内部不画线）③已放弃+已删除。
+   只有“组的第一行”带 .dida-group-start，且上方确实还有内容时才画线、留间距；
+   某一组被设置项整体隐藏后，分隔与间距会自动消失。 */
+.dida-project-tasks + .dida-group-start {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-archived-deleted {
+    margin-top: 2px;
+}

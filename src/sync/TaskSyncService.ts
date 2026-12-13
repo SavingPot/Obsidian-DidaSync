@@ -2,6 +2,7 @@ import { Notice } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { formatTaskLine } from "../taskLineFormat";
 import { applyTaskScheduleToPayload, mergeRemoteTaskSchedule } from "../taskScheduleSync";
+import { DIDA_TASK_STATUS_ABANDONED, DIDA_TASK_STATUS_COMPLETED, DIDA_TASK_STATUS_NORMAL, isTaskAbandoned } from "../taskStatus";
 import { SyncRunContext, SyncRunCoordinator } from "../sync/SyncRunCoordinator";
 import { resolvePendingTaskConflict } from "../sync/TaskConflictPolicy";
 import { UnifiedSyncEngine } from "../sync/UnifiedSyncEngine";
@@ -15,6 +16,7 @@ import { ensureTaskCompletedTime, normalizeRemoteCompletedTime } from "../utils"
 import { TASK_VIEW_TYPE, TaskView } from "../views/TaskView";
 
 const REVERSE_COMPLETION_MAX_VERIFY_PER_SYNC = 20;
+const REMOTE_PROJECT_LIST_CACHE_TTL = 60 * 1000;
 const SYNC_RUN_TIMEOUT_MS = 90000;
 
 export class TaskSyncService {
@@ -28,6 +30,7 @@ export class TaskSyncService {
     private remoteCommandExecutor: RemoteCommandExecutor;
     private projectionQueue: PersistentProjectionQueue;
     private remoteSnapshotLoader: TaskRemoteSnapshotLoader;
+    private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
 
     constructor(plugin: DidaSyncPlugin) {
         this.plugin = plugin;
@@ -806,6 +809,10 @@ export class TaskSyncService {
                             local.reminders = remote.reminders;
                             changed = true;
                         }
+                        if (remote.tags !== undefined && JSON.stringify(remote.tags) !== JSON.stringify(local.tags)) {
+                            local.tags = Array.isArray(remote.tags) ? remote.tags.slice() : [];
+                            changed = true;
+                        }
                         if (remote.repeatFlag !== undefined && remote.repeatFlag !== local.repeatFlag) {
                             local.repeatFlag = remote.repeatFlag;
                             changed = true;
@@ -817,12 +824,19 @@ export class TaskSyncService {
                                 this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { refreshSchedule: true });
                             }
                         }
-                        const localWasActive = local.status !== 2;
-                        if (remote.status !== undefined && remote.status !== local.status) {
-                            local.status = remote.status;
-                            changed = true;
+                        const localWasActive = (local.status ?? DIDA_TASK_STATUS_NORMAL) === DIDA_TASK_STATUS_NORMAL && !local.abandoned;
+                        if (remote.status !== undefined) {
+                            if (remote.status !== local.status) {
+                                local.status = remote.status;
+                                changed = true;
+                            }
+                            const remoteAbandoned = remote.status === DIDA_TASK_STATUS_ABANDONED;
+                            if (remoteAbandoned !== !!local.abandoned) {
+                                local.abandoned = remoteAbandoned;
+                                changed = true;
+                            }
                         }
-                        if (remote.status === 2) {
+                        if (remote.status === DIDA_TASK_STATUS_COMPLETED) {
                             const completed = normalizeRemoteCompletedTime(remote.completedTime);
                             const previousCompletedTime = local.completedTime || null;
                             if (completed) local.completedTime = completed;
@@ -837,7 +851,7 @@ export class TaskSyncService {
                             local.completedTime = null;
                             changed = true;
                         }
-                        if (remote.status !== undefined && remote.status !== 2 && !localWasActive) {
+                        if (remote.status === DIDA_TASK_STATUS_NORMAL && !localWasActive) {
                             try {
                                 (this.plugin as any).emitTaskUncompletedEvent?.(local);
                             } catch (e) { }
@@ -939,6 +953,8 @@ export class TaskSyncService {
         const remoteIds = new Set(tasks.map(t => t.id));
         const toDelete = this.plugin.settings.tasks.filter(t => t.didaId && !this.hasPendingOperation(t) && !this.plugin.isNoteSyncTaskLike(t)).filter(t => {
             if (remoteIds.has(t.didaId as string)) return false;
+            // 放弃的任务不会出现在活动任务列表里，不能当作远端已删除。
+            if (isTaskAbandoned(t)) return false;
             if (t.status === 2) {
                 if (t.items && Array.isArray(t.items) && t.items.length > 0) return false;
                 if (this.plugin.settings.tasks.some(x => x.parentId === t.didaId)) return false;
@@ -956,6 +972,7 @@ export class TaskSyncService {
             try {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
                 if (idx !== -1) {
+                    this.plugin.archiveDeletedTask?.(task, "remote");
                     this.plugin.settings.tasks.splice(idx, 1);
                     count++;
                 }
@@ -1035,8 +1052,16 @@ export class TaskSyncService {
                 } catch (e) { }
             }
         } catch (e) { }
-        const deletedIds = new Set(this.plugin.settings.tasks.filter(task => task.remoteDeleted && task.didaId).map(task => task.didaId as string));
+        const remoteDeletedTasks = this.plugin.settings.tasks.filter(task => task.remoteDeleted && task.didaId);
+        const deletedIds = new Set(remoteDeletedTasks.map(task => task.didaId as string));
         if (deletedIds.size > 0) {
+            // 官方 API 没有回收站，云端已删除的任务保存到本地“已删除”视图后再移出活动列表。
+            for (const task of remoteDeletedTasks) {
+                this.plugin.archiveDeletedTask?.(task, "remote");
+            }
+            try {
+                console.info("[DidaSync] archived remote-deleted tasks", remoteDeletedTasks.map(task => task.didaId));
+            } catch (e) { }
             this.plugin.settings.tasks = this.plugin.settings.tasks.filter(task => !task.didaId || !deletedIds.has(task.didaId));
             for (const id of deletedIds) {
                 delete this.plugin.settings.reverseCompletionMeta?.[id];
@@ -1076,8 +1101,10 @@ export class TaskSyncService {
         if (task.projectId && !this.isInboxProjectId(task.projectId)) payload.projectId = await this.resolveRemoteProjectId(task.projectId);
         if (remoteParentId) payload.parentId = remoteParentId;
         if (task.items && Array.isArray(task.items)) payload.items = task.items;
+        if (Array.isArray(task.tags)) payload.tags = task.tags.slice();
         applyTaskScheduleToPayload(payload, task, this.getUserTimeZone());
         if (task.priority !== undefined) payload.priority = task.priority;
+        if (isTaskAbandoned(task)) payload.status = DIDA_TASK_STATUS_ABANDONED;
         if (typeof task.repeatFlag === "string") {
             const rf = task.repeatFlag.trim();
             payload.repeatFlag = rf === "" ? "" : rf;
@@ -1092,7 +1119,8 @@ export class TaskSyncService {
                 task.didaId = data.id;
                 task.updatedAt = new Date().toISOString();
                 task.etag = data.etag || null;
-                task.status = data.status || 0;
+                task.status = typeof data.status === "number" ? data.status : task.status;
+                task.abandoned = task.status === DIDA_TASK_STATUS_ABANDONED;
                 task.completedTime = normalizeRemoteCompletedTime(data.completedTime);
                 if (wasCompleted && task.status !== 2) {
                     task.status = 2;
@@ -1148,6 +1176,7 @@ export class TaskSyncService {
             if (task.priority !== undefined) payload.priority = task.priority;
             if (includeParent && remoteParentId !== undefined) payload.parentId = this.encodeParentIdForTaskUpdate(remoteParentId);
             if (task.items && Array.isArray(task.items)) payload.items = task.items;
+            if (Array.isArray(task.tags)) payload.tags = task.tags.slice();
             if (task.reminders && Array.isArray(task.reminders)) payload.reminders = task.reminders;
             if (typeof task.repeatFlag === "string") {
                 const rf = task.repeatFlag.trim();
@@ -1279,7 +1308,7 @@ export class TaskSyncService {
         if (!remoteDueDate) return -1;
 
         return this.plugin.settings.tasks.findIndex((local: DidaTask) => {
-            if (!local || local.didaId || local.status === 2) return false;
+            if (!local || local.didaId || local.status === DIDA_TASK_STATUS_COMPLETED || isTaskAbandoned(local)) return false;
             if (!local.repeatFlag || local.repeatFlag !== remote.repeatFlag) return false;
             if ((local.title || "").trim() !== String(remote.title || "").trim()) return false;
             if (this.normalizeProjectIdForMatch(local.projectId) !== remoteProjectId) return false;
@@ -1308,6 +1337,7 @@ export class TaskSyncService {
         local.repeatFlag = remote.repeatFlag || local.repeatFlag || null;
         local.priority = remote.priority || 0;
         local.status = remote.status || 0;
+        local.abandoned = local.status === DIDA_TASK_STATUS_ABANDONED;
         local.completedTime = normalizeRemoteCompletedTime(remote.completedTime);
         if (local.status === 2) ensureTaskCompletedTime(local);
         local.projectColor = remote.projectColor || project?.color;
@@ -1355,6 +1385,7 @@ export class TaskSyncService {
             repeatFlag: task.repeatFlag || null,
             priority: task.priority || 0,
             status: task.status || 0,
+            abandoned: task.status === DIDA_TASK_STATUS_ABANDONED,
             completedTime: normalizeRemoteCompletedTime(task.completedTime),
             projectColor: task.projectColor || project?.color,
             projectClosed: task.projectClosed || project?.closed,
@@ -1473,16 +1504,62 @@ export class TaskSyncService {
                 } catch (e) {
                     data = null;
                 }
-                return data && typeof data === "object"
-                    ? data.status === 2
-                        ? { kind: "completed", data }
-                        : { kind: "still_active", data }
-                    : { kind: "uncertain" };
+                if (!data || typeof data !== "object") return { kind: "uncertain" };
+                if (data.status === DIDA_TASK_STATUS_COMPLETED) return { kind: "completed", data };
+                if (data.status === DIDA_TASK_STATUS_ABANDONED) return { kind: "abandoned", data };
+                // 滴答的“删除”是软删除：任务会从所有清单里消失，但按 id 直查仍可能返回旧对象。
+                // 因此不能只靠这个接口判断，必须回查项目活动列表里是否还有它。
+                const stillListed = await this._isTaskInRemoteProjectList(remoteProjectId, didaId);
+                if (stillListed === false) return { kind: "not_found" };
+                return { kind: "still_active", data };
             }
             return { kind: "uncertain", httpStatus: res.status };
         } catch (e) {
             return { kind: "uncertain", error: e };
         }
+    }
+
+    /** 返回 true=仍在项目活动列表，false=明确不在，null=无法判断（网络/异常/响应异常时不误删）。 */
+    private async _isTaskInRemoteProjectList(remoteProjectId: string, didaId: string): Promise<boolean | null> {
+        const ids = await this._fetchRemoteProjectTaskIds(remoteProjectId);
+        if (!ids) return null;
+        return ids.has(didaId);
+    }
+
+    /**
+     * 拉取项目“活动任务列表”的 id 集合（与快照同一个接口顺序），并在一个同步周期内缓存，
+     * 避免同一项目里多个待核实任务重复拉整份列表。返回 null 表示无法判断。
+     */
+    private async _fetchRemoteProjectTaskIds(remoteProjectId: string): Promise<Set<string> | null> {
+        const cached = this._remoteProjectListCache.get(remoteProjectId);
+        if (cached && Date.now() - cached.at < REMOTE_PROJECT_LIST_CACHE_TTL) return cached.ids;
+        let ids: Set<string> | null = null;
+        let sawList = false;
+        let onlyNotFound = true;
+        for (const path of [`/project/${remoteProjectId}/task`, `/project/${remoteProjectId}/data`]) {
+            try {
+                const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl(path));
+                if (res.status !== 404) onlyNotFound = false;
+                if (!res.ok) continue;
+                const payload = await res.json();
+                const tasks = Array.isArray(payload)
+                    ? payload
+                    : (Array.isArray(payload?.tasks) ? payload.tasks : (Array.isArray(payload?.data) ? payload.data : null));
+                if (!tasks) continue;
+                ids = new Set<string>();
+                for (const task of tasks) {
+                    const id = String(task?.id || "").trim();
+                    if (id) ids.add(id);
+                }
+                sawList = true;
+                break;
+            } catch (e) {
+                onlyNotFound = false;
+            }
+        }
+        if (!sawList && onlyNotFound) ids = new Set<string>();
+        this._remoteProjectListCache.set(remoteProjectId, { at: Date.now(), ids });
+        return ids;
     }
 
     async _decideReverseCompletion(task: any, context?: { verifyBudget?: { value: number }; decisionCache?: Map<string, boolean> }) {

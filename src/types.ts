@@ -24,7 +24,7 @@ export interface DidaTask {
     repeatFlag?: string; // RRULE string
     priority?: number;
     tags?: string[];
-    status: number; // 0: Normal, 2: Completed
+    status: number; // -1: Abandoned, 0: Normal, 2: Completed
     completedTime?: string | null;
     projectId: string; // "inbox" or specific project ID
     projectName?: string; // Enriched field for display
@@ -55,6 +55,14 @@ export interface DidaTask {
     // Placement sync UI state
     syncPlacementPending?: boolean;
     syncPlacementError?: string;
+
+    // Local-only view state (the Dida365 open API has no matching fields)
+    pinned?: boolean;      // 仅本地排序，置顶显示
+    abandoned?: boolean;   // 与 status === -1 同步的本地读取缓存
+
+    // Local trash archive (the Dida365 open API has no trash endpoint)
+    deletedAt?: string;    // 进入本地回收站的时间
+    deletedFrom?: "local" | "remote"; // 删除来源：插件内删除 / 云端已不存在
 }
 
 export type DidaNoteSyncStatus = "synced" | "conflict" | "error" | "missing";
@@ -343,6 +351,12 @@ export interface DidaSyncSettings {
     mcpReadOnly: boolean;
     mcpSkillNotePath: string;
     showArchivedProjects: boolean;
+    /** 侧栏「所有」虚拟清单是否显示 */
+    showAllTaskLists: boolean;
+    /** 侧栏「已放弃」分组是否显示 */
+    showAbandonedList: boolean;
+    /** 侧栏「已删除」分组是否显示 */
+    showDeletedList: boolean;
 
     autoCleanCompletedTasks: boolean;
     autoCleanInterval: number; // in months
@@ -406,6 +420,7 @@ export interface DidaSyncSettings {
     };
 
     completedTasks: DidaTask[];
+    deletedTasks: DidaTask[]; // 本地保留的“已删除”任务（官方 API 无回收站接口）
     completedTasksLastFetchedAt: string;
     completedTasksQuery: CompletedTasksQuery;
     completedTaskCacheSegments: CompletedTaskCacheSegment[];
@@ -440,6 +455,9 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     mcpReadOnly: false,
     mcpSkillNotePath: "dida/SKILL.md",
     showArchivedProjects: false,
+    showAllTaskLists: true,
+    showAbandonedList: true,
+    showDeletedList: true,
     autoCleanCompletedTasks: false,
     autoCleanInterval: 1,
     enableNativeTaskSync: true,
@@ -475,7 +493,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     showQuickDateFilters: true,
     includeOverdueInTodayFilter: true,
     timeBlockHourHeight: 80,
-    timeBlockStartHour: 0,
+    timeBlockStartHour: 5,
     pomodoroSettings: {
         focusMinutes: 25,
         shortBreakMinutes: 5,
@@ -490,6 +508,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     reverseCompletionMeta: {},
     syncConsistencyMeta: {},
     completedTasks: [],
+    deletedTasks: [],
     completedTasksLastFetchedAt: "",
     completedTasksQuery: {},
     completedTaskCacheSegments: [],

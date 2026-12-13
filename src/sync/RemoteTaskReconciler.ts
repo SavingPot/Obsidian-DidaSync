@@ -1,10 +1,12 @@
 import { fetchCompletedTasksByRange } from "../completedTaskCache";
 import { translateDefault, Translator } from "../i18n";
 import { ensureTaskCompletedTime, normalizeRemoteCompletedTime } from "../taskCompletion";
+import { DIDA_TASK_STATUS_ABANDONED, DIDA_TASK_STATUS_COMPLETED, isTaskAbandoned } from "../taskStatus";
 import { DidaTask } from "../types";
 
 export type RemoteTaskVerification =
     | { kind: "completed"; data?: any }
+    | { kind: "abandoned"; data?: any }
     | { kind: "not_found" }
     | { kind: "still_active"; data?: any }
     | { kind: "uncertain"; error?: unknown; httpStatus?: number };
@@ -51,12 +53,21 @@ export async function verifyMissingRemoteTask(task: DidaTask, options: MissingTa
     }
     if (result.kind === "completed") {
         task.remoteDeleted = false;
-        task.status = 2;
+        task.status = DIDA_TASK_STATUS_COMPLETED;
+        task.abandoned = false;
         const completedTime = normalizeRemoteCompletedTime(result.data?.completedTime);
         task.completedTime = completedTime;
         ensureTaskCompletedTime(task);
         task.updatedAt = now.toISOString();
         options.onRemoteCompleted?.(task, completedTime);
+        return true;
+    }
+    if (result.kind === "abandoned") {
+        task.remoteDeleted = false;
+        task.status = DIDA_TASK_STATUS_ABANDONED;
+        task.abandoned = true;
+        task.completedTime = null;
+        task.updatedAt = now.toISOString();
         return true;
     }
     if (result.kind === "not_found") {
@@ -71,7 +82,8 @@ export async function reconcileMissingRemoteTasks(options: ReconcileMissingRemot
     const activeRemoteIds = new Set(options.activeRemoteTasks.map(task => task.id));
     const missingTasks = options.localTasks.filter(task =>
         !!task.didaId
-        && task.status !== 2
+        && task.status !== DIDA_TASK_STATUS_COMPLETED
+        && !isTaskAbandoned(task)
         && !activeRemoteIds.has(task.didaId)
         && !options.hasPendingOperation(task)
         && !options.isNoteTask(task)
@@ -109,7 +121,8 @@ export async function reconcileMissingRemoteTasks(options: ReconcileMissingRemot
         if (completedTask) {
             const completedTime = normalizeRemoteCompletedTime(completedTask.completedTime);
             task.remoteDeleted = false;
-            task.status = 2;
+            task.status = DIDA_TASK_STATUS_COMPLETED;
+            task.abandoned = false;
             task.completedTime = completedTime;
             ensureTaskCompletedTime(task);
             task.updatedAt = now.toISOString();

@@ -27,6 +27,7 @@ const obsidianMock = {
     Plugin: BaseView,
     PluginSettingTab: BaseView,
     Setting: BaseView,
+    SuggestModal: BaseView,
     TFile: BaseView,
     WorkspaceLeaf: BaseView,
     Platform: { isMobile: true },

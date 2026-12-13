@@ -7,6 +7,7 @@ const originalLoad = (Module as any)._load;
         return {
             ItemView: class ItemView { },
             Modal: class Modal { },
+            SuggestModal: class SuggestModal { },
             Notice: class Notice { constructor(_message: string) { } },
             Platform: { isMobile: false },
             Plugin: class Plugin { },

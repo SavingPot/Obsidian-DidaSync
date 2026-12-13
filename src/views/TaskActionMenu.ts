@@ -3,6 +3,7 @@ import { RRuleParser } from "../core/RRuleParser";
 import DidaSyncPlugin from "../main";
 import { TaskSchedulePicker } from "../modals/TaskSchedulePicker";
 import { parseTaskLine, tasksRepeatToRRule } from "../taskLineFormat";
+import { isTaskAbandoned } from "../taskStatus";
 
 export class TaskActionMenu {
     app: App;
@@ -639,6 +640,7 @@ export class TaskActionMenu {
 
         const tasks = (this.plugin.settings.tasks || []).filter(t => {
             if (this.plugin.isTaskListItem && !this.plugin.isTaskListItem(t)) return false;
+            if (isTaskAbandoned(t)) return false;
             if (t.parentId) return false;
             const isCompleted = t.completed === true || t.completed === 2 || t.status === 2;
             const isArchived = t.projectClosed === true;

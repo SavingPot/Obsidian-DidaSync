@@ -15,6 +15,7 @@ const originalLoad = (Module as any)._load;
             addCommand() { }
         }
         class Modal { }
+        class SuggestModal { }
         class ItemView { }
         class PluginSettingTab { }
         class Setting {
@@ -36,6 +37,7 @@ const originalLoad = (Module as any)._load;
         return {
             Plugin,
             Modal,
+            SuggestModal,
             ItemView,
             PluginSettingTab,
             Setting,

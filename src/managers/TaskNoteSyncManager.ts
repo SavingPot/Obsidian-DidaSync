@@ -29,6 +29,7 @@ import {
     parseDateOnly,
     renderTaskNotePathPattern
 } from "../taskNotePath";
+import { isTaskAbandoned } from "../taskStatus";
 import { DidaTask } from "../types";
 
 export type TaskNoteSyncRangeType = "day" | "week" | "month" | "year" | "custom";
@@ -259,7 +260,7 @@ export class TaskNoteSyncManager {
                     : [];
                 const remoteIds = new Set(normalized.flatMap((task) => [task.id, task.didaId].filter(Boolean)));
                 const localPending = (this.plugin.settings.tasks || [])
-                    .filter((task) => task.status !== 2 && !remoteIds.has(task.id) && !remoteIds.has(task.didaId));
+                    .filter((task) => task.status !== 2 && !isTaskAbandoned(task) && !remoteIds.has(task.id) && !remoteIds.has(task.didaId));
                 return this.selectTasksForRange([...normalized, ...localPending], range, normalizedProjectKeys, shouldFilterProjects);
             } catch (e) {
                 console.error(e);
@@ -538,6 +539,7 @@ export class TaskNoteSyncManager {
         const end = this.parseDateOnly(range.endDate).getTime();
         return tasks
             .filter(task => {
+                if (isTaskAbandoned(task)) return false;
                 if (shouldFilterProjects && !this.matchesProjectFilter(task, projectKeys)) return false;
                 const taskDate = this.getTaskLocalDate(task);
                 if (!taskDate) return false;
