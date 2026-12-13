@@ -27,6 +27,7 @@ import { buildCompletedTaskCacheSegment, fetchCompletedTasksByRange, filterCompl
 import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TaskScheduleInput } from './types';
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
+import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
 import { buildCompletedTaskNode, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes } from './utils';
@@ -389,6 +390,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!this.settings.tasks) this.settings.tasks = [];
         if (!Array.isArray(this.settings.didaNoteSyncProjectIds)) this.settings.didaNoteSyncProjectIds = [];
         if (!Array.isArray(this.settings.completedTasks)) this.settings.completedTasks = [];
+        if (!Array.isArray(this.settings.deletedTasks)) this.settings.deletedTasks = [];
         if (!Array.isArray(this.settings.pendingSyncOperations)) this.settings.pendingSyncOperations = [];
         if (!Array.isArray(this.settings.pendingSyncProjections)) this.settings.pendingSyncProjections = [];
         if (!Array.isArray(this.settings.syncDeletionCandidates)) this.settings.syncDeletionCandidates = [];
@@ -789,6 +791,7 @@ export default class DidaSyncPlugin extends Plugin {
         return (Array.isArray(this.settings.tasks) ? this.settings.tasks : []).filter((task) => {
             if (!task) return false;
             if (!this.isTaskListItem(task)) return false;
+            if (isTaskAbandoned(task)) return false;
             const byId = hasId && task.projectId === id;
             const byName = task.projectName === name;
             return byId || byName;
@@ -1572,6 +1575,7 @@ export default class DidaSyncPlugin extends Plugin {
             priority: task.priority ?? 0,
             tags: Array.isArray(task.tags) ? task.tags.slice() : [],
             status: task.status || 0,
+            abandoned: task.status === DIDA_TASK_STATUS_ABANDONED,
             completed: task.status === 2,
             completedTime: task.completedTime || null,
             projectColor: task.projectColor || project?.color || display.color,
@@ -2691,17 +2695,118 @@ export default class DidaSyncPlugin extends Plugin {
         }
     }
 
-    async deleteTask(index: number) {
-        const task = this.settings.tasks[index];
-        if (task) {
-            this.settings.tasks.splice(index, 1);
-            await this.saveSettings();
-            this.refreshTaskView();
+    /**
+     * 官方 Open API 没有回收站接口，这里只保留与滴答关联（有 didaId）的任务，
+     * 原生/纯本地任务仍然直接移除，不进入“已删除”视图。
+     */
+    archiveDeletedTask(task: DidaTask, source: "local" | "remote") {
+        if (!task || !task.didaId) return;
+        if (this.isTaskListItem && !this.isTaskListItem(task)) return;
+        this.settings.deletedTasks = archiveDeletedTaskInto(
+            Array.isArray(this.settings.deletedTasks) ? this.settings.deletedTasks : [],
+            task,
+            source
+        );
+    }
 
-            if (this.settings.accessToken && task.didaId) {
-                this.deleteTaskInDidaList(task).catch(console.error);
+    async deleteTask(index: number, options: { archive?: boolean; deleteRemote?: boolean } = {}) {
+        const task = this.settings.tasks[index];
+        if (!task) return;
+        const archive = options.archive !== false;
+        const deleteRemote = options.deleteRemote !== false;
+        if (archive) this.archiveDeletedTask(task, "local");
+        this.settings.tasks.splice(index, 1);
+        await this.saveSettings();
+        this.refreshTaskView();
+
+        if (deleteRemote && this.settings.accessToken && task.didaId) {
+            this.deleteTaskInDidaList(task).catch(console.error);
+        }
+    }
+
+    async restoreAbandonedTask(task: DidaTask) {
+        const index = this.settings.tasks.findIndex(candidate =>
+            candidate === task || (candidate.id === task.id && candidate.didaId === task.didaId)
+        );
+        if (index === -1) return null;
+        const live = this.settings.tasks[index];
+        live.status = 0;
+        live.abandoned = false;
+        live.completedTime = null;
+        live.updatedAt = new Date().toISOString();
+
+        if (this.settings.accessToken && live.didaId) {
+            try {
+                await this.updateTaskInDidaList(live);
+            } catch (e) {
+                // updateTaskInDidaList 已把操作放入待同步队列，后续同步会重试。
             }
         }
+        await this.saveSettings();
+        this.refreshTaskView();
+        return live;
+    }
+
+    async restoreDeletedTask(task: DidaTask) {
+        const list = Array.isArray(this.settings.deletedTasks) ? this.settings.deletedTasks : [];
+        const index = list.findIndex(candidate =>
+            candidate === task
+            || (candidate.id === task.id && candidate.didaId === task.didaId && candidate.deletedAt === task.deletedAt)
+        );
+        if (index === -1) return null;
+        const restored = { ...list[index] };
+        list.splice(index, 1);
+
+        restored.id = Date.now().toString() + Math.random().toString(36).substr(2, 9);
+        restored.didaId = undefined;
+        restored.status = 0;
+        restored.abandoned = false;
+        restored.completedTime = null;
+        restored.remoteDeleted = false;
+        restored.deletedAt = undefined;
+        restored.deletedFrom = undefined;
+        restored.parentId = null;
+        restored.updatedAt = new Date().toISOString();
+        this.settings.tasks.push(restored);
+        await this.saveSettings();
+        this.refreshTaskView();
+
+        if (this.settings.accessToken) {
+            try {
+                await this.createTaskInDidaList(restored);
+            } catch (e) {
+                // 失败的操作已进入待同步队列。
+            }
+        }
+        return restored;
+    }
+
+    async purgeDeletedTask(task: DidaTask) {
+        const list = Array.isArray(this.settings.deletedTasks) ? this.settings.deletedTasks : [];
+        const index = list.findIndex(candidate =>
+            candidate === task
+            || (candidate.id === task.id && candidate.didaId === task.didaId && candidate.deletedAt === task.deletedAt)
+        );
+        if (index === -1) return;
+        const [removed] = list.splice(index, 1);
+        await this.saveSettings();
+        this.refreshTaskView();
+
+        if (removed?.deletedFrom !== "remote" && this.settings.accessToken && removed?.didaId) {
+            try {
+                await this.deleteTaskInDidaList(removed);
+            } catch (e) {
+                // 云端可能已经删除，忽略即可。
+            }
+        }
+    }
+
+    async purgeAbandonedTask(task: DidaTask) {
+        const index = this.settings.tasks.findIndex(candidate =>
+            candidate === task || (candidate.id === task.id && candidate.didaId === task.didaId)
+        );
+        if (index === -1) return;
+        await this.deleteTask(index, { archive: false, deleteRemote: true });
     }
 
     // Native Task Sync & Editor Integration

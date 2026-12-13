@@ -6,6 +6,7 @@ import { resolvePendingTaskConflict } from "../src/sync/TaskConflictPolicy";
 import { resolveWholeEntityConflict } from "../src/sync/WholeEntityConflictPolicy";
 import { UnifiedSyncEngine } from "../src/sync/UnifiedSyncEngine";
 import { SyncOutbox } from "../src/sync/SyncOutbox";
+import { archiveDeletedTaskInto, DELETED_TASK_ARCHIVE_LIMIT } from "../src/taskStatus";
 
 type Result = { outcome: "success" | "failed" | "skipped"; runs: number; errors: string[] };
 
@@ -117,26 +118,58 @@ async function testRemoteReconciler() {
     const completed: any = { id: "local-completed", didaId: "remote-completed", projectId: "p1", title: "completed", content: "", status: 0 };
     const deleted: any = { id: "local-deleted", didaId: "remote-deleted", projectId: "p1", title: "deleted", content: "", status: 0 };
     const active: any = { id: "local-active", didaId: "remote-active", projectId: "p1", title: "active", content: "", status: 0 };
+    const abandoned: any = { id: "local-abandoned", didaId: "remote-abandoned", projectId: "p1", title: "abandoned", content: "", status: 0 };
+    const alreadyAbandoned: any = { id: "local-already-abandoned", didaId: "remote-already-abandoned", projectId: "p1", title: "already abandoned", content: "", status: -1, abandoned: true };
     const metadata: Record<string, any> = {};
+    const verifiedIds: string[] = [];
     const changed = await reconcileMissingRemoteTasks({
-        localTasks: [completed, deleted, active],
+        localTasks: [completed, deleted, active, abandoned, alreadyAbandoned],
         activeRemoteTasks: [],
         hasPendingOperation: () => false,
         isNoteTask: () => false,
         getMeta: didaId => metadata[didaId] ||= { missingStreak: 0, lastSeenAt: null, lastMissingAt: null },
         fetchCompletedTasks: async () => [{ id: "remote-completed", completedTime: "2026-08-29T12:00:00Z" }],
-        verifyTask: async task => task.didaId === "remote-deleted"
-            ? { kind: "not_found" }
-            : { kind: "still_active", data: { id: task.didaId } },
+        verifyTask: async task => {
+            verifiedIds.push(String(task.didaId));
+            if (task.didaId === "remote-deleted") return { kind: "not_found" };
+            if (task.didaId === "remote-abandoned") return { kind: "abandoned", data: { id: task.didaId, status: -1 } };
+            return { kind: "still_active", data: { id: task.didaId } };
+        },
         verifyBudget: { value: 20 },
         now: new Date("2026-08-29T14:00:00Z")
     });
-    assert.equal(changed, 2);
+    assert.equal(changed, 3);
     assert.equal(completed.status, 2);
     assert.equal(completed.remoteDeleted, false);
     assert.equal(deleted.remoteDeleted, true);
     assert.equal(active.remoteDeleted, false);
+    assert.equal(abandoned.status, -1);
+    assert.equal(abandoned.abandoned, true);
+    assert.equal(abandoned.remoteDeleted, false);
+    assert.equal(alreadyAbandoned.remoteDeleted, undefined);
+    assert.equal(verifiedIds.includes("remote-already-abandoned"), false);
     assert.equal(metadata["remote-active"].missingStreak, 0);
+}
+
+async function testDeletedTaskArchive() {
+    const task: any = { id: "local-1", didaId: "remote-1", projectId: "p1", title: "gone", content: "", status: 0 };
+    const now = new Date("2026-08-29T10:00:00Z");
+    const archived = archiveDeletedTaskInto([], task, "local", now);
+    assert.equal(archived.length, 1);
+    assert.equal(archived[0].didaId, "remote-1");
+    assert.equal(archived[0].deletedFrom, "local");
+    assert.equal(archived[0].deletedAt, now.toISOString());
+    // 同一 didaId 重复删除只保留一条，并且最新的一条在最前面。
+    const again = archiveDeletedTaskInto(archived, task, "remote", new Date("2026-08-29T11:00:00Z"));
+    assert.equal(again.length, 1);
+    assert.equal(again[0].deletedFrom, "remote");
+    // 超出上限时丢弃最旧的记录。
+    let list: any[] = [];
+    for (let i = 0; i < DELETED_TASK_ARCHIVE_LIMIT + 5; i++) {
+        list = archiveDeletedTaskInto(list, { id: `local-${i}`, didaId: `remote-${i}`, title: `${i}` } as any, "local", now);
+    }
+    assert.equal(list.length, DELETED_TASK_ARCHIVE_LIMIT);
+    assert.equal(list[0].didaId, `remote-${DELETED_TASK_ARCHIVE_LIMIT + 4}`);
 }
 
 async function run() {
@@ -145,6 +178,7 @@ async function run() {
     await testUnifiedEngineScopeIsolation();
     await testPersistentOutboxState();
     await testRemoteReconciler();
+    await testDeletedTaskArchive();
     console.log("sync core module tests passed");
 }
 

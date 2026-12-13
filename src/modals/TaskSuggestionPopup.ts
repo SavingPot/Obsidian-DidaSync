@@ -1,6 +1,7 @@
 import { App, Editor, EditorPosition } from 'obsidian';
 import DidaSyncPlugin from '../main';
 import { getDidaTaskPath } from '../taskTree';
+import { isTaskAbandoned } from '../taskStatus';
 import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 
 export class TaskSuggestionPopup {
@@ -40,6 +41,7 @@ export class TaskSuggestionPopup {
     getFilteredTasks() {
         return (this.plugin.settings.tasks || []).filter(t => {
             if (this.plugin.isTaskListItem && !this.plugin.isTaskListItem(t)) return false;
+            if (isTaskAbandoned(t)) return false;
             const isCompleted = t.completed === true || t.completed === 2 || t.status === 2;
             const isArchived = t.projectClosed === true;
 

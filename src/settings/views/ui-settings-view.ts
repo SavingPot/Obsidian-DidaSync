@@ -41,6 +41,7 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+        containerEl.createEl("h3", { text: t("settings.views.taskListHeading") });
         new Setting(containerEl).setName(t("settings.views.hideAllDayTimeRange.name")).setDesc(t("settings.views.hideAllDayTimeRange.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.hideAllDayTimeRange === true).onChange(async value => {
             this.plugin.settings.hideAllDayTimeRange = value;
             await this.plugin.saveSettings();
@@ -53,6 +54,21 @@ export class UISettingsView extends AbstractSettingsView {
         }));
         new Setting(containerEl).setName(t("settings.views.includeOverdueInToday.name")).setDesc(t("settings.views.includeOverdueInToday.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.includeOverdueInTodayFilter !== false).onChange(async value => {
             this.plugin.settings.includeOverdueInTodayFilter = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
+        new Setting(containerEl).setName(t("settings.views.showAllTaskLists.name")).setDesc(t("settings.views.showAllTaskLists.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAllTaskLists !== false).onChange(async value => {
+            this.plugin.settings.showAllTaskLists = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
+        new Setting(containerEl).setName(t("settings.views.showAbandonedList.name")).setDesc(t("settings.views.showAbandonedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAbandonedList !== false).onChange(async value => {
+            this.plugin.settings.showAbandonedList = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
+        new Setting(containerEl).setName(t("settings.views.showDeletedList.name")).setDesc(t("settings.views.showDeletedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showDeletedList !== false).onChange(async value => {
+            this.plugin.settings.showDeletedList = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));

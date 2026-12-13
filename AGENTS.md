@@ -72,12 +72,45 @@
 - [ ] 改了 i18n
 - [ ] 改了对外事件或行格式：说明兼容性影响与 `version` 处理
 
-## 6. 提交 / PR 约定
+## 6. 分支 / 提交 / 合并 / PR
 
-- 提交信息用 `type(scope): summary`（feat/fix/docs/chore…）。
-- 未经明确同意，不要 commit / push / 打 tag / 建 Release。
+### 6.1 开工先建分支
+
+- **动代码前先建分支**，不要在 `main` 上直接改。命名 `<type>/<kebab-slug>`：`type` 取 `feat` `fix` `docs` `chore` `refactor` `test`；slug 用英文小写 + 连字符（如 `feat/task-context-menu`）。
+- 从**最新 `main`** 切：`git switch main && git pull --ff-only && git switch -c feat/xxx`。
+- 纯查询、部署、只读操作不用建分支。
+- **一个分支只做一件事**；互不相关的改动分属不同分支。
+- 开发中冒出来的 bug：
+  - **与本功能相关**（本分支改出来的、或该功能暴露的）→ **就在当前分支修**，不要另开 `fix/`。
+  - **与本功能无关**的独立 bug → 从 `main` 另开 `fix/xxx`，别混进当前特性分支。
+
+### 6.2 提交
+
+- 提交信息 `type(scope): summary`（feat/fix/docs/chore…）。
+- 提交前跑完 §5 验证；只暂存本次相关文件，不夹带无关改动。
+- 未经明确同意，不要 commit / push / 打 tag / 建 Release；用户说「合并」或「提 PR」即视为授权对应的 commit/push。
+
+### 6.3 用户说「合并」（没提 PR）时
+
+1. 在当前分支 commit 全部相关改动。
+2. `git switch main && git pull --ff-only`。
+3. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
+4. **合并后重跑 §5 验证**（build / test / tsc）。
+5. `git push origin main`。
+6. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
+
+### 6.4 用户要 PR 时
+
+1. 分支内 commit 完成并推送：`git push -u origin <branch>`。
+2. **先查重**：`gh pr list --state all`；同类改动已有 **open** PR → 在其分支追加提交，不要重复开。
+3. 建 PR：`gh pr create --base main --head <branch> --title "type(scope): summary" --body "..."`；body 至少写：动机 / 改动点 / 验证结果（build、test、tsc 数字）/ 兼容性影响（i18n、行格式、`eventOut` 契约）。大段说明用文件传 `--body-file`，别在 shell 里拼长字符串。
+4. **PR 不自动合并**：等用户 review 或明确说「合并 PR」；没授权不要 `gh pr merge`。
+5. 用户同意合并后：`gh pr merge <n> --merge --delete-branch`（用户指定 squash/rebase 时照办），再本地 `git switch main && git pull --ff-only && git branch -d <branch>`。
+6. 合进 `main` 后该分支不再继续开发；要接着改就新开分支。
+
+### 6.5 仓库与拆分
+
 - **本仓库已独立**：不再向原上游 `CYZice/Obsidian-DidaSync` 发起 PR，也不维护 `upstream` 远程。PR 默认开在**本仓库**（base = `main`，head = 你的分支）。
-- **开 PR 前先查重**：先 `gh pr list --state all`；同类改动已有 **open** 的 PR，就在其分支追加提交，不要重复开。
 - **改动要拆分**：多个互不相关的改动拆成多个独立 PR（如 bug 修复、文档、时间线界面、日历界面各自一个）；有依赖的才合并进同一个 PR，或在 PR 里注明依赖顺序。
 
 ## 7. AI 如何自主维护本文件
@@ -86,3 +119,7 @@
 - **怎么写**：**先验证再写**（跑过命令或看过代码路径），不猜测；一条一义、可执行；写清"症状 → 正确做法"，不写泛泛道理。
 - **边界**：只增改**有证据**的条目；不整篇重写；改动小而聚焦；不确定就**问用户**，不编造。
 - **纪律**：保持精简（本文件是省 token 用的，不是百科）；合并/删除重复或过时条目；每次更新在"变更记录"追加一行。
+
+## 8. 变更记录
+
+- 2026-12-13：重写 §6 为分支 / 提交 / 合并 / PR 工作流（开工先建分支、相关 bug 同分支修、合并与 PR 的可执行步骤），并新增本节。

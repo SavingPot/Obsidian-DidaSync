@@ -3,6 +3,7 @@ import DidaSyncPlugin from '../main';
 import { formatYearMonth, resolveUiLocale } from '../i18n';
 import { resolveTaskIndex } from '../taskIndex';
 import { getDidaTaskPath, getDidaTaskTreeKeys } from '../taskTree';
+import { isTaskAbandoned } from '../taskStatus';
 import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 import { debounce, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
 import { AddTaskModal } from './AddTaskModal';
@@ -361,6 +362,7 @@ export class TimelineViewModal {
         // 时间线视图按设计始终显示已完成任务，不受“在日历中显示已完成任务”开关影响；
         // 该开关只作用于日历（日/周/月/年）和时间段视图。
         return tasks.filter(t => {
+            if (isTaskAbandoned(t)) return false;
             if (!t.dueDate) return false;
             const d = new Date(t.dueDate);
             d.setHours(0, 0, 0, 0);
@@ -464,7 +466,7 @@ export class TimelineViewModal {
                 subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
             }
 
-            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId);
+            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId && !isTaskAbandoned(t));
             if (task.didaId && childTasks.length > 0) {
                 const completedChilds = childTasks.filter(t => t.status === 2).length;
                 const childSpan = item.createEl("span", { cls: "dida-child-task-count" });
@@ -592,7 +594,7 @@ export class TimelineViewModal {
                 subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
             }
 
-            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId);
+            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId && !isTaskAbandoned(t));
             if (task.didaId && childTasks.length > 0) {
                 const completedChilds = childTasks.filter(t => t.status === 2).length;
                 const childSpan = item.createEl("span", { cls: "dida-child-task-count" });

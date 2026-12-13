@@ -2,6 +2,7 @@ import * as crypto from "crypto";
 import * as http from "http";
 import { Notice } from "obsidian";
 import DidaSyncPlugin from "../main";
+import { isTaskAbandoned } from "../taskStatus";
 import { DidaProject, DidaTask, INBOX_PROJECT_NAME } from "../types";
 
 type JsonRpcId = string | number | null;
@@ -202,7 +203,7 @@ export class McpServerManager {
     }
 
     private listTasks(args: any) {
-        let tasks = [...(this.plugin.settings.tasks || [])].filter(t => t.status !== 2);
+        let tasks = [...(this.plugin.settings.tasks || [])].filter(t => t.status !== 2 && !isTaskAbandoned(t));
         const priority = this.normalizePriority(args?.priority, false);
         const isAllDay = this.normalizeBoolean(args?.isAllDay, "isAllDay", false);
 
@@ -242,7 +243,7 @@ export class McpServerManager {
         if (!query) throw new Error("query is required");
         const limit = Math.max(1, Math.min(parseInt(args?.limit || "50", 10), 200));
         return (this.plugin.settings.tasks || [])
-            .filter(t => t.status !== 2)
+            .filter(t => t.status !== 2 && !isTaskAbandoned(t))
             .filter(t => [t.title, t.content, t.desc, t.projectName].some(v => String(v || "").toLowerCase().includes(query)))
             .slice(0, limit)
             .map(t => this.serializeTask(t));

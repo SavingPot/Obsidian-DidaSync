@@ -12,6 +12,7 @@ const notices: string[] = [];
             MarkdownView: class MarkdownView { },
             Menu: class Menu { },
             Modal: class Modal { },
+            SuggestModal: class SuggestModal { },
             Notice: class Notice {
                 constructor(message: string) {
                     notices.push(message);

@@ -12,6 +12,8 @@ class BaseView {
 const obsidianMock = {
     App: BaseView,
     ItemView: BaseView,
+    Modal: BaseView,
+    SuggestModal: BaseView,
     WorkspaceLeaf: BaseView,
     Notice: class { },
     setIcon: () => { }
