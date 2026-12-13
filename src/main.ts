@@ -31,7 +31,7 @@ import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
-import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes } from './utils';
+import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
@@ -1593,6 +1593,7 @@ export default class DidaSyncPlugin extends Plugin {
             reminders: task.reminders || [],
             repeatFlag: task.repeatFlag || null,
             priority: task.priority ?? 0,
+            sortOrder: normalizeRemoteSortOrder(task.sortOrder),
             tags: Array.isArray(task.tags) ? task.tags.slice() : [],
             status: task.status || 0,
             abandoned: task.status === DIDA_TASK_STATUS_ABANDONED,
@@ -2466,7 +2467,8 @@ export default class DidaSyncPlugin extends Plugin {
         const leaves = this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE);
         leaves.forEach(leaf => {
             if (leaf.view instanceof TaskView) {
-                leaf.view.renderTaskList();
+                // 同步 / 完成等原地刷新不应把列表视角拉回顶部
+                leaf.view.renderTaskList({ preserveScroll: true });
             }
         });
 
@@ -2563,7 +2565,6 @@ export default class DidaSyncPlugin extends Plugin {
             kind: "TEXT",
             priority: priority || 0,
             tags: tags.length > 0 ? tags.slice() : undefined,
-            sortOrder: 0,
             timeZone: this.getUserTimeZone(),
             isFloating: false,
             isAllDay: schedule?.isAllDay ?? false,

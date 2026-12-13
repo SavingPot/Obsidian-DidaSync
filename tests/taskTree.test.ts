@@ -1,5 +1,5 @@
 import { strict as assert } from "assert";
-import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeNodes, buildDidaTaskVisibleTaskKeys, getDidaTaskPath, normalizeDidaTaskCollapsedStates, resolveDidaTaskCollapsedState } from "../src/taskTree";
+import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeNodes, buildDidaTaskVisibleTaskKeys, getDidaTaskPath, normalizeDidaTaskCollapsedStates, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from "../src/taskTree";
 import { DidaTask } from "../src/types";
 
 function task(id: string, title: string, parentId: string | null = null): DidaTask {
@@ -148,6 +148,66 @@ function task(id: string, title: string, parentId: string | null = null): DidaTa
         "local-parent": false
     });
     assert.deepEqual(normalized, { "remote-parent": false });
+}
+
+{
+    // 无日期任务按 sortOrder 升序（滴答手动顺序），缺失的排在最后
+    const a = task("a", "A");
+    const b = task("b", "B");
+    const c = task("c", "C");
+    const local = task("d", "D");
+    a.sortOrder = -8647467291534950338;
+    b.sortOrder = -8647467291534900000;
+    c.sortOrder = -8647467291534000000;
+    const sorted = sortDidaTasksForTree([b, local, c, a]);
+    assert.deepEqual(sorted.map(t => t.title), ["A", "B", "C", "D"]);
+}
+
+{
+    // 时间顺序优先：即使 sortOrder 相反，有日期的任务按开始/到期时间升序，无日期的排最后
+    const later = task("later", "Later", null);
+    const earlier = task("earlier", "Earlier", null);
+    const undated = task("undated", "Undated", null);
+    later.startDate = "2026-12-14T09:00:00";
+    later.sortOrder = -10;
+    earlier.dueDate = "2026-12-14T08:00:00";
+    earlier.sortOrder = 10;
+    const sortedByTime = sortDidaTasksForTree([later, undated, earlier]);
+    assert.deepEqual(sortedByTime.map(t => t.title), ["Earlier", "Later", "Undated"]);
+
+    // 同一时间点再看 sortOrder
+    const x = task("x", "X", null);
+    const y = task("y", "Y", null);
+    x.startDate = "2026-12-14";
+    y.startDate = "2026-12-14";
+    x.sortOrder = 5;
+    y.sortOrder = 1;
+    assert.deepEqual(sortDidaTasksForTree([x, y]).map(t => t.title), ["Y", "X"]);
+}
+
+{
+    // 官方按日期排序：同一天里定时任务排在全天任务之前（即使全天是 0 点）
+    const allDay = task("all-day", "All day", null);
+    const timed = task("timed", "Timed", null);
+    allDay.startDate = "2026-12-14";
+    allDay.dueDate = "2026-12-14";
+    allDay.isAllDay = true;
+    allDay.sortOrder = -100;
+    timed.startDate = "2026-12-14T09:00:00";
+    timed.dueDate = "2026-12-14T10:00:00";
+    timed.isAllDay = false;
+    assert.deepEqual(sortDidaTasksForTree([allDay, timed]).map(t => t.title), ["Timed", "All day"]);
+
+    // 同起点的全天任务再按截止日期（跨多天的范围排在单天后面）
+    const single = task("single", "Single", null);
+    const span = task("span", "Span", null);
+    single.startDate = "2026-12-15";
+    single.dueDate = "2026-12-15";
+    single.isAllDay = true;
+    span.startDate = "2026-12-15";
+    span.dueDate = "2026-12-17";
+    span.isAllDay = true;
+    assert.deepEqual(sortDidaTasksForTree([span, single]).map(t => t.title), ["Single", "Span"]);
 }
 
 console.log("taskTree tests passed");

@@ -8,6 +8,7 @@ import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 import { debounce, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
 import { AddTaskModal } from './AddTaskModal';
 import { DatePickerModal } from './DatePickerModal';
+import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { TaskScheduleValue } from '../taskSchedule';
 import { getTimeGridTaskSegment } from '../timeGrid';
 import { TaskDetailsPanel, TaskDetailsPopup } from '../views/TaskDetailsPanel';
@@ -522,7 +523,7 @@ export class TimelineViewModal {
                     dateSpan.textContent = "";
                 }
             } else {
-                setIconElement(dateSpan, "calendar-x-2");
+                setIconElement(dateSpan, "calendar-x");
                 dateSpan.classList.add("no-date");
             }
 
@@ -541,16 +542,20 @@ export class TimelineViewModal {
 
             const delBtn = item.createEl("button", { cls: "dida-task-delete" });
             setIconElement(delBtn, "x");
-            delBtn.onclick = async (e) => {
+            delBtn.onclick = (e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                if (confirm(this.plugin.t("timeline.deleteConfirm", { title: task.title }))) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
-                    if (idx !== -1) {
+                new DeleteConfirmModal(this.windowElement, {
+                    message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
+                    cancelLabel: this.plugin.t("common.cancel"),
+                    confirmLabel: this.plugin.t("common.delete"),
+                    onConfirm: async () => {
+                        const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
+                        if (idx === -1) return;
                         await this.plugin.deleteTask(idx);
                         this.renderTimelineView();
                     }
-                }
+                }).open();
             };
         });
     }
@@ -651,7 +656,7 @@ export class TimelineViewModal {
                     dateSpan.textContent = "";
                 }
             } else {
-                setIconElement(dateSpan, "calendar-x-2");
+                setIconElement(dateSpan, "calendar-x");
                 dateSpan.classList.add("no-date");
             }
             dateSpan.addClass("dida-clickable-date");
@@ -669,16 +674,20 @@ export class TimelineViewModal {
 
             const delBtn = item.createEl("button", { cls: "dida-task-delete" });
             setIconElement(delBtn, "x");
-            delBtn.onclick = async (e) => {
+            delBtn.onclick = (e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                if (confirm(this.plugin.t("timeline.deleteConfirm", { title: task.title }))) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
-                    if (idx !== -1) {
+                new DeleteConfirmModal(this.windowElement, {
+                    message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
+                    cancelLabel: this.plugin.t("common.cancel"),
+                    confirmLabel: this.plugin.t("common.delete"),
+                    onConfirm: async () => {
+                        const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
+                        if (idx === -1) return;
                         await this.plugin.deleteTask(idx);
                         this.renderTimelineView();
                     }
-                }
+                }).open();
             };
         });
     }

@@ -4,6 +4,7 @@ import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
 import { DIDA_TASK_STATUS_ABANDONED } from "../taskStatus";
 import { DatePickerModal } from "../modals/DatePickerModal";
+import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
@@ -48,7 +49,7 @@ export class TaskContextMenu extends TaskMenuBase {
             onClick: () => this.linkParent()
         });
         this.addMenuItem(root, {
-            icon: "circle-slash",
+            icon: "circle-x",
             label: this.t("taskContextMenu.abandon"),
             onClick: () => this.abandon()
         });
@@ -109,7 +110,7 @@ export class TaskContextMenu extends TaskMenuBase {
         this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === this.localDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === this.localDateKey(nextMonday), () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
-        this.addIconButton(row, "calendar-x-2", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+        this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
     }
 
     private renderPrioritySection(root: HTMLElement): void {
@@ -377,12 +378,18 @@ export class TaskContextMenu extends TaskMenuBase {
         }
     }
 
-    private async deleteTask(): Promise<void> {
-        const index = this.resolveIndexOrNotify();
-        if (index === -1) return;
-        if (!window.confirm(this.t("taskContextMenu.deleteConfirm"))) return;
+    private deleteTask(): void {
         this.close();
-        await this.view.deleteTask(index);
+        new DeleteConfirmModal(this.view.containerEl, {
+            message: this.t("taskContextMenu.deleteConfirm"),
+            cancelLabel: this.t("common.cancel"),
+            confirmLabel: this.t("common.delete"),
+            onConfirm: async () => {
+                const index = this.resolveIndexOrNotify();
+                if (index === -1) return;
+                await this.view.deleteTask(index);
+            }
+        }).open();
     }
 
     // ---------------------------------------------------------------- dates

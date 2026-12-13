@@ -5123,7 +5123,8 @@ label+.dida-project-select {
     left: 0;
     width: 100%;
     height: 100%;
-    background-color: rgba(0, 0, 0, 0.3);
+    /* 不压暗背景：与其他菜单 / 浮层保持一致，只做点击外部关闭的透明层 */
+    background-color: transparent;
     z-index: 10000;
     opacity: 0;
     transition: opacity 0.2s ease;
@@ -9049,3 +9050,112 @@ body:has(.dida-schedule-time-popover) .tooltip {
     background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
 }
 
+
+/* 任务删除确认浮层：覆盖并居中于 DidaSync 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
+   宿主容器作为绝对定位参照；本身非 static 的宿主（如 fixed 的时间线窗口）不需要补类。 */
+.dida-confirm-host {
+    position: relative;
+}
+
+.dida-confirm-overlay {
+    position: absolute;
+    inset: 0;
+    /* 必须高于吸顶的创建任务输入条（z-index: 90），否则输入条会浮在蒙板上面 */
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.dida-confirm-dialog {
+    width: min(360px, 100%);
+    padding: 20px 24px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--modal-radius, 8px);
+    box-shadow: var(--shadow-l);
+}
+
+.dida-confirm-dialog p {
+    margin: 0 0 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* 时刻浮层顶部的手动输入框：像原版一样直接键入 HH:mm 后回车（桌面端打开即聚焦） */
+.dida-schedule-time-input-row {
+    padding: 2px 4px 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.dida-schedule-time-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    box-sizing: border-box;
+    border-radius: 7px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dida-schedule-time-input.is-invalid {
+    border-color: var(--text-error);
+    box-shadow: inset 0 0 0 1px var(--text-error);
+}
+
+/* 标签菜单的输入框嵌在灰色圆角行内：Obsidian 全局 `input[type=text]:hover` 会把它刷成
+   白色表单底（该选择器带属性 + :hover，优先级高于单纯类名组合），这里用同样的 :hover
+   提权保持透明，让输入框始终透出所在行的灰底。 */
+.dida-task-tag-menu .dida-tag-menu-input:hover {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+/* 行内重复 / 时间都是快捷入口：重复图标按文字大小收敛（Obsidian 图标类名是
+   lucide-repeat，原规则误写成 lucide-repeat-icon 从不命中），两段蓝字之间留间距，
+   悬停显示下划线提示可点击。 */
+.dida-task-repeat-rule .dida-task-repeat-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+}
+
+.dida-task-repeat-rule .dida-task-repeat-meta + .dida-task-reminder-inline {
+    margin-left: 6px;
+}
+
+.dida-task-repeat-rule .dida-task-reminder-inline {
+    cursor: pointer;
+}
+
+.dida-task-repeat-rule .dida-task-repeat-meta:hover,
+.dida-task-repeat-rule .dida-task-reminder-inline:hover {
+    text-decoration: underline;
+}
+
+.dida-task-repeat-rule svg.lucide-repeat {
+    width: 11px !important;
+    height: 11px !important;
+    flex-shrink: 0;
+}
+
+/* 任务右键 / 标签 / 创建菜单：需要压过任务详情浮层（z-index: 900），
+   否则详情打开时右键菜单会显示在它下面。菜单高于 Obsidian tooltip(70) 时
+   必须同步提权 tooltip（与日期浮层同一处理，见 AGENTS §4 第 16 条）。 */
+.dida-task-context-menu {
+    z-index: 950;
+}
+
+.dida-task-context-submenu {
+    z-index: 951;
+}
+
+body:has(.dida-task-context-menu) .tooltip {
+    z-index: 10050;
+}
