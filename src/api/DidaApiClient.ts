@@ -336,6 +336,8 @@ export class DidaApiClient {
             new Notice(this.plugin.t("notice.oauthSuccess"));
             this.plugin.updateStatusBar(this.plugin.t("status.connected"));
             this.plugin.setupAutoSync();
+            // 设置页开着时立即重绘，让「开始认证 / 状态」即时变成「重新认证 / 已授权」。
+            this.plugin.refreshOpenSettingsTab("oauth");
         } catch (t: any) {
             new Notice(this.plugin.t("notice.authFailedDetail", { message: t?.message || t }));
             this.plugin.updateStatusBar(this.plugin.t("status.authFailed"));
