@@ -87,6 +87,7 @@
 14. **任务详情面板现在只有一份实现**：`src/views/TaskDetailsPanel.ts` 里的 `TaskDetailsPanel`（标题/检查项/描述/底栏内容）+ `TaskDetailsPopup`（body 级浮层外壳），`TaskView`（列表/时间块）和 `TimelineViewModal`（时间线日历）共用。宿主差异只通过 options 回调注入（`onTitleSaved` / `onProjectChanged` / `onPriorityChange` / `onScheduleChange` / `onRequestClose`），**不要再各自手写一份面板**。唯一例外是 `TaskView.toggleCompletedTaskDetails` 的只读信息浮层，它复用 `TaskDetailsPopup` 外壳但内容不同。`renderTaskList` / `renderTimelineView` 重绘前会关闭浮层（锚点行会被替换）。
 15. **侧边栏里的视图底色不是白**：Obsidian 主区域（`.workspace-split.mod-root .view-content`）是 `--background-primary`（白），停靠到侧边栏后（`.workspace-split.mod-sidedock` 里的 `.workspace-tabs .workspace-leaf`）是 `--background-secondary`（浅灰）。症状：把任务视图拖到侧边栏，吸顶标题栏和创建任务输入框条周围（含输入框下方约 6px 的遮挡阴影）仍是白色方块。原因：这些吸顶元素写死了 `background: var(--background-primary)`。正确做法：在 `.dida-task-view` 上定义 `--dida-task-surface`（默认 `var(--background-secondary)`，`.workspace-split.mod-root` 后代覆盖为 `var(--background-primary)`），`.dida-task-header` 与 `.dida-task-list > .dida-task-filter-bar` 的 `background` / `box-shadow` 都用这个变量；输入框、筛选标签等小控件保留自己的白底。**已核对** Obsidian 1.15 只有 `mod-sidedock`，没有 `mod-left-split` / `mod-right-split`，别按它们写选择器。
 16. **日期 / 时间选择浮层会盖住 tooltip**：`.dida-calendar-popup` / `.dida-schedule-calendar-popover` / `.dida-schedule-time-popover` 是 body 级浮层、z-index 1000/1001（必须压过模态框，不能降），而 Obsidian tooltip 只有 `--layer-tooltip = 70`。症状：按钮已经 `setTooltip`/写了 `aria-label`，悬停却毫无反应（tooltip 已渲染，被浮层白底整个盖住）。正确做法：浮层打开期间把 tooltip 提上去——`body:has(.dida-schedule-popup-layer) .tooltip, body:has(.dida-schedule-calendar-popover) .tooltip, body:has(.dida-schedule-time-popover) .tooltip { z-index: 10050; }`（见 `styles.css` 末尾）。新增高于 70 的 body 级浮层时，同样要给它配一条 `body:has(...) .tooltip` 提权。
+17. **法定工作日 / 法定节假日重复必须同时发 `repeatFrom: "2"`**：滴答把这两条规则存成 `RRULE:...;TT_SKIP=...`（App 的选项生成器、web 客户端与 OpenAPI 的 `repeatFrom` 字段均已核对）。但客户端只有在任务 `repeatFrom === "2"`（从到期日期重复）时才把它识别为预设（Android `Repeat.isOfficialWorkDayRepeat` / `isOfficialRestDayRepeat`，web `RepeatUtils.isOfficialWorkDayRepeat`）；缺省时滴答里文案退化成「每天」、重复菜单勾在「自定义」。`TaskSyncService` 的 create/update 载荷在 `repeatFlag` 含 `TT_SKIP=` 时（`utils.isStatutoryRepeatFlag`）必须带 `repeatFrom: "2"`。艾宾浩斯 `ERULE:NAME=FORGETTINGCURVE` 不受此限制。
 
 ## 5. 改完必做验证
 
@@ -152,7 +153,27 @@
 - **边界**：只增改**有证据**的条目；不整篇重写；改动小而聚焦；不确定就**问用户**，不编造。
 - **纪律**：保持精简（本文件是省 token 用的，不是百科）；合并/删除重复或过时条目；每次更新在"变更记录"追加一行。
 
-## 8. 变更记录
+## 8. 逆向资料（apk-res/，不入库）
+
+- **使用顺序**：先查网络资料——TickTick（国际版）优先 Stack Overflow / 官方开发者文档 / GitHub issues；滴答清单（国内版）优先 CSDN / 知乎。博客与文档都解释不了的客户端行为（重复规则、字段语义、显示判定等），再分析官方 APK / web bundle / OpenAPI。
+- **三类官方资料（都实践过，结论见 §4 第 17 条）**：
+  1. **Android APK**：jadx 反编译 Java、apktool 出 smali；大方法反编译失败（`Method not decompiled`）时用 androguard 看指令流。重复规则关键位置：`com.ticktick.task.data.repeat.*`（`Repeat` / `DayRepeat` / `TaskRepeatAdapterModel`）、`defpackage.l7a`（规则解析/序列化）、`defpackage.wd8`（规则判定）、`com.ticktick.task.activity.RepeatSetDialogFragment`（重复菜单）。
+  2. **官方 web bundle**：从 `https://ticktick.com/webapp` 抓取含 `TT_SKIP` / `FORGETTINGCURVE` 的 JS chunk，与 App 逻辑互证（如 `RepeatUtils.isOfficialWorkDayRepeat`）。
+  3. **OpenAPI**：`developer.ticktick.com` 的任务字段模型（`repeatFlag`、`repeatFrom` 等）；第三方 SDK（dida365-cli、ticktick-sdk）的模型定义可交叉验证。
+- **apk-res/**：放解包/反编译产物的本地目录，**已在 `.gitignore` 屏蔽，不要提交**（体积大、有版权）。
+- **制作流程（必须先征得用户同意，不要自动创建）**：
+  ```bash
+  mkdir -p apk-res && cd apk-res
+  # 1) 下载官方 APK（APKPure 等），确认包名 com.ticktick.task。实测 8.3.2.0：42MB、3 个 dex、约 2.1 万类
+  # 2) 全量 smali + 资源：实测约 1–2 分钟，340MB、21,570 个 smali
+  java -jar apktool.jar d -f -o tt-smali tt.apk        # apktool 2.11.1 实测
+  # 3) 全量 Java：实测约 10 分钟，129MB、18,624 个 Java 文件；默认堆为 70% 内存，建议 -Xmx4g
+  JAVA_OPTS='-Xmx4g' jadx -d tt-java --no-res tt.apk   # jadx 1.5.1 实测
+  ```
+  注意：jadx 少量类失败时退出码为 1（本次 136/11,392 类），只要 `tt-java/sources/` 下目标类存在即视为成功，不要当整次失败重跑。
+  日常排查不必全量，按需单类提取更快：`jadx --single-class 'defpackage.l7a' --single-class 'defpackage.wd8' tt.apk -d apk-res/single`。
+
+## 9. 变更记录
 
 - 2026-12-13：重写 §6 为分支 / 提交 / 合并 / PR 工作流（开工先建分支、相关 bug 同分支修、合并与 PR 的可执行步骤），并新增本节。
 - 2026-12-13：§5 增加汇报格式要求：验证与部署在回复末尾一两句带过，不单独成段。
@@ -171,3 +192,6 @@
 - 2026-12-13：§2/§5 明确要求：部署时若缺少 `.didasync-dev-config`（或第一行为空、按 id 找不到插件目录），必须在回复里写出「部署失败：原因」，不得静默跳过。
 - 2026-12-13：`.didasync-dev-config` 改为 TOML（`vault-path = "<绝对路径>"`），§2 部署命令改为解析该键，失败判定改为「缺少 `vault-path` 或值为空」。
 - 2026-12-13：日期 / 时间浮层（z-index 1000/1001）会盖住 Obsidian tooltip（70），新增 `body:has(...) .tooltip { z-index: 10050 }` 提权；§4 新增第 16 条记录该坑。
+- 2026-12-13：§4 新增第 17 条：法定工作日 / 法定节假日（TT_SKIP 规则）必须随任务发 `repeatFrom: "2"`，否则滴答显示成「每天 + 自定义」；新增 `utils.isStatutoryRepeatFlag` 并在 `TaskSyncService` create/update 载荷中补该字段。
+- 2026-12-13：新增 §8「逆向资料（apk-res/，不入库）」：先查网络资料（TickTick→Stack Overflow，滴答清单→CSDN），再分析 Android APK / 官方 web bundle / OpenAPI；写明 apk-res/ 制作步骤与实测耗时，且制作前必须经用户同意；原「变更记录」顺延为 §9；`.gitignore` 新增 `apk-res/`。
+- 2026-12-13：经用户同意后本地生成 `apk-res/`（`tt.apk` + `tt-smali` 340MB + `tt-java` 129MB，共约 0.5GB，均被 gitignore 屏蔽），§8 制作步骤改为实测数据，并注明 jadx 部分类失败时退出码 1 属正常。
