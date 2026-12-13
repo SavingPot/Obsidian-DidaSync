@@ -8,6 +8,8 @@ import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 import { debounce, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
 import { AddTaskModal } from './AddTaskModal';
 import { DatePickerModal } from './DatePickerModal';
+import { TaskScheduleValue } from '../taskSchedule';
+import { getTimeGridTaskSegment } from '../timeGrid';
 import { TaskDetailsPanel, TaskDetailsPopup } from '../views/TaskDetailsPanel';
 
 export class TimelineViewModal {
@@ -370,11 +372,35 @@ export class TimelineViewModal {
         // 该开关只作用于日历（日/周/月/年）和时间段视图。
         return tasks.filter(t => {
             if (isTaskAbandoned(t)) return false;
-            if (!t.dueDate) return false;
-            const d = new Date(t.dueDate);
-            d.setHours(0, 0, 0, 0);
-            return d.getTime() === target.getTime();
+            const startValue = t.startDate || t.dueDate;
+            const dueValue = t.dueDate || t.startDate;
+            if (!startValue || !dueValue) return false;
+            const start = new Date(startValue);
+            const due = new Date(dueValue);
+            if (Number.isNaN(start.getTime()) || Number.isNaN(due.getTime())) return false;
+            start.setHours(0, 0, 0, 0);
+            due.setHours(0, 0, 0, 0);
+            const from = Math.min(start.getTime(), due.getTime());
+            const to = Math.max(start.getTime(), due.getTime());
+            // 跨天时间段在区间内的每一天都出现。
+            return target.getTime() >= from && target.getTime() <= to;
         });
+    }
+
+    /** 列表行日期：跨天显示「M/D–M/D」，否则显示截止日。 */
+    private formatScheduleDateLabel(task: DidaTask): string {
+        const dueValue = task.dueDate || task.startDate;
+        if (!dueValue) return "";
+        const due = new Date(dueValue);
+        if (Number.isNaN(due.getTime())) return "";
+        const startValue = task.startDate;
+        if (startValue) {
+            const start = new Date(startValue);
+            if (!Number.isNaN(start.getTime()) && start.toDateString() !== due.toDateString()) {
+                return `${start.getMonth() + 1}/${start.getDate()}–${due.getMonth() + 1}/${due.getDate()}`;
+            }
+        }
+        return `${due.getMonth() + 1}/${due.getDate()}`;
     }
 
     renderTimelineTasks(container: HTMLElement) {
@@ -483,19 +509,15 @@ export class TimelineViewModal {
             }
 
             const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
-            if (task.dueDate) {
+            if (task.dueDate || task.startDate) {
                 try {
-                    const d = new Date(task.dueDate);
-                    const m = d.getMonth() + 1;
-                    const day = d.getDate();
-                    dateSpan.textContent = `${m}/${day}`;
-
-                    const now = new Date();
-                    now.setHours(0, 0, 0, 0);
-                    d.setHours(0, 0, 0, 0);
-
-                    if (d < now) dateSpan.classList.add("overdue");
-                    else if (d.getTime() === now.getTime()) dateSpan.classList.add("today");
+                    dateSpan.textContent = this.formatScheduleDateLabel(task);
+                    const due = new Date(task.dueDate || task.startDate);
+                    due.setHours(0, 0, 0, 0);
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    if (due < today) dateSpan.classList.add("overdue");
+                    else if (due.getTime() === today.getTime()) dateSpan.classList.add("today");
                 } catch (e) {
                     dateSpan.textContent = "";
                 }
@@ -511,8 +533,8 @@ export class TimelineViewModal {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
                 if (idx !== -1) {
                     const d = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, new Date(d), async (date, isAllDay, endDate, repeatFlag) => {
-                        await this.updateTimelineTaskSchedule(idx, date, isAllDay, endDate, repeatFlag);
+                    new DatePickerModal(this.app, new Date(d), async (value) => {
+                        await this.updateTimelineTaskSchedule(idx, value);
                     }, e.currentTarget as HTMLElement, this.plugin, idx).open();
                 }
             };
@@ -541,7 +563,12 @@ export class TimelineViewModal {
 
             const elementContainer = item.createDiv("dida-timeline-element-container");
             const timeLabel = elementContainer.createDiv("dida-timeline-time-label");
-            const timeStr = new Date(task.startDate || task.dueDate!).toLocaleTimeString(resolveUiLocale(this.plugin.getUiLanguage()), {
+            // 跨天任务取「当天那一段」的开始时间，中间日期从 00:00 开始。
+            const segment = getTimeGridTaskSegment(task, this.selectedDate, 0);
+            const dayStart = new Date(this.selectedDate);
+            dayStart.setHours(0, 0, 0, 0);
+            const labelTime = new Date(dayStart.getTime() + (segment ? segment.start : 0) * 60000);
+            const timeStr = labelTime.toLocaleTimeString(resolveUiLocale(this.plugin.getUiLanguage()), {
                 hour: "2-digit",
                 minute: "2-digit",
                 hour12: false
@@ -611,17 +638,15 @@ export class TimelineViewModal {
             }
 
             const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
-            if (task.dueDate) {
+            if (task.dueDate || task.startDate) {
                 try {
-                    const d = new Date(task.dueDate);
-                    const m = d.getMonth() + 1;
-                    const day = d.getDate();
-                    dateSpan.textContent = `${m}/${day}`;
-                    const now = new Date();
-                    now.setHours(0, 0, 0, 0);
-                    d.setHours(0, 0, 0, 0);
-                    if (d < now) dateSpan.classList.add("overdue");
-                    else if (d.getTime() === now.getTime()) dateSpan.classList.add("today");
+                    dateSpan.textContent = this.formatScheduleDateLabel(task);
+                    const due = new Date(task.dueDate || task.startDate);
+                    due.setHours(0, 0, 0, 0);
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    if (due < today) dateSpan.classList.add("overdue");
+                    else if (due.getTime() === today.getTime()) dateSpan.classList.add("today");
                 } catch (e) {
                     dateSpan.textContent = "";
                 }
@@ -636,8 +661,8 @@ export class TimelineViewModal {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
                 if (idx !== -1) {
                     const date = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, date as any, async (d, allDay, endDate, repeatFlag) => {
-                        await this.updateTimelineTaskSchedule(idx, d, allDay, endDate, repeatFlag);
+                    new DatePickerModal(this.app, date as any, async (value) => {
+                        await this.updateTimelineTaskSchedule(idx, value);
                     }, e.currentTarget as HTMLElement, this.plugin, idx).open();
                 }
             };
@@ -717,8 +742,7 @@ export class TimelineViewModal {
                 this.plugin.refreshTaskView();
             },
             onPriorityChange: (target, priority) => this.setTimelineTaskPriority(target, priority),
-            onScheduleChange: (index, date, isAllDay, endDate, repeatFlag) =>
-                this.updateTimelineTaskSchedule(index, date, isAllDay, endDate, repeatFlag),
+            onScheduleChange: (index, value) => this.updateTimelineTaskSchedule(index, value),
             onRequestClose: () => popup.close()
         });
         popup.setFlushHandler(() => panel.flush());
@@ -748,33 +772,33 @@ export class TimelineViewModal {
         }
     }
 
-    async updateTimelineTaskSchedule(index: number, date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) {
+    async updateTimelineTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
-            await taskView.updateTaskSchedule(index, date, isAllDay, endDate, repeatFlag);
+            await taskView.updateTaskSchedule(index, value);
             this.renderTimelineView();
             return;
         }
         const task = this.plugin.settings.tasks[index];
         if (!task) return;
-        if (!date) {
+        if (!value || (!value.startDate && !value.dueDate)) {
             task.startDate = null as any;
             task.dueDate = null as any;
             task.isAllDay = false;
             task.repeatFlag = undefined;
         } else {
-            const start = new Date(date);
-            const due = new Date(endDate || date);
-            if (isAllDay) {
-                start.setHours(0, 0, 0, 0);
+            const start = value.startDate ? new Date(value.startDate) : null;
+            const due = new Date(value.dueDate as Date);
+            if (value.isAllDay) {
+                if (start) start.setHours(0, 0, 0, 0);
                 due.setHours(0, 0, 0, 0);
-            } else if (due.getTime() <= start.getTime()) {
+            } else if (start && due.getTime() <= start.getTime()) {
                 due.setTime(start.getTime() + 15 * 60 * 1000);
             }
-            task.startDate = this.plugin.formatDidaDateTime(start);
+            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
             task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = isAllDay;
-            task.repeatFlag = repeatFlag || undefined;
+            task.isAllDay = value.isAllDay;
+            task.repeatFlag = value.repeatFlag || undefined;
         }
         task.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();

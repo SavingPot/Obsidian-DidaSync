@@ -32,7 +32,7 @@ const DIDA_LINK_RE = /\[[^\]]*Dida[^\]]*\]\(obsidian:\/\/dida-task\?didaId=([a-z
 const ANY_DIDA_LINK_RE = /\s*\[[^\]]*Dida[^\]]*\]\(obsidian:\/\/dida-task\?didaId=[a-zA-Z0-9]+\)\s*/g;
 const TIME_RANGE_RE = /\[(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\]/;
 const DUE_DATE_RE = /📅\s*(\d{4}-\d{2}-\d{2})/;
-const REPEAT_RE = /🔁\s*(every\s+.*?)(?=\s+(?:📅|🔴|🟡|🔵|⚪|🚩|🗑️|\^)|$)/i;
+const REPEAT_RE = /🔁\s*((?:every\s+.*?|(?:RRULE|ERULE|LUNAR):.*?))(?=\s+(?:📅|🔴|🟡|🔵|⚪|🚩|🗑️|\^)|$)/i;
 const PRIORITY_RE = /🔴|🟡|🔵|⚪/g;
 const DISCONNECTED_RE = /(?:^|\s)🗑️(?=\s|$)/;
 const PROJECT_RE = /(?:^|\s)\^\[([^\]]+)\]/;
@@ -221,7 +221,10 @@ function formatPriority(priority?: number): string {
 }
 
 export function tasksRepeatToRRule(text: string): string | null {
-    const normalized = text.trim().toLowerCase();
+    const trimmed = text.trim();
+    // 原样保留带滴答扩展键/ERULE/LUNAR 的规则，避免往返时丢失 TT_SKIP、CYCLE 等信息
+    if (/^(RRULE|ERULE|LUNAR):/i.test(trimmed)) return trimmed;
+    const normalized = trimmed.toLowerCase();
     const match = normalized.match(/^every\s+(?:(\d+)\s+)?(day|days|week|weeks|month|months|year|years)\b/);
     if (!match) return null;
     const interval = parseInt(match[1] || "1", 10) || 1;
@@ -235,8 +238,15 @@ export function tasksRepeatToRRule(text: string): string | null {
 
 export function rruleToTasksRepeat(rrule: string | null | undefined): string | null {
     if (!rrule) return null;
+    const trimmed = rrule.trim();
+    // ERULE/LUNAR 与带 TT_SKIP/TT_WORKDAY 扩展键的 RRULE 在行里原样保存，保证可无损回读
+    if (!/^RRULE:/i.test(trimmed)) {
+        if (/^(ERULE|LUNAR):/i.test(trimmed)) return trimmed;
+        return /^FREQ=/i.test(trimmed) ? `RRULE:${trimmed}` : null;
+    }
+    if (/[;:]TT_(SKIP|WORKDAY)=/i.test(trimmed)) return trimmed;
     const rules: Record<string, string> = {};
-    const raw = rrule.startsWith("RRULE:") ? rrule.substring(6) : rrule;
+    const raw = trimmed.substring(6);
     raw.split(";").forEach(part => {
         const [key, value] = part.split("=");
         if (key && value) rules[key] = value;

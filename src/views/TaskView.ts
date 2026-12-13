@@ -3,6 +3,7 @@ import DidaSyncPlugin from '../main';
 import { Menu, Platform } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
+import { TaskScheduleValue } from '../taskSchedule';
 import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
@@ -18,7 +19,7 @@ import { getTagColorClass } from '../tagColor';
 import { getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -1375,8 +1376,14 @@ export class TaskView extends ItemView {
 
     private getTaskComposerScheduleLabel(): string {
         const schedule = this.taskComposerSchedule;
-        const start = schedule?.startDate ? new Date(schedule.startDate) : null;
+        const startValue = schedule?.startDate || schedule?.dueDate || null;
+        const start = startValue ? new Date(startValue) : null;
         if (!start || Number.isNaN(start.getTime())) return this.t("taskView.noDateSet");
+
+        const dueValue = schedule?.dueDate ? new Date(schedule.dueDate) : null;
+        if (dueValue && !Number.isNaN(dueValue.getTime()) && dueValue.toDateString() !== start.toDateString()) {
+            return `${formatMonthDay(start, this.getLanguage())}–${formatMonthDay(dueValue, this.getLanguage())}`;
+        }
 
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -1401,7 +1408,8 @@ export class TaskView extends ItemView {
     }
 
     private isTaskComposerScheduleOverdue(): boolean {
-        const start = this.taskComposerSchedule?.startDate ? new Date(this.taskComposerSchedule.startDate) : null;
+        const value = this.taskComposerSchedule?.dueDate || this.taskComposerSchedule?.startDate || null;
+        const start = value ? new Date(value) : null;
         if (!start || Number.isNaN(start.getTime())) return false;
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -1447,7 +1455,8 @@ export class TaskView extends ItemView {
         new DatePickerModal(
             this.app,
             currentValue || null,
-            (date) => {
+            (value) => {
+                const date = value.dueDate;
                 if (!date) return;
                 const dateOnly = this.formatDateOnly(date);
                 this.completedTasksQuery = {
@@ -1782,7 +1791,7 @@ export class TaskView extends ItemView {
             // 简略只显示圆形日历图标（设置过日期就变蓝）；详细仍带日期文字。
             const updateDateButton = () => {
                 const overdue = this.isTaskComposerScheduleOverdue();
-                const scheduled = !!this.taskComposerSchedule?.startDate;
+                const scheduled = !!(this.taskComposerSchedule?.startDate || this.taskComposerSchedule?.dueDate);
                 dateBtn.empty();
                 if (isCompactComposer) {
                     setIconElement(dateBtn, "calendar-days");
@@ -1800,13 +1809,13 @@ export class TaskView extends ItemView {
                 if (this.shouldSkipReopen(dateBtn)) return;
                 new DatePickerModal(
                     this.app,
-                    this.taskComposerSchedule?.startDate || null,
-                    async (date, isAllDay, endDate, repeatFlag) => {
+                    this.taskComposerSchedule?.startDate || this.taskComposerSchedule?.dueDate || null,
+                    async (value) => {
                         this.taskComposerSchedule = {
-                            startDate: date ? date.toISOString() : null,
-                            dueDate: endDate ? endDate.toISOString() : (date ? date.toISOString() : null),
-                            isAllDay,
-                            repeatFlag: repeatFlag || null
+                            startDate: value.startDate ? value.startDate.toISOString() : null,
+                            dueDate: value.dueDate ? value.dueDate.toISOString() : null,
+                            isAllDay: value.isAllDay,
+                            repeatFlag: value.repeatFlag || null
                         };
                         updateDateButton();
                     },
@@ -2292,10 +2301,10 @@ export class TaskView extends ItemView {
         this.renderTaskTagChips(taskItem, task);
 
         const dateSpan = rightButtons.createEl("span", { cls: "dida-task-due-date" });
-        const rowDateValue = task.startDate || task.dueDate;
+        const rowDateValue = task.dueDate || task.startDate;
         if (rowDateValue) {
             try {
-                dateSpan.textContent = this.formatTaskRowDateLabel(rowDateValue);
+                dateSpan.textContent = this.formatTaskRowScheduleLabel(task);
                 const dateState = this.getTaskRowDateState(task);
                 if (dateState === "overdue") dateSpan.classList.add("overdue");
                 else if (dateState === "today") dateSpan.classList.add("today");
@@ -2316,8 +2325,8 @@ export class TaskView extends ItemView {
                 new Notice(this.t("taskView.notFoundTime"));
                 return;
             }
-            new DatePickerModal(this.app, task.startDate || task.dueDate || null, async (date, isAllDay, endDate, repeatFlag) => {
-                await this.updateTaskSchedule(idx, date, isAllDay, endDate, repeatFlag);
+            new DatePickerModal(this.app, task.startDate || task.dueDate || null, async (value) => {
+                await this.updateTaskSchedule(idx, value);
             }, e.currentTarget as HTMLElement, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
         };
 
@@ -3496,11 +3505,23 @@ export class TaskView extends ItemView {
                 const projectInfo = this.plugin.resolveTaskProjectInfo(task);
                 if (!this.plugin.settings.showArchivedProjects && projectInfo.isArchived) return false;
                 if (!this.plugin.isProjectVisible(projectInfo.id, projectInfo.name)) return false;
-                const rawDate = task.status === 2 ? task.completedTime || task.startDate || task.dueDate : task.startDate || task.dueDate;
+                const startRaw = task.startDate || task.dueDate;
+                const dueRaw = task.dueDate || task.startDate;
+                const rawDate = task.status === 2 ? task.completedTime || startRaw : startRaw;
                 if (!rawDate) return false;
                 const date = new Date(rawDate);
                 if (Number.isNaN(date.getTime())) return false;
-                if (task.status !== 2 && (date.getTime() < range.startDate.getTime() || date.getTime() > range.endDate.getTime())) return false;
+                if (task.status !== 2) {
+                    // 跨天时间段与日期范围有交集就算命中。
+                    const start = new Date(startRaw || rawDate);
+                    const due = new Date(dueRaw || rawDate);
+                    if (Number.isNaN(start.getTime()) || Number.isNaN(due.getTime())) return false;
+                    start.setHours(0, 0, 0, 0);
+                    due.setHours(0, 0, 0, 0);
+                    const from = Math.min(start.getTime(), due.getTime());
+                    const to = Math.max(start.getTime(), due.getTime());
+                    if (to < range.startDate.getTime() || from > range.endDate.getTime()) return false;
+                }
                 return true;
             });
 
@@ -3946,19 +3967,17 @@ export class TaskView extends ItemView {
             });
             dateSpan.setCssStyles({ marginLeft: "auto", marginRight: "10px" });
 
-            if (task.startDate) {
+            if (task.dueDate || task.startDate) {
                 try {
-                    const date = new Date(task.startDate);
-                    const month = date.getMonth() + 1;
-                    const day = date.getDate();
-                    dateSpan.textContent = `${month}/${day}`;
+                    dateSpan.textContent = this.formatTaskCalendarDateLabel(task);
 
                     const today = new Date();
                     today.setHours(0, 0, 0, 0);
-                    date.setHours(0, 0, 0, 0);
+                    const due = new Date(task.dueDate || task.startDate);
+                    due.setHours(0, 0, 0, 0);
 
-                    if (date < today) dateSpan.classList.add("overdue");
-                    else if (date.getTime() === today.getTime()) dateSpan.classList.add("today");
+                    if (due < today) dateSpan.classList.add("overdue");
+                    else if (due.getTime() === today.getTime()) dateSpan.classList.add("today");
                 } catch (e) {
                     dateSpan.textContent = "";
                 }
@@ -3974,8 +3993,8 @@ export class TaskView extends ItemView {
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
                     const date = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, date, async (d, isAllDay, endDate, repeatFlag) => {
-                        await this.updateTaskSchedule(idx, d, isAllDay, endDate, repeatFlag);
+                    new DatePickerModal(this.app, date, async (value) => {
+                        await this.updateTaskSchedule(idx, value);
                     }, e.currentTarget as HTMLElement, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
                 }
             };
@@ -3997,8 +4016,8 @@ export class TaskView extends ItemView {
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     if (idx !== -1) {
                         const date = task.startDate || task.dueDate || this.selectedDate;
-                        new DatePickerModal(this.app, date, async (d, isAllDay, endDate, repeatFlag) => {
-                            await this.updateTaskSchedule(idx, d, isAllDay, endDate, repeatFlag);
+                        new DatePickerModal(this.app, date, async (value) => {
+                            await this.updateTaskSchedule(idx, value);
                         }, item, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
                     }
                 }
@@ -4329,18 +4348,14 @@ export class TaskView extends ItemView {
     }
 
     renderTimeTaskBlock(container: HTMLElement, task: any, column: number) {
-        if (task.startDate && task.dueDate) {
-            const start = new Date(task.startDate);
-            const end = new Date(task.dueDate);
-            const startHour = this.plugin.settings.timeBlockStartHour || 0;
-            const startTotal = start.getHours() * 60 + start.getMinutes();
-            const endTotal = end.getHours() * 60 + end.getMinutes();
-            let relStart = 60 * (start.getHours() - startHour) + start.getMinutes();
-            if (relStart < 0) relStart += 1440;
-            const topPct = (relStart / 1440) * 100;
-            let duration = endTotal - startTotal;
-            if (duration < 0) duration += 1440;
-            const heightPct = (duration / 1440) * 100;
+        const startHour = this.plugin.settings.timeBlockStartHour || 0;
+        const segment = getTimeGridTaskSegment(task, this.selectedDate!, startHour);
+        const taskRange = getTimeGridTaskRange(task);
+        if (taskRange && segment) {
+            const start = taskRange.start;
+            const end = taskRange.due;
+            const topPct = (segment.start / 1440) * 100;
+            const heightPct = ((segment.end - segment.start) / 1440) * 100;
             const block = container.createDiv("dida-time-block-task");
             block.setAttribute("data-task-id", task.id);
             block.setAttribute("data-column", column.toString());
@@ -4372,17 +4387,20 @@ export class TaskView extends ItemView {
                     this.renderTaskList();
                 }
             };
+            const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
+            const segmentStart = new Date(windowStart + segment.start * 60000);
+            const segmentEnd = new Date(windowStart + segment.end * 60000);
             const timeLabel = content.createDiv("dida-time-block-task-time");
-            const startLabel = `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
-            const endLabel = `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
+            const startLabel = `${String(segmentStart.getHours()).padStart(2, "0")}:${String(segmentStart.getMinutes()).padStart(2, "0")}`;
+            const endLabel = `${String(segmentEnd.getHours()).padStart(2, "0")}:${String(segmentEnd.getMinutes()).padStart(2, "0")}`;
             timeLabel.textContent = `${startLabel} - ${endLabel}`;
             timeLabel.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
                     const date = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, date, async (d, allDay, endDate, repeatFlag) => {
-                        await this.updateTaskSchedule(idx, d, allDay, endDate, repeatFlag);
+                    new DatePickerModal(this.app, date, async (value) => {
+                        await this.updateTaskSchedule(idx, value);
                     }, timeLabel, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
                 }
             };
@@ -4486,9 +4504,7 @@ export class TaskView extends ItemView {
             block.addEventListener("mousemove", showTooltip);
             block.addEventListener("mouseleave", hideTooltip);
 
-            let durationMinutes = 60 * end.getHours() + end.getMinutes() - (60 * start.getHours() + start.getMinutes());
-            if (durationMinutes < 0) durationMinutes += 1440;
-            durationMinutes = snapDuration(durationMinutes);
+            const segmentMinutes = Math.max(TIME_GRID_STEP_MINUTES, segment.end - segment.start);
 
             block.addEventListener("mousedown", (e) => {
                 const target = e.target as HTMLElement;
@@ -4501,7 +4517,7 @@ export class TaskView extends ItemView {
                             const startY = e.clientY;
                             const startTop = block.offsetTop;
                             const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
-                            const startHeight = Math.max(stepHeight, durationMinutes / 1440 * height);
+                            const startHeight = Math.max(stepHeight, segmentMinutes / 1440 * height);
                             block.setCssStyles({ height: `${startHeight / height * 100}%` });
                             const onMove = (ev: MouseEvent) => {
                                 const diff = ev.clientY - startY;
@@ -4535,14 +4551,13 @@ export class TaskView extends ItemView {
                                 document.removeEventListener("mouseup", onUp);
                                 const parentHeight = parent.offsetHeight;
                                 if (parentHeight) {
-                                    const startPct = block.offsetTop / parentHeight * 100;
-                                    const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                                    const startMin = gridStartMinutes(startPct / 100 * 24 * 60, startHour);
-                                    const endMin = startMin + durationMinutes;
+                                    // 拖动整块：多天任务整体平移，保持时长与跨天关系。
+                                    const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                                    const deltaMs = (newSegmentStart - segment.start) * 60000;
                                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                                     if (idx !== -1) {
-                                        const startDate = dateAtMinutes(this.selectedDate!, startMin);
-                                        const endDate = dateAtMinutes(this.selectedDate!, endMin);
+                                        const startDate = new Date(start.getTime() + deltaMs);
+                                        const endDate = new Date(end.getTime() + deltaMs);
                                         this.plugin.settings.tasks[idx].startDate = startDate.toISOString();
                                         this.plugin.settings.tasks[idx].dueDate = endDate.toISOString();
                                         this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
@@ -4561,13 +4576,21 @@ export class TaskView extends ItemView {
                 }
             });
 
-            this.makeTaskBlockResizable(block, task, timeLabel);
+            this.makeTaskBlockResizable(block, task, timeLabel, start, end, segment);
         }
     }
 
-    makeTaskBlockResizable(block: HTMLElement, task: any, timeLabel: HTMLElement) {
-        const topHandle = block.createDiv("dida-time-block-resize-handle dida-time-block-resize-top");
-        const bottomHandle = block.createDiv("dida-time-block-resize-handle dida-time-block-resize-bottom");
+    makeTaskBlockResizable(
+        block: HTMLElement,
+        task: any,
+        timeLabel: HTMLElement,
+        rangeStart: Date,
+        rangeEnd: Date,
+        segment: { start: number; end: number }
+    ) {
+        // 多天任务：只在第一段给上把手、最后一段给下把手，中间日期不提供缩放。
+        const topHandle = segment.start > 0 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-top") : null;
+        const bottomHandle = segment.end < 1440 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-bottom") : null;
         let resizing = false;
         let activeHandle: "top" | "bottom" | null = null;
         let startY = 0;
@@ -4618,8 +4641,8 @@ export class TaskView extends ItemView {
             e.stopPropagation();
         };
 
-        topHandle.onmousedown = (e) => startResize(e, "top");
-        bottomHandle.onmousedown = (e) => startResize(e, "bottom");
+        if (topHandle) topHandle.onmousedown = (e) => startResize(e, "top");
+        if (bottomHandle) bottomHandle.onmousedown = (e) => startResize(e, "bottom");
 
         document.addEventListener("mousemove", (e) => {
             if (!resizing) return;
@@ -4648,17 +4671,22 @@ export class TaskView extends ItemView {
             resizing = false;
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (parentHeight) {
-                const startPct = block.offsetTop / parentHeight * 100;
-                const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                const startMin = gridStartMinutes(startPct / 100 * 24 * 60, startHour);
-                const endMin = startHour * 60 + clampMinutes(snapMinutes(endPct), TIME_GRID_STEP_MINUTES, 1440);
+                const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
+                const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
-                    const startDate = dateAtMinutes(this.selectedDate!, startMin);
-                    const endDate = dateAtMinutes(this.selectedDate!, Math.max(startMin + TIME_GRID_STEP_MINUTES, endMin));
-                    this.plugin.settings.tasks[idx].startDate = startDate.toISOString();
-                    this.plugin.settings.tasks[idx].dueDate = endDate.toISOString();
+                    // 只改被拖动的那一端，另一端的日期保持不变。
+                    if (activeHandle === "top") {
+                        const nextStart = new Date(rangeStart.getTime() + (newStartOffset - segment.start) * 60000);
+                        if (nextStart.getTime() >= rangeEnd.getTime()) nextStart.setTime(rangeEnd.getTime() - TIME_GRID_STEP_MINUTES * 60000);
+                        this.plugin.settings.tasks[idx].startDate = nextStart.toISOString();
+                        this.plugin.settings.tasks[idx].dueDate = rangeEnd.toISOString();
+                    } else {
+                        const nextDue = new Date(rangeEnd.getTime() + (newEndOffset - segment.end) * 60000);
+                        if (nextDue.getTime() <= rangeStart.getTime()) nextDue.setTime(rangeStart.getTime() + TIME_GRID_STEP_MINUTES * 60000);
+                        this.plugin.settings.tasks[idx].startDate = rangeStart.toISOString();
+                        this.plugin.settings.tasks[idx].dueDate = nextDue.toISOString();
+                    }
                     this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
                     await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken && task.didaId) {
@@ -4873,37 +4901,39 @@ export class TaskView extends ItemView {
                 await this.setTaskPriority(index, priority);
             },
             onProjectChanged: () => this.renderTaskList(),
-            onScheduleChange: (index, date, isAllDay, endDate, repeatFlag) =>
-                this.updateTaskSchedule(index, date, isAllDay, endDate, repeatFlag),
+            onScheduleChange: (index, value) => this.updateTaskSchedule(index, value),
             onRequestClose: () => this.closeTaskDetailsPopup()
         });
         popup.setFlushHandler(() => panel.flush());
         popup.reposition();
     }
 
-    async updateTaskSchedule(index: number, date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) {
+    async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const task = this.plugin.settings.tasks[index];
         if (!task) return;
 
         const oldDate = task.dueDate || task.startDate || null;
-        if (!date) {
+        if (!value || (!value.startDate && !value.dueDate)) {
             task.startDate = null as any;
             task.dueDate = null as any;
             task.isAllDay = false;
             task.repeatFlag = undefined;
         } else {
-            const start = new Date(date);
-            const due = new Date(endDate || date);
-            if (isAllDay) {
-                start.setHours(0, 0, 0, 0);
+            const start = value.startDate ? new Date(value.startDate) : null;
+            const due = new Date(value.dueDate as Date);
+            if (value.isAllDay) {
+                if (start) start.setHours(0, 0, 0, 0);
                 due.setHours(0, 0, 0, 0);
-            } else if (due.getTime() <= start.getTime()) {
-                due.setTime(start.getTime() + 15 * 60 * 1000);
+            } else if (!start || due.getTime() <= start.getTime()) {
+                // 单一日期只带一个时间点时，保留它；否则保证结束晚于开始。
+                if (!start) due.setHours(due.getHours(), due.getMinutes(), 0, 0);
+                else due.setTime(start.getTime() + 15 * 60 * 1000);
             }
-            task.startDate = this.plugin.formatDidaDateTime(start);
+            // 单一日期只写截止日期（startDate 留空），时间段写开始与结束。
+            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
             task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = isAllDay;
-            task.repeatFlag = repeatFlag || undefined;
+            task.isAllDay = value.isAllDay;
+            task.repeatFlag = value.repeatFlag || undefined;
         }
 
         task.updatedAt = new Date().toISOString();
@@ -5047,7 +5077,7 @@ export class TaskView extends ItemView {
     }
 
     private getTaskRowDateState(task: DidaTask): "overdue" | "today" | "future" | "none" {
-        const value = task.startDate || task.dueDate;
+        const value = task.dueDate || task.startDate;
         if (!value) return "none";
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return "none";
@@ -5073,6 +5103,46 @@ export class TaskView extends ItemView {
         if (diffDays === 1) return this.t("taskView.dueTomorrow");
         if (diffDays === -1) return this.t("taskView.dueYesterday");
         return `${target.getMonth() + 1}/${target.getDate()}`;
+    }
+
+    /** 任务的日期跨度（都在当天 0 点）；开始日期缺失时视为单日。 */
+    private getTaskDateSpan(task: DidaTask): { startTime: number; dueTime: number } | null {
+        const dueValue = task.dueDate || task.startDate;
+        if (!dueValue) return null;
+        const due = new Date(dueValue);
+        if (Number.isNaN(due.getTime())) return null;
+        due.setHours(0, 0, 0, 0);
+        const start = task.startDate ? new Date(task.startDate) : null;
+        if (!start || Number.isNaN(start.getTime())) return { startTime: due.getTime(), dueTime: due.getTime() };
+        start.setHours(0, 0, 0, 0);
+        return { startTime: Math.min(start.getTime(), due.getTime()), dueTime: due.getTime() };
+    }
+
+    /** 列表行：跨天显示「起–止」，否则按截止日显示今天 / 明天 / M/D。 */
+    formatTaskRowScheduleLabel(task: DidaTask): string {
+        const span = this.getTaskDateSpan(task);
+        if (!span) return "";
+        if (span.startTime === span.dueTime) return this.formatTaskRowDateLabel(task.dueDate || task.startDate);
+        const start = new Date(span.startTime);
+        const due = new Date(span.dueTime);
+        const startDay = start.getTime() === this.getTaskTodayStart() ? this.t("taskView.dueToday") : `${start.getMonth() + 1}/${start.getDate()}`;
+        return `${startDay}–${due.getMonth() + 1}/${due.getDate()}`;
+    }
+
+    /** 日历/时间线里的小号日期标签：跨天显示「M/D–M/D」。 */
+    formatTaskCalendarDateLabel(task: DidaTask): string {
+        const span = this.getTaskDateSpan(task);
+        if (!span) return "";
+        const due = new Date(span.dueTime);
+        if (span.startTime === span.dueTime) return `${due.getMonth() + 1}/${due.getDate()}`;
+        const start = new Date(span.startTime);
+        return `${start.getMonth() + 1}/${start.getDate()}–${due.getMonth() + 1}/${due.getDate()}`;
+    }
+
+    private getTaskTodayStart(): number {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        return today.getTime();
     }
 
     async cycleTaskPriority(index: number) {

@@ -2,12 +2,13 @@ import { App } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { translateDefault } from "../i18n";
 import { ScopedPopup, TaskSchedulePicker } from "./TaskSchedulePicker";
+import { TaskScheduleValue } from "../taskSchedule";
 import { DatePickerModalInitialSchedule, hasExplicitSchedule, resolveDatePickerInitialSchedule } from "./datePickerSchedule";
 
 export class DatePickerModal {
     app: App;
     currentDate: string | Date | null;
-    onDateSelect: (date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) => void | Promise<void>;
+    onDateSelect: (value: TaskScheduleValue) => void | Promise<void>;
     triggerElement: HTMLElement | null;
     plugin: DidaSyncPlugin | null;
     taskIndex: number | null;
@@ -18,7 +19,7 @@ export class DatePickerModal {
     constructor(
         app: App,
         currentDate: string | Date | null,
-        onDateSelect: (date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) => void | Promise<void>,
+        onDateSelect: (value: TaskScheduleValue) => void | Promise<void>,
         triggerElement: HTMLElement | null,
         plugin: DidaSyncPlugin | null = null,
         taskIndex: number | null = null,
@@ -41,8 +42,8 @@ export class DatePickerModal {
         const hasTaskSchedule = hasExplicitSchedule(schedule);
         const fallbackCurrentSchedule = !hasTaskSchedule && this.currentDate
             ? {
-                startDate: this.currentDate,
-                dueDate: this.dateOnly ? this.currentDate : null,
+                startDate: null,
+                dueDate: this.currentDate,
                 isAllDay: true,
                 repeatFlag: null
             }
@@ -59,11 +60,12 @@ export class DatePickerModal {
                 dateOnly: this.dateOnly
             });
             picker.render(container);
+            this.popup.addDisposer(() => picker.dispose());
             picker.renderActions(container, {
                 primaryLabel: this.plugin ? this.plugin.t("common.confirm") : translateDefault("common.confirm"),
                 onCancel: () => this.close(),
                 onSubmit: async value => {
-                    await this.onDateSelect(value.startDate, value.isAllDay, value.dueDate || undefined, value.repeatFlag);
+                    await this.onDateSelect(value);
                     this.close();
                 }
             });

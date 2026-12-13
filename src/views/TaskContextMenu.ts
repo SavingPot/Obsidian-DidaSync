@@ -201,7 +201,7 @@ export class TaskContextMenu extends TaskMenuBase {
         this.close();
 
         if (kind === "clear") {
-            await this.view.updateTaskSchedule(index, null, false, undefined, null);
+            await this.view.updateTaskSchedule(index, null);
             return;
         }
 
@@ -211,7 +211,7 @@ export class TaskContextMenu extends TaskMenuBase {
             const target = this.nextMonday(date);
             date.setTime(target.getTime());
         }
-        await this.view.updateTaskSchedule(index, date, true, undefined, this.task.repeatFlag || null);
+        await this.view.updateTaskSchedule(index, { startDate: null, dueDate: date, isAllDay: true, repeatFlag: this.task.repeatFlag || null });
     }
 
     private openCustomDate(): void {
@@ -222,10 +222,10 @@ export class TaskContextMenu extends TaskMenuBase {
         new DatePickerModal(
             this.view.app,
             this.task.startDate || this.task.dueDate || null,
-            async (date, isAllDay, endDate, repeatFlag) => {
+            async (value) => {
                 const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
                 if (liveIndex === -1) return;
-                await this.view.updateTaskSchedule(liveIndex, date, isAllDay, endDate, repeatFlag);
+                await this.view.updateTaskSchedule(liveIndex, value);
             },
             this.taskItem,
             this.view.plugin,

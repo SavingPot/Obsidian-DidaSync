@@ -173,4 +173,33 @@ const didaId = "6a24462bc500bf31a90ce7dd";
     assert.ok(lines.every(line => line.startsWith("> - [x]")));
 }
 
+{
+    const flag = "ERULE:NAME=FORGETTINGCURVE;CYCLE=2";
+    const line = formatTaskLineFromTask({
+        id: "local-id",
+        title: "记忆任务",
+        status: 0,
+        didaId,
+        dueDate: "2026-06-09T00:00:00+0800",
+        startDate: "2026-06-09T00:00:00+0800",
+        isAllDay: true,
+        repeatFlag: flag
+    } as any);
+    assert.ok(line.includes(`🔁 ${flag}`));
+    const parsed = parseTaskLine(line);
+    assert.equal(parsed?.repeatFlag, flag);
+    assert.equal(parsed?.title, "记忆任务");
+}
+
+{
+    const flag = "RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=HOLIDAY,WEEKEND";
+    const line = `- [ ] 上班 [Dida](obsidian://dida-task?didaId=${didaId}) 🔁 ${flag} 📅 2026-06-09`;
+    const parsed = parseTaskLine(line);
+    assert.equal(parsed?.repeatFlag, flag);
+    assert.equal(parsed?.title, "上班");
+    const updated = formatTaskLine(line, { dueDate: "2026-06-10T00:00:00+0800", isAllDay: true });
+    assert.ok(updated.includes(`🔁 ${flag}`));
+    assert.ok(updated.includes("📅 2026-06-10"));
+}
+
 console.log("taskLineFormat tests passed");

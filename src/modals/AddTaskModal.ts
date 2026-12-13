@@ -62,6 +62,7 @@ export class AddTaskModal {
                 isAllDay: true
             });
             picker.render(container);
+            this.popup.addDisposer(() => picker.dispose());
             picker.renderActions(container, {
                 primaryLabel: t("modal.addTask.primary"),
                 onCancel: () => this.close(),

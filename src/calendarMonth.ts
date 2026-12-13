@@ -129,15 +129,44 @@ function getCalendarTaskCompletenessScore(task: DidaTask): number {
         + collectionScore;
 }
 
+/** Every calendar day the task covers: ranges span start..due, completed tasks use one day. */
+export function getCalendarTaskDates(task: DidaTask, completed = false): Date[] {
+    if (completed) {
+        const date = getCalendarTaskDate(task, true);
+        return date ? [date] : [];
+    }
+    const startRaw = task.startDate || task.dueDate;
+    const dueRaw = task.dueDate || task.startDate;
+    if (!startRaw || !dueRaw) {
+        const date = getCalendarTaskDate(task, false);
+        return date ? [date] : [];
+    }
+    const start = new Date(startRaw);
+    const due = new Date(dueRaw);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(due.getTime())) return [];
+    start.setHours(0, 0, 0, 0);
+    due.setHours(0, 0, 0, 0);
+    if (due.getTime() < start.getTime()) return [due];
+    const dates: Date[] = [];
+    const cursor = new Date(start);
+    let guard = 0;
+    while (cursor.getTime() <= due.getTime() && guard < 370) {
+        dates.push(new Date(cursor));
+        cursor.setDate(cursor.getDate() + 1);
+        guard++;
+    }
+    return dates;
+}
+
 export function groupTasksByCalendarDate(tasks: DidaTask[], completed = false): Map<string, DidaTask[]> {
     const grouped = new Map<string, DidaTask[]>();
     tasks.forEach((task) => {
-        const date = getCalendarTaskDate(task, completed);
-        if (!date) return;
-        const key = getCalendarDateKey(date);
-        const items = grouped.get(key) || [];
-        items.push(task);
-        grouped.set(key, items);
+        for (const date of getCalendarTaskDates(task, completed)) {
+            const key = getCalendarDateKey(date);
+            const items = grouped.get(key) || [];
+            items.push(task);
+            grouped.set(key, items);
+        }
     });
     return grouped;
 }

@@ -1,7 +1,7 @@
 import { Notice } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { formatTaskLine } from "../taskLineFormat";
-import { applyTaskScheduleToPayload, mergeRemoteTaskSchedule } from "../taskScheduleSync";
+import { applyTaskScheduleToPayload, mergeOwnTaskScheduleResponse, mergeRemoteTaskSchedule, normalizeRemoteScheduleDates } from "../taskScheduleSync";
 import { DIDA_TASK_STATUS_ABANDONED, DIDA_TASK_STATUS_COMPLETED, DIDA_TASK_STATUS_NORMAL, isTaskAbandoned } from "../taskStatus";
 import { SyncRunContext, SyncRunCoordinator } from "../sync/SyncRunCoordinator";
 import { resolvePendingTaskConflict } from "../sync/TaskConflictPolicy";
@@ -1130,7 +1130,7 @@ export class TaskSyncService {
                 } else if (task.status === 2) {
                     ensureTaskCompletedTime(task);
                 }
-                const createdSchedule = mergeRemoteTaskSchedule(task, data);
+                const createdSchedule = mergeOwnTaskScheduleResponse(task, data);
                 task.dueDate = createdSchedule.dueDate || null;
                 task.startDate = createdSchedule.startDate || null;
                 task.isAllDay = data.isAllDay || false;
@@ -1194,7 +1194,8 @@ export class TaskSyncService {
                     throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + this.formatErrorBody(errorBody));
                 }
                 const data = await this.readResponseJson(res, {});
-                const updatedSchedule = mergeRemoteTaskSchedule(task, data);
+                // 用响应里的 etag 合并，避免服务端把时间段折叠成单日期时抹掉本地范围。
+                const updatedSchedule = mergeOwnTaskScheduleResponse(task, data);
                 task.dueDate = updatedSchedule.dueDate;
                 task.startDate = updatedSchedule.startDate;
                 if (data.timeZone !== undefined) task.timeZone = data.timeZone;
@@ -1326,8 +1327,9 @@ export class TaskSyncService {
         local.projectName = project ? project.name : remote.projectName || local.projectName;
         local.createdAt = remote.createdTime || local.createdAt || new Date().toISOString();
         local.updatedAt = new Date().toISOString();
-        local.dueDate = remote.dueDate || null;
-        local.startDate = remote.startDate || null;
+        const remoteSchedule = normalizeRemoteScheduleDates(remote);
+        local.dueDate = (remoteSchedule.dueDate as any) || null;
+        local.startDate = (remoteSchedule.startDate as any) || null;
         local.timeZone = remote.timeZone || local.timeZone;
         local.modifiedTime = remote.modifiedTime || local.modifiedTime;
         local.etag = remote.etag || null;
@@ -1357,6 +1359,7 @@ export class TaskSyncService {
 
     async createTaskFromDida(task: any, project: any = null) {
         if (task?.kind === "NOTE") return;
+        const remoteSchedule = normalizeRemoteScheduleDates(task);
         let content = task.content || "";
         let desc = task.desc || "";
         if (task.items && Array.isArray(task.items) && task.items.length > 0) {
@@ -1374,8 +1377,8 @@ export class TaskSyncService {
             projectName: project ? project.name : task.projectName || INBOX_PROJECT_NAME,
             createdAt: task.createdTime || new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-            dueDate: task.dueDate || null,
-            startDate: task.startDate || null,
+            dueDate: (remoteSchedule.dueDate as any) || null,
+            startDate: (remoteSchedule.startDate as any) || null,
             timeZone: task.timeZone,
             modifiedTime: task.modifiedTime,
             etag: task.etag || null,

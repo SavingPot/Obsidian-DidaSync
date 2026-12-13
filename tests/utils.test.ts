@@ -47,6 +47,12 @@ assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY", "en"), { label: "Daily"
 assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY", "zh"), { label: "每天", icon: "repeat" });
 assert.deepEqual(translateRepeatFlag("RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15", "en"), { label: "Monthly on day 15", icon: "repeat" });
 assert.deepEqual(translateRepeatFlag("RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=3;BYMONTHDAY=5", "zh"), { label: "每年 3 月 5 日", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=HOLIDAY,WEEKEND", "zh"), { label: "法定工作日", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=WEEKEND,HOLIDAY", "en"), { label: "Statutory workdays", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=OFFICIAL_WORKDAY", "zh"), { label: "法定节假日", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=0", "zh"), { label: "艾宾浩斯记忆法", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=3", "en"), { label: "Ebbinghaus", icon: "repeat" });
+assert.deepEqual(translateRepeatFlag("ERULE:NAME=CUSTOM;BYDATE=20260325,20260330", "en"), { label: "Repeat", icon: "repeat" });
 assert.equal(
     compareProjectGroups(
         { name: "空项目", taskCount: 0 },

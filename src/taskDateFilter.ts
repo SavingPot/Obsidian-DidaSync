@@ -31,9 +31,9 @@ export interface TaskDateFilterOptions {
     now?: Date;
 }
 
-/** 取任务用于日期筛选的日期；与任务列表一致，只看开始时间，并归一到当天 0 点。 */
+/** 取任务用于日期筛选的日期：以截止日期为准（没有截止日期时退回开始日期）。 */
 export function getTaskDateFilterDate(task: DidaTask | null | undefined): Date | null {
-    const raw = task?.startDate;
+    const raw = task?.dueDate || task?.startDate;
     if (!raw) return null;
     const date = new Date(raw);
     if (Number.isNaN(date.getTime())) return null;
