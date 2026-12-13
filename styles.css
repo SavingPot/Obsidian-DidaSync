@@ -8117,7 +8117,7 @@ label+.dida-project-select {
     border-radius: 8px;
     background: transparent;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 400;
     box-shadow: none;
 }
@@ -9043,3 +9043,9 @@ body:has(.dida-schedule-time-popover) .tooltip {
     font-size: 13px;
     line-height: 28px;
 }
+
+/* 重复规则预览：未来会重复的日期用浅色圆底标出（选中的日期保持实心圆） */
+.dida-calendar-day.repeat-day:not(.selected) {
+    background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+}
+

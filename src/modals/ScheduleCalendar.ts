@@ -4,6 +4,7 @@
 import { setTooltip } from "obsidian";
 import { formatWeekdayNarrow, formatYearMonth, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from "../i18n";
 import { setIconElement } from "../utils";
+import { createRepeatDayMatcher } from "../repeatDays";
 
 export interface ScheduleCalendarOptions {
     /** 当前展示的年 / 月（0 基月份）。 */
@@ -27,6 +28,10 @@ export interface ScheduleCalendarOptions {
     onShowToday?: () => void;
     /** 提供后会在月份导航上方画一排快捷日期（今天 / 明天 / 后天 / 下周）。 */
     onQuickSelect?: (date: Date) => void;
+    /** 重复规则：设置后把未来会重复的日期画成浅色圆。 */
+    repeatFlag?: string | null;
+    /** 重复规则的基准日期（任务的到期日）。 */
+    repeatAnchor?: Date;
 }
 
 function startOfDay(date: Date): Date {
@@ -118,6 +123,9 @@ export function renderScheduleCalendar(container: HTMLElement, options: Schedule
     const inBand = times.map(time =>
         options.isScheduled && isRange && time >= startTime && time <= endTime && time !== activeTime
     );
+    const repeatMatcher = options.isScheduled && options.repeatFlag
+        ? createRepeatDayMatcher(options.repeatFlag, options.repeatAnchor || options.startDate)
+        : null;
 
     days.forEach((date, index) => {
         const cell = grid.createDiv("dida-calendar-day-cell");
@@ -125,6 +133,7 @@ export function renderScheduleCalendar(container: HTMLElement, options: Schedule
         if (date.getMonth() !== options.month) day.addClass("other-month");
         if (times[index] === todayTime) day.addClass("today");
         if (options.isScheduled && times[index] === activeTime) day.addClass("selected");
+        if (repeatMatcher && times[index] !== activeTime && repeatMatcher(date)) day.addClass("repeat-day");
 
         if (inBand[index]) {
             cell.addClass("in-range");
