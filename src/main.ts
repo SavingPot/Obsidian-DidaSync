@@ -2014,6 +2014,11 @@ export default class DidaSyncPlugin extends Plugin {
         }
     }
 
+    /** 认证成功等后台状态变化后，刷新已打开的设置页（未打开则什么都不做）。 */
+    refreshOpenSettingsTab(tabId?: string) {
+        this.settingTab?.refreshIfOpen(tabId);
+    }
+
     getAutoSyncIntervalMs() {
         const configured = 60 * this.settings.syncInterval * 1000;
         return Platform.isMobile ? configured : Math.min(configured, 60000);

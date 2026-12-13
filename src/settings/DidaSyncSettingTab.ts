@@ -1,11 +1,10 @@
 import { App, Platform, PluginSettingTab } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { AbstractSettingsView } from "./views/abstract-settings-view";
-import { OAuthSettingsView } from "./views/oauth-settings-view";
 import { SyncSettingsView } from "./views/sync-settings-view";
 import { UISettingsView } from "./views/ui-settings-view";
 import { AdvancedSettingsView } from "./views/advanced-settings-view";
-import { GuideSettingsView } from "./views/guide-settings-view";
+import { GuideOAuthSettingsView } from "./views/guide-oauth-settings-view";
 
 class LazyMcpSettingsView extends AbstractSettingsView {
     render(containerEl: HTMLElement): void {
@@ -38,10 +37,10 @@ export class DidaSyncSettingTab extends PluginSettingTab {
         const contentContainer = containerEl.createDiv({ cls: "dida-settings-content" });
 
         const tabs = [
-            { id: "oauth", name: "OAuth", view: new OAuthSettingsView(this.app, this.plugin) },
+            // 指南与授权放在同一个 Tab：指南在前，新装用户一进设置就能看到。
+            { id: "oauth", name: this.plugin.t("settings.tab.start"), view: new GuideOAuthSettingsView(this.app, this.plugin) },
             { id: "sync", name: this.plugin.t("settings.tab.sync"), view: new SyncSettingsView(this.app, this.plugin) },
             { id: "ui", name: this.plugin.t("settings.tab.views"), view: new UISettingsView(this.app, this.plugin) },
-            { id: "guide", name: this.plugin.t("settings.tab.guide"), view: new GuideSettingsView(this.app, this.plugin) },
             ...(Platform.isMobile ? [] : [{ id: "mcp", name: "MCP", view: new LazyMcpSettingsView(this.app, this.plugin) }]),
             { id: "advanced", name: this.plugin.t("settings.tab.advanced"), view: new AdvancedSettingsView(this.app, this.plugin) }
         ];
@@ -81,6 +80,16 @@ export class DidaSyncSettingTab extends PluginSettingTab {
 
     openTab(tabId: string) {
         this.activeTab = tabId;
+        this.display();
+    }
+
+    /**
+     * 设置页已打开时重绘当前 Tab（认证成功等后台状态变化后调用）。
+     * 已关闭则不做事，避免在脱离文档的容器上渲染。
+     */
+    refreshIfOpen(tabId?: string) {
+        if (!this.containerEl?.isConnected) return;
+        if (tabId && this.activeTab !== tabId) return;
         this.display();
     }
 }

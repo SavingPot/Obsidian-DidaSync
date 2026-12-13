@@ -7224,3 +7224,32 @@ label+.dida-project-select {
 .dida-archived-deleted {
     margin-top: 2px;
 }
+
+/* 设置页：指南与 OAuth 之间空出约几个段落的高度 */
+.dida-settings-section-gap {
+    height: 5em;
+    flex: 0 0 auto;
+}
+
+/* 指南默认折叠，标题行可点击展开 */
+.dida-settings-guide {
+    margin-top: 0;
+}
+
+.dida-settings-guide-summary {
+    cursor: pointer;
+    padding: 2px 0;
+    font-size: 1em;
+    font-weight: 600;
+    color: var(--color-blue, var(--text-accent));
+    line-height: 1.4;
+}
+
+.dida-settings-guide-summary:hover {
+    color: var(--color-blue, var(--text-accent));
+    opacity: 0.85;
+}
+
+.dida-settings-guide-body {
+    padding-top: 10px;
+}

@@ -137,11 +137,17 @@ export class OAuthSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
+        const authorized = !!this.plugin.settings.accessToken;
+        const authDescription = Platform.isMobile ? this.t("settings.oauth.link.desc") : this.t("settings.oauth.auth.desc");
+        const authButtonText = authorized
+            ? (Platform.isMobile ? this.t("settings.oauth.link.reauthorize") : this.t("settings.oauth.auth.reauthorize"))
+            : (Platform.isMobile ? this.t("settings.oauth.link.button") : this.t("settings.oauth.auth.button"));
+
         new Setting(containerEl)
             .setName(Platform.isMobile ? this.t("settings.oauth.link.name") : this.t("settings.oauth.auth.name"))
-            .setDesc(Platform.isMobile ? this.t("settings.oauth.link.desc") : this.t("settings.oauth.auth.desc"))
+            .setDesc(authorized ? `${authDescription} ${this.t("settings.oauth.reauthorizeHint")}` : authDescription)
             .addButton((button) => button
-                .setButtonText(Platform.isMobile ? this.t("settings.oauth.link.button") : this.t("settings.oauth.auth.button"))
+                .setButtonText(authButtonText)
                 .onClick(() => {
                     if (Platform.isMobile) {
                         this.plugin.apiClient.startManualOAuthFlow();
