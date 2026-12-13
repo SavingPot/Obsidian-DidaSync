@@ -39,12 +39,14 @@ export class ScopedPopup {
     visibilityHandler: (() => void) | null = null;
     extraClass: string;
     withOverlay: boolean;
+    onClose: (() => void) | null;
 
-    constructor(triggerElement: HTMLElement | null, scopeElement: HTMLElement | null = null, extraClass: string = "", withOverlay: boolean = true) {
+    constructor(triggerElement: HTMLElement | null, scopeElement: HTMLElement | null = null, extraClass: string = "", withOverlay: boolean = true, onClose: (() => void) | null = null) {
         this.triggerElement = triggerElement;
         this.scopeElement = scopeElement;
         this.extraClass = extraClass;
         this.withOverlay = withOverlay;
+        this.onClose = onClose;
     }
 
     open(render: (container: HTMLElement) => void): void {
@@ -122,6 +124,7 @@ export class ScopedPopup {
     }
 
     close(): void {
+        const wasOpen = !!(this.container || this.overlay || this.escapeHandler);
         if (this.escapeHandler) document.removeEventListener("keydown", this.escapeHandler);
         if (this.outsidePointerHandler) document.removeEventListener("pointerdown", this.outsidePointerHandler, true);
         if (this.visibilityHandler) document.removeEventListener("visibilitychange", this.visibilityHandler);
@@ -140,6 +143,7 @@ export class ScopedPopup {
         this.windowBlurHandler = null;
         this.visibilityHandler = null;
         if (ScopedPopup.activePopup === this) ScopedPopup.activePopup = null;
+        if (wasOpen) this.onClose?.();
     }
 }
 
