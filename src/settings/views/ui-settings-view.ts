@@ -42,6 +42,28 @@ export class UISettingsView extends AbstractSettingsView {
             this.plugin.refreshTaskView();
         }));
         containerEl.createEl("h3", { text: t("settings.views.taskListHeading") });
+        new Setting(containerEl).setName(t("settings.views.autoSelectTitle.name")).setDesc(t("settings.views.autoSelectTitle.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.autoSelectTaskTitleOnOpen === true).onChange(async value => {
+            this.plugin.settings.autoSelectTaskTitleOnOpen = value;
+            await this.plugin.saveSettings();
+        }));
+        new Setting(containerEl).setName(t("settings.views.composerStyleDesktop.name")).setDesc(t("settings.views.composerStyleDesktop.desc")).addDropdown(dropdown => dropdown
+            .addOption("compact", t("settings.views.composerStyle.compact"))
+            .addOption("detailed", t("settings.views.composerStyle.detailed"))
+            .setValue(this.plugin.settings.taskComposerStyleDesktop === "detailed" ? "detailed" : "compact")
+            .onChange(async value => {
+                this.plugin.settings.taskComposerStyleDesktop = value === "detailed" ? "detailed" : "compact";
+                await this.plugin.saveSettings();
+                this.plugin.refreshTaskView();
+            }));
+        new Setting(containerEl).setName(t("settings.views.composerStyleMobile.name")).setDesc(t("settings.views.composerStyleMobile.desc")).addDropdown(dropdown => dropdown
+            .addOption("compact", t("settings.views.composerStyle.compact"))
+            .addOption("detailed", t("settings.views.composerStyle.detailed"))
+            .setValue(this.plugin.settings.taskComposerStyleMobile === "compact" ? "compact" : "detailed")
+            .onChange(async value => {
+                this.plugin.settings.taskComposerStyleMobile = value === "compact" ? "compact" : "detailed";
+                await this.plugin.saveSettings();
+                this.plugin.refreshTaskView();
+            }));
         new Setting(containerEl).setName(t("settings.views.hideAllDayTimeRange.name")).setDesc(t("settings.views.hideAllDayTimeRange.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.hideAllDayTimeRange === true).onChange(async value => {
             this.plugin.settings.hideAllDayTimeRange = value;
             await this.plugin.saveSettings();

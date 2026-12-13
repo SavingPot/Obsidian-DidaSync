@@ -4,12 +4,16 @@ import { Menu, Platform } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
 import { TaskContextMenu } from './TaskContextMenu';
+import { TaskComposerMenu } from './TaskComposerMenu';
+import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
+import { TaskDetailsPanel, TaskDetailsPopup } from './TaskDetailsPanel';
 import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } from '../calendarCompletedFetch';
 import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
 import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
+import { getTagColorClass } from '../tagColor';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
@@ -35,11 +39,8 @@ export class TaskView extends ItemView {
     calendarCompletedLoading: boolean;
     calendarCompletedMonthKey: string;
     calendarCompletedError: string;
-    taskDetailsPopupEl: HTMLElement | null = null;
-    taskDetailsAnchorEl: HTMLElement | null = null;
+    taskDetailsPopup: TaskDetailsPopup | null = null;
     taskContextMenu: TaskContextMenu | null = null;
-    private taskDetailsPopupCleanup: (() => void) | null = null;
-    private taskDetailsFlush: (() => void) | null = null;
     private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
     isPomodoroVisible: boolean;
     pomodoroInterval: number | null;
@@ -60,7 +61,11 @@ export class TaskView extends ItemView {
     taskComposerTitle: string;
     taskComposerProjectId: string;
     taskComposerSchedule: TaskScheduleInput | null;
+    taskComposerPriority: number;
+    taskComposerTags: string[];
     isTaskComposerSubmitting: boolean;
+    composerMenu: TaskComposerMenu | null = null;
+    composerTagMenu: TaskTagMenu | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
         super(leaf);
@@ -102,6 +107,8 @@ export class TaskView extends ItemView {
         this.taskComposerTitle = "";
         this.taskComposerProjectId = "inbox";
         this.taskComposerSchedule = null;
+        this.taskComposerPriority = 0;
+        this.taskComposerTags = [];
         this.isTaskComposerSubmitting = false;
 
         this.initializePomodoroState();
@@ -1193,6 +1200,22 @@ export class TaskView extends ItemView {
         });
     }
 
+    /**
+     * 任务行下方的彩色标签 pill。
+     * 滴答开放 API 只返回标签名，颜色按名称在本地生成（见 src/tagColor.ts）。
+     */
+    renderTaskTagChips(container: HTMLElement, task: DidaTask) {
+        const tags = (task.tags || []).filter(tag => !!tag && tag.trim().length > 0);
+        if (tags.length === 0) return;
+        const row = container.createDiv("dida-task-tags-row");
+        tags.forEach(tag => {
+            row.createSpan({
+                cls: `dida-task-tag-chip ${getTagColorClass(tag)}`,
+                text: tag
+            });
+        });
+    }
+
     renderTaskTitleContent(container: HTMLElement, content: string) {
         while (container.firstChild) container.removeChild(container.firstChild);
 
@@ -1264,6 +1287,8 @@ export class TaskView extends ItemView {
     async onClose() {
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
+        this.closeComposerMenu();
+        this.closeComposerTagMenu();
         this.clearPomodoroInterval();
         this.stopPomodoroBackgroundSound();
         this.pomodoroState.isRunning = false;
@@ -1384,8 +1409,26 @@ export class TaskView extends ItemView {
         this.taskComposerTitle = "";
         this.taskComposerProjectId = "inbox";
         this.taskComposerSchedule = null;
+        this.taskComposerPriority = 0;
+        this.taskComposerTags = [];
         this.isTaskComposerSubmitting = false;
+        this.closeComposerMenu();
+        this.closeComposerTagMenu();
         this.renderTaskList({ preserveSearch: true });
+    }
+
+    /**
+     * 创建任务输入框和标题栏一样吸顶：标题栏自己是 `position: sticky; top: -16px`，
+     * 这里量出它滚动后实际露出的高度写进 CSS 变量，让输入框接在它下面，不被标题栏盖住。
+     */
+    private syncTaskHeaderStickyOffset() {
+        const viewContainer = this.containerEl.children[1] as HTMLElement | undefined;
+        const header = viewContainer?.querySelector(".dida-task-header") as HTMLElement | null;
+        if (!viewContainer || !header) return;
+        const height = Math.round(header.getBoundingClientRect().height);
+        if (height > 0) {
+            viewContainer.style.setProperty("--dida-task-header-height", `${Math.max(0, height - 16)}px`);
+        }
     }
 
     extractDateValue(value?: string) {
@@ -1450,12 +1493,12 @@ export class TaskView extends ItemView {
     }
 
     toggleCompletedTaskDetails(taskItem: HTMLElement, task: DidaTask) {
-        if (this.taskDetailsPopupEl && this.taskDetailsAnchorEl === taskItem) {
+        if (this.taskDetailsPopup?.isAnchoredTo(taskItem)) {
             this.closeTaskDetailsPopup();
             return;
         }
 
-        const details = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
+        const popup = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
         const fields = [
             {
                 label: this.t("taskView.details.completedAt"),
@@ -1476,7 +1519,7 @@ export class TaskView extends ItemView {
         ];
 
         fields.forEach((field) => {
-            const row = details.createDiv("dida-completed-task-detail-row");
+            const row = popup.el.createDiv("dida-completed-task-detail-row");
             row.createEl("span", {
                 cls: "dida-completed-task-detail-label",
                 text: field.label
@@ -1487,7 +1530,7 @@ export class TaskView extends ItemView {
             });
         });
 
-        this.positionTaskDetailsPopup();
+        popup.reposition();
     }
 
     renderQuickDateFilterTabs(container: HTMLElement) {
@@ -1583,6 +1626,7 @@ export class TaskView extends ItemView {
     }
 
     renderTaskFilterBar(container: HTMLElement) {
+        this.syncTaskHeaderStickyOffset();
         const filterBar = container.createDiv("dida-task-filter-bar");
         filterBar.addClass("is-task-composer-open");
         const searchContainer = filterBar.createDiv("dida-task-list-search");
@@ -1594,13 +1638,24 @@ export class TaskView extends ItemView {
         });
         searchInput.value = this.taskComposerTitle;
 
+        // 输入框左侧的浅色加号：提示这里是"新建任务"，不是搜索框。
+        const leadingIcon = searchInputWrap.createSpan({ cls: "dida-task-composer-leading" });
+        leadingIcon.setAttribute("aria-hidden", "true");
+        setIconElement(leadingIcon, "plus");
+        searchInputWrap.insertBefore(leadingIcon, searchInput);
+
         const clearBtn = searchInputWrap.createEl("button", {
             cls: "dida-search-clear-btn"
         });
         clearBtn.type = "button";
         clearBtn.setAttribute("aria-label", this.t("taskView.clearComposerInput"));
         setIconElement(clearBtn, "x");
-        clearBtn.setCssStyles({ display: "flex" });
+
+        // 清空按钮只在输入框有内容时出现
+        const updateClearButton = () => {
+            clearBtn.setCssStyles({ display: searchInput.value.length > 0 ? "flex" : "none" });
+        };
+        updateClearButton();
 
         searchInput.addEventListener("compositionstart", () => {
             this.isComposing = true;
@@ -1608,16 +1663,35 @@ export class TaskView extends ItemView {
         searchInput.addEventListener("compositionend", (e: any) => {
             this.isComposing = false;
             this.taskComposerTitle = (e.target as HTMLInputElement).value;
+            updateClearButton();
         });
         searchInput.addEventListener("input", (e: any) => {
             if (!this.isComposing) this.taskComposerTitle = (e.target as HTMLInputElement).value;
+            updateClearButton();
         });
         // 只清空输入框（取消新增是旧版本的功能，Esc 仍然保留取消行为）
         clearBtn.addEventListener("click", () => {
             this.taskComposerTitle = "";
             searchInput.value = "";
+            updateClearButton();
             searchInput.focus();
         });
+
+        // 样式可以在设置里分别给电脑端 / 移动端选「简略」或「详细」（默认电脑端简略、移动端详细）。
+        // 简略：保持一行矮输入框，日期/更多选项图标固定在右侧，没有发送按钮；
+        // 详细：始终展开，显示日期、分类、标签和发送按钮。
+        const isDesktopComposer = !Platform.isMobile;
+        const configuredComposerStyle = isDesktopComposer
+            ? this.plugin.settings.taskComposerStyleDesktop
+            : this.plugin.settings.taskComposerStyleMobile;
+        const isCompactComposer = configuredComposerStyle
+            ? configuredComposerStyle === "compact"
+            : isDesktopComposer;
+        if (isCompactComposer) {
+            searchInputWrap.addClass("is-composer-inline");
+        } else {
+            searchInputWrap.addClass("is-composer-expanded");
+        }
 
         // 输入框固定用于创建任务，项目/日期/提交按钮始终可用
         {
@@ -1627,37 +1701,107 @@ export class TaskView extends ItemView {
                 this.taskComposerProjectId = availableProjects[0].id;
             }
 
-            const composerActions = searchInputWrap.createDiv("dida-task-composer-actions");
-            const projectBtn = composerActions.createEl("button", { cls: "dida-task-composer-project" });
+            const composerActions = searchInputWrap.createDiv(
+                isCompactComposer ? "dida-task-composer-inline-actions" : "dida-task-composer-actions"
+            );
+            // 简略：向下箭头打开「优先级 / 分类 / 标签」菜单；详细：文件夹图标直接选分类。
+            const projectBtn = composerActions.createEl("button", {
+                cls: isCompactComposer ? "dida-task-composer-chevron" : "dida-task-composer-project"
+            });
             projectBtn.type = "button";
-            const updateProjectButton = () => {
-                const project = availableProjects.find(item => item.id === this.taskComposerProjectId) || availableProjects[0];
-                projectBtn.setAttribute("aria-label", this.t("taskView.addToProjectLabel", { name: this.plugin.getProjectDisplayName(project.name) }));
-                setIconElement(projectBtn, "folder");
-            };
-            updateProjectButton();
-            projectBtn.onclick = () => {
-                this.showToggleMenu(projectBtn, menu => {
-                    menu.setUseNativeMenu(false);
-                    availableProjects.forEach(project => {
-                        menu.addItem(item => item
-                            .setTitle(this.plugin.getProjectDisplayName(project.name))
-                            .setIcon(this.plugin.getProjectIconName(project.id, project.name))
-                            .setChecked(project.id === this.taskComposerProjectId)
-                            .onClick(() => {
-                                this.taskComposerProjectId = project.id;
-                                updateProjectButton();
-                            }));
+            if (isCompactComposer) {
+                projectBtn.setAttribute("aria-label", this.t("taskView.composerMoreOptions"));
+                setIconElement(projectBtn, "chevron-down");
+                projectBtn.onclick = () => {
+                    if (this.composerMenu) {
+                        this.closeComposerMenu();
+                        return;
+                    }
+                    this.openComposerMenu(projectBtn, availableProjects);
+                };
+            } else {
+                const updateProjectButton = () => {
+                    const project = availableProjects.find(item => item.id === this.taskComposerProjectId) || availableProjects[0];
+                    projectBtn.setAttribute("aria-label", this.t("taskView.addToProjectLabel", { name: this.plugin.getProjectDisplayName(project.name) }));
+                    setIconElement(projectBtn, "folder");
+                };
+                updateProjectButton();
+                projectBtn.onclick = () => {
+                    this.showToggleMenu(projectBtn, menu => {
+                        menu.setUseNativeMenu(false);
+                        availableProjects.forEach(project => {
+                            menu.addItem(item => item
+                                .setTitle(this.plugin.getProjectDisplayName(project.name))
+                                .setIcon(this.plugin.getProjectIconName(project.id, project.name))
+                                .setChecked(project.id === this.taskComposerProjectId)
+                                .onClick(() => {
+                                    this.taskComposerProjectId = project.id;
+                                    updateProjectButton();
+                                }));
+                        });
                     });
-                });
-            };
+                };
+            }
+
+            // 详细样式：标签按钮（选中的标签随新任务一起提交）。
+            if (!isCompactComposer) {
+                const tagsBtn = composerActions.createEl("button", { cls: "dida-task-composer-tags" });
+                tagsBtn.type = "button";
+                const updateTagsButton = () => {
+                    const tags = this.taskComposerTags;
+                    tagsBtn.empty();
+                    setIconElement(tagsBtn, "tag");
+                    tagsBtn.toggleClass("is-active", tags.length > 0);
+                    tagsBtn.setAttribute("aria-label", tags.length
+                        ? `${this.t("taskContextMenu.tags")}: ${tags.join(", ")}`
+                        : this.t("taskContextMenu.tags"));
+                };
+                updateTagsButton();
+                tagsBtn.onclick = () => {
+                    if (this.composerTagMenu) {
+                        this.closeComposerTagMenu();
+                        return;
+                    }
+                    const menu = new TaskTagMenu({
+                        plugin: this.plugin,
+                        anchorRect: tagsBtn.getBoundingClientRect(),
+                        align: "right",
+                        anchorEl: tagsBtn,
+                        initialTags: this.taskComposerTags,
+                        existingTags: collectExistingTags(this.plugin),
+                        onChange: (tags) => {
+                            this.taskComposerTags = tags.slice();
+                            updateTagsButton();
+                        },
+                        onClose: () => {
+                            if (this.composerTagMenu === menu) this.composerTagMenu = null;
+                        }
+                    });
+                    this.composerTagMenu = menu;
+                    menu.open();
+                };
+            }
 
             const dateBtn = composerActions.createEl("button", { cls: "dida-task-composer-date" });
             dateBtn.type = "button";
             composerActions.insertBefore(dateBtn, projectBtn);
-            dateBtn.setAttribute("aria-label", this.t("taskView.setDateAndTime"));
-            setTextWithIcon(dateBtn, this.getTaskComposerScheduleLabel(), "calendar-days");
-            dateBtn.toggleClass("is-overdue", this.isTaskComposerScheduleOverdue());
+            // 简略只显示圆形日历图标（设置过日期就变蓝）；详细仍带日期文字。
+            const updateDateButton = () => {
+                const overdue = this.isTaskComposerScheduleOverdue();
+                const scheduled = !!this.taskComposerSchedule?.startDate;
+                dateBtn.empty();
+                if (isCompactComposer) {
+                    setIconElement(dateBtn, "calendar-days");
+                    dateBtn.toggleClass("is-scheduled", scheduled && !overdue);
+                    dateBtn.setAttribute("aria-label", scheduled ? this.getTaskComposerScheduleLabel() : this.t("taskView.setDateAndTime"));
+                } else {
+                    setTextWithIcon(dateBtn, this.getTaskComposerScheduleLabel(), "calendar-days");
+                    dateBtn.removeClass("is-scheduled");
+                    dateBtn.setAttribute("aria-label", this.t("taskView.setDateAndTime"));
+                }
+                dateBtn.toggleClass("is-overdue", overdue);
+            };
+            updateDateButton();
             dateBtn.onclick = () => {
                 if (this.shouldSkipReopen(dateBtn)) return;
                 new DatePickerModal(
@@ -1670,8 +1814,7 @@ export class TaskView extends ItemView {
                             isAllDay,
                             repeatFlag: repeatFlag || null
                         };
-                        setTextWithIcon(dateBtn, this.getTaskComposerScheduleLabel(), "calendar-days");
-                        dateBtn.toggleClass("is-overdue", this.isTaskComposerScheduleOverdue());
+                        updateDateButton();
                     },
                     dateBtn,
                     this.plugin,
@@ -1688,6 +1831,7 @@ export class TaskView extends ItemView {
                 ).open();
             };
 
+            let submitBtn: HTMLButtonElement | null = null;
             const submitTask = async () => {
                 const title = this.taskComposerTitle.trim();
                 if (!title) {
@@ -1698,20 +1842,23 @@ export class TaskView extends ItemView {
                 if (this.isTaskComposerSubmitting) return;
                 const project = availableProjects.find(item => item.id === this.taskComposerProjectId) || availableProjects[0];
                 this.isTaskComposerSubmitting = true;
-                submitBtn.disabled = true;
+                if (submitBtn) submitBtn.disabled = true;
                 try {
-                    await this.plugin.addTask(title, project.name, project.id, true, null, this.taskComposerSchedule || this.createDefaultTaskComposerSchedule());
+                    await this.plugin.addTask(title, project.name, project.id, true, null, this.taskComposerSchedule || this.createDefaultTaskComposerSchedule(), this.taskComposerPriority, this.taskComposerTags);
                     this.resetTaskComposer();
                 } catch (error: any) {
                     this.isTaskComposerSubmitting = false;
-                    submitBtn.disabled = false;
+                    if (submitBtn) submitBtn.disabled = false;
                     new Notice(error?.message || this.t("taskView.addTaskFailed"));
                 }
             };
 
-            const submitBtn = composerActions.createEl("button", { text: this.t("modal.addTask.primary"), cls: "dida-task-composer-submit mod-cta" });
-            submitBtn.type = "button";
-            submitBtn.onclick = () => void submitTask();
+            // 简略样式没有"添加"按钮：输入框里按 Enter 提交（详细样式保留按钮）。
+            if (!isCompactComposer) {
+                submitBtn = composerActions.createEl("button", { text: this.t("modal.addTask.primary"), cls: "dida-task-composer-submit mod-cta" });
+                submitBtn.type = "button";
+                submitBtn.onclick = () => void submitTask();
+            }
             searchInput.addEventListener("keydown", event => {
                 if (event.key === "Escape") {
                     event.preventDefault();
@@ -1781,6 +1928,7 @@ export class TaskView extends ItemView {
             });
             this.renderTaskTitleContent(titleEl, task.title || this.t("common.untitledTask"));
             titleEl.onclick = () => this.toggleCompletedTaskDetails(item, task);
+            this.renderTaskTagChips(item, task);
         });
     }
 
@@ -2107,6 +2255,7 @@ export class TaskView extends ItemView {
 
         this.updateTaskRowSubtaskCount(taskItem, task);
         this.updateTaskRowChildCount(taskItem, task);
+        this.renderTaskTagChips(taskItem, task);
 
         const dateSpan = rightButtons.createEl("span", { cls: "dida-task-due-date" });
         const rowDateValue = task.startDate || task.dueDate;
@@ -2186,6 +2335,8 @@ export class TaskView extends ItemView {
     async renderTaskList(options: { preserveSearch?: boolean } = {}) {
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
+        this.closeComposerMenu();
+        this.closeComposerTagMenu();
         const container = this.containerEl.children[1];
         let taskListContainer: HTMLElement;
 
@@ -2504,7 +2655,6 @@ export class TaskView extends ItemView {
                     }
 
                     sortDidaTasksForTree(allProjectTasks as DidaTask[])
-                        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
                         .forEach(task => {
                         this.renderTaskTreeItem(allTasksContainer, task, taskTreeIndex.childrenByParentId, renderableTaskKeys, matchedTaskKeys, forceExpandedTaskKeys);
                     });
@@ -2652,7 +2802,6 @@ export class TaskView extends ItemView {
                     }
 
                     sortDidaTasksForTree(projectTasks as DidaTask[])
-                        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
                         .forEach(task => {
                         this.renderTaskTreeItem(tasksContainer, task, taskTreeIndex.childrenByParentId, renderableTaskKeys, matchedTaskKeys, forceExpandedTaskKeys);
                     });
@@ -4597,6 +4746,46 @@ export class TaskView extends ItemView {
         menu.openAt(event);
     }
 
+    openComposerMenu(anchor: HTMLElement, projects: Array<{ id: string; name: string }>) {
+        this.closeComposerMenu();
+        const menu = new TaskComposerMenu({
+            plugin: this.plugin,
+            anchor,
+            projects,
+            getPriority: () => this.taskComposerPriority,
+            onPriorityChange: (priority) => {
+                this.taskComposerPriority = priority;
+            },
+            getProjectId: () => this.taskComposerProjectId,
+            onProjectChange: (projectId) => {
+                this.taskComposerProjectId = projectId;
+            },
+            getTags: () => this.taskComposerTags,
+            onTagsChange: (tags) => {
+                this.taskComposerTags = tags.slice();
+            },
+            onClose: () => {
+                this.composerMenu = null;
+            }
+        });
+        this.composerMenu = menu;
+        menu.open();
+    }
+
+    closeComposerMenu() {
+        if (!this.composerMenu) return;
+        const menu = this.composerMenu;
+        this.composerMenu = null;
+        menu.close();
+    }
+
+    closeComposerTagMenu() {
+        if (!this.composerTagMenu) return;
+        const menu = this.composerTagMenu;
+        this.composerTagMenu = null;
+        menu.close();
+    }
+
     closeTaskContextMenu() {
         if (this.taskContextMenu) {
             this.taskContextMenu.close();
@@ -4605,358 +4794,61 @@ export class TaskView extends ItemView {
     }
 
     private closeTaskDetailsPopup() {
-        const flush = this.taskDetailsFlush;
-        this.taskDetailsFlush = null;
-        if (flush) {
-            try { flush(); } catch (e) { }
-        }
-        if (this.taskDetailsPopupCleanup) {
-            this.taskDetailsPopupCleanup();
-            this.taskDetailsPopupCleanup = null;
-        }
-        if (this.taskDetailsPopupEl) {
-            this.taskDetailsPopupEl.remove();
-            this.taskDetailsPopupEl = null;
-        }
-        this.taskDetailsAnchorEl = null;
+        const popup = this.taskDetailsPopup;
+        this.taskDetailsPopup = null;
+        popup?.close();
     }
 
-    private positionTaskDetailsPopup() {
-        const popup = this.taskDetailsPopupEl;
-        const anchor = this.taskDetailsAnchorEl;
-        if (!popup || !anchor) return;
-        if (!anchor.isConnected) {
-            this.closeTaskDetailsPopup();
-            return;
-        }
-
-        const margin = 8;
-        const anchorRect = anchor.getBoundingClientRect();
-        const popupRect = popup.getBoundingClientRect();
-        if (anchorRect.bottom < 0 || anchorRect.top > window.innerHeight) {
-            this.closeTaskDetailsPopup();
-            return;
-        }
-
-        const maxLeft = Math.max(margin, window.innerWidth - popupRect.width - margin);
-        const left = Math.min(Math.max(margin, anchorRect.left), maxLeft);
-        let top = anchorRect.bottom + 6;
-        if (top + popupRect.height > window.innerHeight - margin) {
-            const above = anchorRect.top - popupRect.height - 6;
-            top = above >= margin ? above : Math.max(margin, window.innerHeight - popupRect.height - margin);
-        }
-
-        popup.style.left = `${Math.round(left)}px`;
-        popup.style.top = `${Math.round(top)}px`;
-    }
-
-    private openTaskDetailsPopup(anchor: HTMLElement, extraClass: string = ""): HTMLElement {
+    private openTaskDetailsPopup(anchor: HTMLElement, extraClass: string = ""): TaskDetailsPopup {
         this.closeTaskDetailsPopup();
-
-        const popup = document.body.createDiv(
-            extraClass
-                ? `dida-task-details dida-task-details-popup ${extraClass}`
-                : "dida-task-details dida-task-details-popup"
-        );
-        const anchorRect = anchor.getBoundingClientRect();
-        const viewportWidth = Math.max(200, window.innerWidth - 16);
-        const width = Math.min(Math.max(anchorRect.width, 280), 460, viewportWidth);
-        popup.style.width = `${Math.round(width)}px`;
-        popup.style.maxHeight = `${Math.max(240, window.innerHeight - 32)}px`;
-
-        this.taskDetailsPopupEl = popup;
-        this.taskDetailsAnchorEl = anchor;
-
-        const doc = anchor.ownerDocument || document;
-        const win = doc.defaultView || window;
-        const onPointerDown = (event: PointerEvent) => {
-            if (this.taskDetailsPopupEl !== popup) return;
-            const target = event.target as Node | null;
-            if (!target) return;
-            if (popup.contains(target) || anchor === target || anchor.contains(target)) return;
-            const targetEl = target instanceof Element ? target : target.parentElement;
-            // 日期选择器、菜单等浮层里的点击不应关闭详情面板。
-            if (targetEl?.closest(".dida-calendar-popup, .menu, .modal-container, .dida-timeline-custom-window")) return;
-            this.closeTaskDetailsPopup();
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape" || event.key === "Esc") {
-                this.closeTaskDetailsPopup();
+        const popup = new TaskDetailsPopup(anchor, {
+            extraClass,
+            onDismiss: () => {
+                if (this.taskDetailsPopup === popup) this.taskDetailsPopup = null;
             }
-        };
-        const onReflow = (event: Event) => {
-            if (event.type === "scroll") {
-                const target = event.target as Node | null;
-                if (target && popup.contains(target)) return;
-            }
-            this.positionTaskDetailsPopup();
-        };
-
-        doc.addEventListener("pointerdown", onPointerDown, true);
-        doc.addEventListener("keydown", onKeyDown, true);
-        win.addEventListener("resize", onReflow);
-        doc.addEventListener("scroll", onReflow, true);
-        this.taskDetailsPopupCleanup = () => {
-            doc.removeEventListener("pointerdown", onPointerDown, true);
-            doc.removeEventListener("keydown", onKeyDown, true);
-            win.removeEventListener("resize", onReflow);
-            doc.removeEventListener("scroll", onReflow, true);
-        };
-
+        });
+        this.taskDetailsPopup = popup;
         return popup;
     }
 
     toggleTaskDetails(taskItem: HTMLElement, task: any, tab: string = "task-tab") {
-        if (this.taskDetailsPopupEl && this.taskDetailsAnchorEl === taskItem) {
+        if (this.taskDetailsPopup?.isAnchoredTo(taskItem)) {
             this.closeTaskDetailsPopup();
             return;
         }
-
-        const details = this.openTaskDetailsPopup(taskItem);
 
         const taskIndex = this.resolveTaskOriginalIndex(task);
         const currentTask = taskIndex !== -1 ? this.plugin.settings.tasks[taskIndex] : null;
-        if (!currentTask) {
-            this.closeTaskDetailsPopup();
-            return;
-        }
+        if (!currentTask) return;
 
-        if (currentTask) {
-            currentTask.content = typeof currentTask.content === "string" ? currentTask.content : (currentTask.content || "");
-            currentTask.desc = typeof currentTask.desc === "string" ? currentTask.desc : (currentTask.desc || "");
-            currentTask.items = currentTask.items || [];
-
-            // ---- 浮层详情：标题 / 检查项 / 描述 / 底部信息，参考滴答清单的详情面板
-            const titleRow = details.createDiv("dida-task-detail-header");
-            const titleInput = titleRow.createEl("textarea", {
-                cls: "dida-task-detail-title-input"
-            });
-            titleInput.value = currentTask.title || "";
-            titleInput.placeholder = this.t("taskView.detailTitlePlaceholder");
-            titleInput.spellcheck = false;
-            titleInput.rows = 1;
-            const autoGrowTitle = () => {
-                titleInput.setCssStyles({ height: "auto" });
-                titleInput.setCssStyles({ height: `${Math.max(24, titleInput.scrollHeight)}px` });
-                this.positionTaskDetailsPopup();
-            };
-            titleInput.addEventListener("input", autoGrowTitle);
-            window.setTimeout(autoGrowTitle, 0);
-
-            const checkSection = details.createDiv("dida-task-detail-check-items");
-            const checkList = checkSection.createDiv("dida-check-items-list");
-            const addCheckItemBtn = checkSection.createEl("button", { cls: "dida-task-detail-add-check" });
-            setIconElement(addCheckItemBtn, "plus");
-            addCheckItemBtn.createSpan({ text: this.t("timeline.addCheckItem") });
-
-            const renderCheckItems = () => {
-                checkList.empty();
-                checkSection.toggleClass("is-empty", !(currentTask.items && currentTask.items.length > 0));
-                if (currentTask.items && currentTask.items.length > 0) {
-                    currentTask.items.forEach((item: any, idx: number) => {
-                        const itemDiv = checkList.createDiv("dida-check-item dida-task-detail-check-item");
-                        const cb = itemDiv.createEl("input", { type: "checkbox" });
-                        cb.checked = item.status === 1;
-
-                        const input = itemDiv.createEl("input", {
-                            type: "text",
-                            value: item.title,
-                            cls: item.status === 1 ? "dida-task-completed dida-task-detail-check-input" : "dida-task-detail-check-input",
-                            placeholder: this.t("timeline.checkItemPlaceholder")
-                        });
-
-                        cb.onchange = () => {
-                            item.status = cb.checked ? 1 : 0;
-                            if (cb.checked) {
-                                item.completedTime = new Date().toISOString();
-                                input.classList.add("dida-task-completed");
-                            } else {
-                                item.completedTime = null;
-                                input.classList.remove("dida-task-completed");
-                            }
-                            this.updateSubtask(taskIndex, idx, item);
-                        };
-
-                        input.onchange = () => {
-                            item.title = input.value;
-                            this.updateSubtask(taskIndex, idx, item);
-                        };
-
-                        const delBtn = itemDiv.createEl("button", { cls: "dida-task-delete dida-task-detail-check-delete" });
-                        setIconElement(delBtn, "x");
-                        delBtn.onclick = (e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            currentTask.items.splice(idx, 1);
-                            this.updateTaskSubtasksImmediate(taskIndex, currentTask.items);
-                            renderCheckItems();
-                        };
-                    });
-                }
-            };
-            renderCheckItems();
-
-            addCheckItemBtn.onclick = () => {
-                if (!currentTask.items) currentTask.items = [];
-                currentTask.items.push({
-                    id: Date.now().toString(),
-                    title: "",
-                    status: 0,
-                    sortOrder: currentTask.items.length
-                });
-                this.updateTaskSubtasks(taskIndex, currentTask.items);
-                renderCheckItems();
-                const checkInputs = Array.from(checkList.querySelectorAll("input[type=\"text\"]")) as HTMLInputElement[];
-                const lastInput = checkInputs[checkInputs.length - 1];
-                if (lastInput) lastInput.focus();
-            };
-
-            const contentRow = details.createDiv("dida-task-detail-content");
-            let contentField = "content";
-            let contentValue = currentTask.content || "";
-            if (currentTask.kind === "CHECKLIST") {
-                contentField = "desc";
-                contentValue = currentTask.desc || "";
-            }
-
-            const contentTextarea = contentRow.createEl("textarea", { cls: "dida-task-detail-textarea" });
-            contentTextarea.placeholder = this.t("timeline.contentPlaceholder");
-            contentTextarea.value = contentValue;
-            const autoGrowTextarea = () => {
-                contentTextarea.setCssStyles({ height: "auto" });
-                contentTextarea.setCssStyles({ height: `${Math.max(64, contentTextarea.scrollHeight)}px` });
-                this.positionTaskDetailsPopup();
-            };
-            contentTextarea.addEventListener("input", autoGrowTextarea);
-            window.setTimeout(autoGrowTextarea, 0);
-
-            const footer = details.createDiv("dida-task-detail-footer");
-            const projectSpan = footer.createEl("span", { cls: "dida-task-detail-project dida-clickable-project" });
-            setTextWithIcon(projectSpan, this.plugin.getProjectDisplayName(currentTask.projectName || INBOX_PROJECT_NAME), "folder");
-            projectSpan.setAttribute("aria-label", this.t("taskView.switchProject"));
-            projectSpan.onclick = (event) => {
-                event.stopPropagation();
-                this.openProjectSwitchMenu(currentTask, projectSpan);
-            };
-
-            const priorityBtn = footer.createEl("button", { cls: "dida-task-detail-priority-btn" });
-            setIconElement(priorityBtn, "flag");
-            priorityBtn.setAttribute("aria-label", this.t("taskView.priorityLabel"));
-            this.applyPriorityButtonState(priorityBtn, currentTask.priority || 0);
-            priorityBtn.onclick = (event) => {
-                event.stopPropagation();
-                this.openPriorityMenu(currentTask, priorityBtn);
-            };
-            const dateChip = footer.createEl("span", { cls: "dida-task-detail-date dida-clickable-date" });
-            dateChip.setAttribute("aria-label", this.t("timeline.setDueDate"));
-            const dueValue = currentTask.dueDate || currentTask.startDate;
-            const dueDate = dueValue ? new Date(dueValue) : null;
-            const hasValidDue = !!dueDate && !Number.isNaN(dueDate.getTime());
-            if (hasValidDue && dueDate) {
-                const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
-                const dayLabel = this.formatTaskRowDateLabel(dueValue);
-                dateChip.textContent = currentTask.isAllDay
-                    ? (this.plugin.settings.hideAllDayTimeRange ? dayLabel : `${dayLabel} · ${this.t("schedule.allDay")}`)
-                    : `${dayLabel} ${timeLabel}`;
-                const todayStart = new Date();
-                todayStart.setHours(0, 0, 0, 0);
-                const compareDay = new Date(dueDate);
-                compareDay.setHours(0, 0, 0, 0);
-                if (currentTask.status !== 2 && compareDay.getTime() < todayStart.getTime()) {
-                    dateChip.addClass("overdue");
-                } else if (compareDay.getTime() === todayStart.getTime()) {
-                    dateChip.addClass("today");
-                }
-            } else {
-                dateChip.textContent = this.t("taskView.setDate");
-                dateChip.addClass("is-empty");
-            }
-
-            if (currentTask.didaId) {
-                this.plugin.findFilesWithDidaId(currentTask.didaId).then(files => {
-                    if (files.length > 0) {
-                        const linkText = files.length === 1 ? "🔗 " + files[0].basename : "🔗 " + this.t("taskView.linkedFiles", { count: files.length });
-                        const jumpBtn = footer.createEl("button", { text: linkText, cls: "dida-task-jump-btn dida-task-detail-link-btn" });
-                        jumpBtn.onclick = async () => {
-                            await this.plugin.jumpToDidaIdInFile(currentTask.didaId!, jumpBtn);
-                        };
-
-                        const unlinkBtn = footer.createEl("button", { cls: "dida-task-delete-link-btn", attr: { "aria-label": this.t("taskView.unlinkMarkdown") } });
-                        setIconElement(unlinkBtn, "x");
-                        unlinkBtn.onclick = async (e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            if (confirm(this.t("taskView.confirmRemoveAllLinks"))) {
-                                await this.plugin.deleteDidaIdFromMarkdown(currentTask.didaId!);
-                                this.closeTaskDetailsPopup();
-                            }
-                        };
-                    }
-                });
-            }
-
-            let savedTitle = currentTask.title;
-            let savedContent = contentValue;
-            const flushDetails = async () => {
-                const nextTitle = (titleInput.value || "").trim();
-                const nextContent = contentTextarea.value;
-                if (!nextTitle) {
-                    titleInput.value = savedTitle;
-                    return;
-                }
-                if (nextTitle === savedTitle && nextContent === savedContent) return;
-                savedTitle = nextTitle;
-                savedContent = nextContent;
-                const liveIndex = this.resolveTaskOriginalIndex(currentTask);
-                if (liveIndex === -1) return;
-                await this.saveTaskDetails(liveIndex, nextTitle, nextContent, contentField);
+        const popup = this.openTaskDetailsPopup(taskItem);
+        const panel = new TaskDetailsPanel({
+            app: this.app,
+            plugin: this.plugin,
+            task: currentTask,
+            container: popup.el,
+            tab,
+            onLayout: () => popup.reposition(),
+            onTitleSaved: (title) => {
                 const mainRow = taskItem.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
-                if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, nextTitle);
-            };
-            this.taskDetailsFlush = () => { void flushDetails(); };
-
-            // 详情里的日期：点开日期/时间选择器，先落盘当前编辑内容
-            dateChip.onclick = async (e) => {
-                e.stopPropagation();
-                await flushDetails();
-                const liveIndex = this.resolveTaskOriginalIndex(currentTask);
-                if (liveIndex === -1) return;
-                new DatePickerModal(this.app, currentTask.startDate || currentTask.dueDate || null, async (date, isAllDay, endDate, repeatFlag) => {
-                    await this.updateTaskSchedule(liveIndex, date, isAllDay, endDate, repeatFlag);
-                }, dateChip, this.plugin, liveIndex, { popupClass: "dida-sidebar-date-popup" }).open();
-            };
-
-            // 滴答式自动保存：失焦即保存，不再需要“保存”按钮
-            titleInput.addEventListener("blur", () => { void flushDetails(); });
-            contentTextarea.addEventListener("blur", () => { void flushDetails(); });
-            titleInput.addEventListener("keydown", (e) => {
-                if (e.key === "Enter") {
-                    e.preventDefault();
-                    void flushDetails();
-                    titleInput.blur();
+                if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
+            },
+            onPriorityChange: async (target, priority) => {
+                const index = this.resolveTaskOriginalIndex(target);
+                if (index === -1) {
+                    new Notice(this.t("taskView.notFoundPriority"));
+                    return;
                 }
-            });
-            contentTextarea.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    void flushDetails();
-                    contentTextarea.blur();
-                }
-            });
-
-            if (tab === "check-items-tab" && currentTask.items && currentTask.items.length > 0) {
-                window.setTimeout(() => checkSection.scrollIntoView({ block: "nearest" }), 60);
-            }
-            // 移动端用虚拟键盘时，不要自动聚焦/选中标题，避免展开任务就呼出键盘
-            if (!Platform.isMobile) {
-                setTimeout(() => {
-                    titleInput.focus();
-                    titleInput.select();
-                }, 100);
-            }
-            this.positionTaskDetailsPopup();
-        }
+                await this.setTaskPriority(index, priority);
+            },
+            onProjectChanged: () => this.renderTaskList(),
+            onScheduleChange: (index, date, isAllDay, endDate, repeatFlag) =>
+                this.updateTaskSchedule(index, date, isAllDay, endDate, repeatFlag),
+            onRequestClose: () => this.closeTaskDetailsPopup()
+        });
+        popup.setFlushHandler(() => panel.flush());
+        popup.reposition();
     }
 
     async updateTaskSchedule(index: number, date: Date | null, isAllDay: boolean, endDate?: Date, repeatFlag?: string | null) {
@@ -5105,13 +4997,6 @@ export class TaskView extends ItemView {
         }
     }
 
-    private priorityLabel(priority: number): string {
-        if (priority === 5) return this.t("taskView.priorityHigh");
-        if (priority === 3) return this.t("taskView.priorityMedium");
-        if (priority === 1) return this.t("taskView.priorityLow");
-        return this.t("taskView.priorityNone");
-    }
-
     /**
      * 判断这次点击是否就是“关掉同一个弹层”的那一次点击：
      * 弹层在 pointerdown 时先关闭并记录，随后的 click 不应再重开。
@@ -5139,95 +5024,11 @@ export class TaskView extends ItemView {
         menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
     }
 
-    private buildPriorityMenuTitle(label: string, kind: string): DocumentFragment {
-        const fragment = document.createDocumentFragment();
-        const iconEl = document.createElement("span");
-        iconEl.className = `dida-priority-menu-icon dida-priority-menu-icon-${kind}`;
-        setIconElement(iconEl, "flag");
-        fragment.appendChild(iconEl);
-        fragment.appendChild(document.createTextNode(label));
-        return fragment;
-    }
-
-    private priorityClassName(priority: number): string {
-        if (priority === 5) return "high";
-        if (priority === 3) return "medium";
-        if (priority === 1) return "low";
-        return "none";
-    }
-
     private applyPriorityClass(element: HTMLElement, priority: number) {
         element.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
         if (priority === 5) element.classList.add("dida-priority-high");
         else if (priority === 3) element.classList.add("dida-priority-medium");
         else if (priority === 1) element.classList.add("dida-priority-low");
-    }
-
-    private applyPriorityButtonState(button: HTMLElement, priority: number) {
-        button.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
-        if (priority === 5) button.classList.add("dida-priority-high");
-        else if (priority === 3) button.classList.add("dida-priority-medium");
-        else if (priority === 1) button.classList.add("dida-priority-low");
-        button.setAttribute("aria-label", this.priorityLabel(priority));
-    }
-
-    private openPriorityMenu(task: DidaTask, anchor: HTMLElement) {
-        const current = task.priority || 0;
-        this.showToggleMenu(anchor, menu => {
-            ([
-                { value: 5, label: this.t("taskView.priorityMenuHigh") },
-                { value: 3, label: this.t("taskView.priorityMenuMedium") },
-                { value: 1, label: this.t("taskView.priorityMenuLow") },
-                { value: 0, label: this.t("taskView.priorityNone") }
-            ] as Array<{ value: number; label: string }>).forEach(option => {
-                menu.addItem(item => {
-                    item.setTitle(this.buildPriorityMenuTitle(option.label, this.priorityClassName(option.value)))
-                        .setChecked(current === option.value)
-                        .onClick(async () => {
-                            const idx = this.resolveTaskOriginalIndex(task);
-                            if (idx === -1) {
-                                new Notice(this.t("taskView.notFoundPriority"));
-                                return;
-                            }
-                            await this.setTaskPriority(idx, option.value);
-                        });
-                });
-            });
-        });
-    }
-
-    /** 详情底部的项目名按钮：点击切换任务所属分组。 */
-    private openProjectSwitchMenu(task: DidaTask, anchor: HTMLElement) {
-        const seen = new Set<string>();
-        const currentProjectId = task.projectId || "";
-        const entries = [
-            { id: "inbox", name: this.plugin.getProjectDisplayName(INBOX_PROJECT_NAME) },
-            ...this.plugin.getProjectCatalog()
-                .filter(project => !project.isArchived && !!project.id)
-                .map(project => ({ id: project.id, name: this.plugin.getProjectDisplayName(project.name) }))
-        ];
-        this.showToggleMenu(anchor, menu => {
-            entries.forEach(entry => {
-                const key = entry.id === "inbox" ? "inbox" : entry.id;
-                if (seen.has(key)) return;
-                seen.add(key);
-                const isCurrent = entry.id === currentProjectId || (entry.id === "inbox" && currentProjectId.includes("inbox"));
-                menu.addItem(item => item
-                    .setTitle(entry.name)
-                    .setChecked(isCurrent)
-                    .onClick(async () => {
-                        if (isCurrent) return;
-                        try {
-                            await this.plugin.moveTaskToProject(task, entry.id);
-                            new Notice(this.t("taskView.taskMovedTo", { name: entry.name }));
-                            this.renderTaskList();
-                        } catch (error: any) {
-                            new Notice(error?.message || this.t("taskView.subtaskSetFailed"));
-                        }
-                    })
-                );
-            });
-        });
     }
 
     private getTaskRowDateState(task: DidaTask): "overdue" | "today" | "future" | "none" {
@@ -5305,7 +5106,6 @@ export class TaskView extends ItemView {
             remoteDeleted: false,
             syncPlacementPending: false,
             syncPlacementError: undefined,
-            pinned: false,
             abandoned: false,
             tags: Array.isArray(source.tags) ? [...source.tags] : [],
             items: Array.isArray(source.items)
@@ -5322,36 +5122,6 @@ export class TaskView extends ItemView {
                 await this.renderTaskList();
             } catch (error: any) {
                 new Notice(error?.message || this.plugin.t("taskContextMenu.failed", { message: String(error) }));
-            }
-        }
-    }
-
-    async saveTaskDetails(index: number, title: string, content: string, contentField: string = "content") {
-        const task = this.plugin.settings.tasks[index];
-        if (task) {
-            const trimmed = title.trim();
-            if (trimmed) {
-                const titleChanged = task.title !== trimmed;
-                const oldTitle = task.title;
-                task.title = trimmed;
-                if (task.items && task.items.length > 0) {
-                    task.content = content;
-                    task.desc = content;
-                } else if (contentField === "desc") {
-                    task.desc = content;
-                } else {
-                    task.content = content;
-                }
-                task.updatedAt = new Date().toISOString();
-                await this.plugin.saveSettings();
-                if (titleChanged && task.didaId) {
-                    await this.updateNativeTaskTitle(task, oldTitle, trimmed);
-                }
-                if (task.didaId) {
-                    this.plugin.syncTaskToDidaListInBackground(task);
-                }
-            } else {
-                new Notice(this.t("notice.taskTitleEmpty"));
             }
         }
     }
@@ -5470,60 +5240,6 @@ export class TaskView extends ItemView {
         } catch (e) { }
         finally {
             this.plugin._isUpdatingNativeTaskStatus = false;
-        }
-    }
-
-    async updateSubtask(taskIndex: number, itemIndex: number, item: any) {
-        const task = this.plugin.settings.tasks[taskIndex];
-        if (task && task.items) {
-            task.items[itemIndex] = item;
-            if (task.items.length > 0) {
-                if (task.content && !task.desc) task.desc = task.content;
-                else if (task.desc && !task.content) task.content = task.desc;
-            }
-            task.updatedAt = new Date().toISOString();
-            await this.plugin.saveSettings();
-            setTimeout(() => {
-                this.syncTaskToDidaListInBackground(task);
-            }, 0);
-        }
-    }
-
-    async updateTaskSubtasks(taskIndex: number, items: any[]) {
-        const task = this.plugin.settings.tasks[taskIndex];
-        if (task) {
-            task.items = items;
-            if (items && items.length > 0) {
-                if (task.content && !task.desc) task.desc = task.content;
-                else if (task.desc && !task.content) task.content = task.desc;
-            }
-            task.updatedAt = new Date().toISOString();
-            await this.plugin.saveSettings();
-            setTimeout(() => {
-                this.syncTaskToDidaListInBackground(task);
-            }, 0);
-        }
-    }
-
-    async updateTaskSubtasksImmediate(taskIndex: number, items: any[]) {
-        const task = this.plugin.settings.tasks[taskIndex];
-        if (task) {
-            task.items = items;
-            if (items && items.length > 0) {
-                if (task.content && !task.desc) task.desc = task.content;
-                else if (task.desc && !task.content) task.content = task.desc;
-            }
-            task.updatedAt = new Date().toISOString();
-            await this.plugin.saveSettings();
-            await this.syncTaskToDidaListInBackground(task);
-        }
-    }
-
-    async syncTaskToDidaListInBackground(task: DidaTask) {
-        if (this.plugin.settings.accessToken && task.didaId) {
-            try {
-                await this.plugin.updateTaskInDidaList(task);
-            } catch (e) { }
         }
     }
 

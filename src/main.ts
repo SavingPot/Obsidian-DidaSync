@@ -2497,7 +2497,7 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     // Task Management
-    async addTask(title: string, projectName: string = INBOX_PROJECT_NAME, projectId: string = "inbox", shouldSync: boolean = true, dueDate: string | null = null, schedule?: TaskScheduleInput): Promise<DidaTask> {
+    async addTask(title: string, projectName: string = INBOX_PROJECT_NAME, projectId: string = "inbox", shouldSync: boolean = true, dueDate: string | null = null, schedule?: TaskScheduleInput, priority: number = 0, tags: string[] = []): Promise<DidaTask> {
         const newTask: DidaTask = {
             id: Date.now().toString(),
             title: title,
@@ -2513,7 +2513,8 @@ export default class DidaSyncPlugin extends Plugin {
             startDate: schedule?.startDate || undefined,
             dueDate: schedule?.dueDate || dueDate || undefined,
             kind: "TEXT",
-            priority: 0,
+            priority: priority || 0,
+            tags: tags.length > 0 ? tags.slice() : undefined,
             sortOrder: 0,
             timeZone: this.getUserTimeZone(),
             isFloating: false,

@@ -6,11 +6,11 @@ import { setIconElement } from "../utils";
 import { DIDA_TASK_STATUS_ABANDONED } from "../taskStatus";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
-import { TagEditorModal } from "../modals/TagEditorModal";
+import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import type { TaskView } from "./TaskView";
 
 type MenuItemOptions = {
-    icon: string;
+    icon?: string;
     label: string;
     onClick?: () => void | Promise<void>;
     danger?: boolean;
@@ -65,12 +65,6 @@ export class TaskContextMenu {
             icon: "link",
             label: this.t("taskContextMenu.linkParent"),
             onClick: () => this.linkParent()
-        });
-        this.addMenuItem(root, {
-            icon: this.task.pinned ? "pin-off" : "pin",
-            label: this.task.pinned ? this.t("taskContextMenu.unpin") : this.t("taskContextMenu.pin"),
-            checked: !!this.task.pinned,
-            onClick: () => this.togglePin()
         });
         this.addMenuItem(root, {
             icon: "circle-slash",
@@ -194,8 +188,10 @@ export class TaskContextMenu {
         if (options.danger) item.addClass("is-danger");
         if (options.disabled) item.addClass("is-disabled");
 
-        const iconEl = item.createSpan({ cls: "dida-task-context-menu-icon" });
-        setIconElement(iconEl, options.icon as any);
+        if (options.icon) {
+            const iconEl = item.createSpan({ cls: "dida-task-context-menu-icon" });
+            setIconElement(iconEl, options.icon as any);
+        }
         item.createSpan({ cls: "dida-task-context-menu-text", text: options.label });
 
         if (options.checked) {
@@ -269,7 +265,6 @@ export class TaskContextMenu {
         const projects = this.view.plugin.getAvailableProjectConfigs();
         if (projects.length === 0) {
             this.addMenuItem(submenu, {
-                icon: "folder",
                 label: this.t("taskContextMenu.parentPickerEmpty"),
                 disabled: true
             });
@@ -278,7 +273,7 @@ export class TaskContextMenu {
         projects.forEach((project) => {
             const isCurrent = project.id === currentId;
             this.addMenuItem(submenu, {
-                icon: isCurrent ? "check" : "folder",
+                icon: this.view.plugin.getProjectIconName(project.id, project.name),
                 label: this.view.plugin.getProjectDisplayName(project.name),
                 checked: isCurrent,
                 disabled: isCurrent,
@@ -407,19 +402,6 @@ export class TaskContextMenu {
         new TaskParentPickerModal(this.view.app, this.view.plugin, liveTask).open();
     }
 
-    private async togglePin(): Promise<void> {
-        const index = this.resolveIndexOrNotify();
-        if (index === -1) return;
-        this.close();
-        const task = this.view.plugin.settings.tasks[index];
-        if (!task) return;
-        // 滴答开放 API 没有置顶字段，这里仅影响本地任务列表的排序。
-        task.pinned = !task.pinned;
-        task.updatedAt = new Date().toISOString();
-        await this.view.plugin.saveSettings();
-        this.view.renderTaskList();
-    }
-
     private async abandon(): Promise<void> {
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
@@ -456,40 +438,42 @@ export class TaskContextMenu {
     private editTags(): void {
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
-        this.close();
         const task = this.view.plugin.settings.tasks[index];
         if (!task) return;
 
-        const existing = new Set<string>();
-        (this.view.plugin.settings.tasks || []).forEach((item) => {
-            (item.tags || []).forEach((tag) => {
-                if (tag) existing.add(tag);
-            });
-        });
+        const anchorRect = this.rootEl?.getBoundingClientRect();
+        this.close();
 
-        new TagEditorModal(
-            this.view.app,
-            this.view.plugin,
-            task.tags || [],
-            Array.from(existing).sort((a, b) => a.localeCompare(b)),
-            async (tags) => {
+        let changed = false;
+        const applyTags = async (tags: string[]) => {
+            const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
+            if (liveIndex === -1) return;
+            const liveTask = this.view.plugin.settings.tasks[liveIndex];
+            if (!liveTask) return;
+            liveTask.tags = tags;
+            liveTask.updatedAt = new Date().toISOString();
+            changed = true;
+            await this.view.plugin.saveSettings();
+        };
+
+        new TaskTagMenu({
+            plugin: this.view.plugin,
+            anchorRect: anchorRect || { left: 0, right: 0, top: 0, bottom: 0 },
+            initialTags: task.tags || [],
+            existingTags: collectExistingTags(this.view.plugin),
+            onChange: (tags) => void applyTags(tags),
+            onClose: () => {
+                if (!changed) return;
+                this.view.renderTaskList();
                 const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
                 if (liveIndex === -1) return;
                 const liveTask = this.view.plugin.settings.tasks[liveIndex];
-                if (!liveTask) return;
-                liveTask.tags = tags;
-                liveTask.updatedAt = new Date().toISOString();
-                await this.view.plugin.saveSettings();
-                this.view.renderTaskList();
-                if (liveTask.didaId && this.view.plugin.settings.accessToken) {
-                    try {
-                        await this.view.plugin.updateTaskInDidaList(liveTask);
-                    } catch (error: any) {
-                        new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
-                    }
-                }
+                if (!liveTask?.didaId || !this.view.plugin.settings.accessToken) return;
+                void this.view.plugin.updateTaskInDidaList(liveTask).catch((error: any) => {
+                    new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
+                });
             }
-        ).open();
+        }).open();
     }
 
     private async duplicate(): Promise<void> {

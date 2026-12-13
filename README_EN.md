@@ -65,6 +65,8 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 | 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, and jump back from note links to the related task. |
 | 🤖 **MCP / AI Integration** | Optionally expose a local MCP service so AI tools can read, create, update, and schedule tasks. |
 
+> **About tag colors**: The official Dida365 / TickTick open API returns tag names only, not tag colors (colors exist only inside the official clients). DidaSync therefore derives tag colors locally from the tag name for visual distinction. They are not written back to your Dida365 / TickTick account and do not represent the real tag colors in those apps.
+
 ## Quick Start
 
 1. [Install and enable the plugin](#installation).
