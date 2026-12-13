@@ -7688,3 +7688,369 @@ label+.dida-project-select {
 .theme-dark .dida-task-tag-menu .dida-tag-menu-list .dida-task-context-menu-item.is-add .dida-task-context-menu-icon {
     color: var(--interactive-accent);
 }
+
+/* ---- 详细输入框：优先级按钮（旗帜颜色与右键菜单一致） ---- */
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-muted);
+}
+
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority:hover {
+    background: var(--background-modifier-hover) !important;
+}
+
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}
+
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority.is-priority-high { color: #e5534b; }
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority.is-priority-medium { color: #d4a72c; }
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority.is-priority-low { color: #3b82f6; }
+.dida-task-filter-bar.is-task-composer-open .dida-task-composer-actions .dida-task-composer-priority.is-priority-none { color: var(--text-muted); }
+
+/* 详细输入框只借用优先级分区时，浮层收窄到旗帜行宽度 */
+.dida-task-context-menu.dida-task-composer-menu.is-priority-only {
+    width: auto;
+    min-width: 168px;
+}
+
+/* ---- 四象限视图（按优先级分区，拖动任务可修改优先级） ---- */
+.dida-quadrant-window {
+    width: min(1120px, calc(100vw - 40px));
+    max-width: calc(100vw - 40px);
+    height: min(820px, 86vh);
+    max-height: 86vh;
+}
+
+.dida-quadrant-content {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+    padding: 16px;
+}
+
+.dida-quadrant-intro {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.dida-quadrant-intro .dida-quadrant-intro-text {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.dida-quadrant-intro .dida-quadrant-date-filter-tabs {
+    flex: 0 0 auto;
+    padding: 0;
+    margin: 0;
+}
+
+.dida-quadrant-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.dida-quadrant {
+    --dida-quadrant-accent: #8b8f97;
+    --dida-quadrant-tint: rgba(139, 143, 151, 0.08);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 12px;
+    background: var(--dida-quadrant-tint);
+    overflow: hidden;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.dida-quadrant-q1 { --dida-quadrant-accent: #e5534b; --dida-quadrant-tint: rgba(229, 83, 75, 0.12); }
+.dida-quadrant-q2 { --dida-quadrant-accent: #d4a72c; --dida-quadrant-tint: rgba(212, 167, 44, 0.13); }
+.dida-quadrant-q3 { --dida-quadrant-accent: #3b82f6; --dida-quadrant-tint: rgba(59, 130, 246, 0.12); }
+.dida-quadrant-q4 { --dida-quadrant-accent: #8b8f97; --dida-quadrant-tint: rgba(139, 143, 151, 0.10); }
+
+.theme-dark .dida-quadrant-q1 { --dida-quadrant-tint: rgba(229, 83, 75, 0.18); }
+.theme-dark .dida-quadrant-q2 { --dida-quadrant-tint: rgba(212, 167, 44, 0.19); }
+.theme-dark .dida-quadrant-q3 { --dida-quadrant-tint: rgba(59, 130, 246, 0.18); }
+.theme-dark .dida-quadrant-q4 { --dida-quadrant-tint: rgba(139, 143, 151, 0.15); }
+
+.dida-quadrant.is-drop-target {
+    border-color: var(--dida-quadrant-accent);
+    box-shadow: inset 0 0 0 1px var(--dida-quadrant-accent);
+}
+
+.dida-quadrant-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.dida-quadrant-title-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.dida-quadrant-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--dida-quadrant-accent);
+}
+
+.dida-quadrant-icon svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-quadrant-count {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--background-modifier-hover);
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.dida-quadrant .dida-quadrant-add {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.dida-quadrant .dida-quadrant-add:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.dida-quadrant .dida-quadrant-add svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.dida-quadrant-task {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+}
+
+.dida-quadrant-task:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-quadrant-task.is-dragging {
+    opacity: 0.5;
+}
+
+.dida-quadrant-checkbox {
+    margin: 3px 0 0;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-task-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.dida-quadrant-task-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    row-gap: 3px;
+}
+
+.dida-quadrant-task-title {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text-normal);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.dida-quadrant-task-title:hover {
+    color: var(--interactive-accent);
+}
+
+.dida-quadrant-task-project,
+.dida-quadrant-task-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+.dida-quadrant-task-date.is-overdue {
+    color: var(--text-error);
+}
+
+.dida-quadrant-task-date-icon {
+    display: inline-flex;
+    align-items: center;
+}
+
+.dida-quadrant-task-date-icon svg {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-task-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.dida-quadrant-empty {
+    padding: 16px 10px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12px;
+}
+
+.dida-quadrant-add-row {
+    flex: 0 0 auto;
+    padding: 6px 8px 8px;
+}
+
+.dida-quadrant-add-input {
+    width: 100%;
+    height: 30px;
+    font-size: 12px;
+}
+
+@media (max-width: 760px) {
+    .dida-quadrant-window {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        height: calc(100vh - 16px);
+        max-height: calc(100vh - 16px);
+    }
+
+    .dida-quadrant-content {
+        padding: 10px;
+    }
+
+    .dida-quadrant-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        overflow-y: auto;
+    }
+
+    .dida-quadrant {
+        min-height: 200px;
+    }
+}
+
+/* 详细输入框直接铺开分类列表时，浮层宽度随清单名伸缩 */
+.dida-task-context-menu.dida-task-composer-menu.is-project-only {
+    width: auto;
+    min-width: 196px;
+    max-width: 280px;
+}
+
+/* 分类/标签文字过长时省略，而不是把浮层撑宽 */
+.dida-task-context-menu.dida-task-composer-menu .dida-task-context-menu-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* ── 视图底色跟随宿主 ──
+   主区域（.mod-root）是 --background-primary，侧边栏/抽屉是 --background-secondary。
+   标题栏与吸顶输入框必须用同一底色，否则停靠在侧边时会出现一块突兀的白底。 */
+.dida-task-view {
+    /* 默认按侧边栏处理；主区域覆盖为 primary */
+    --dida-task-surface: var(--background-secondary);
+}
+
+.workspace-split.mod-root .dida-task-view {
+    --dida-task-surface: var(--background-primary);
+}
+
+.dida-task-view .dida-task-header,
+.dida-task-view .dida-task-list > .dida-task-filter-bar {
+    background: var(--dida-task-surface);
+}
+
+.dida-task-view .dida-task-list > .dida-task-filter-bar {
+    box-shadow: 0 6px 0 0 var(--dida-task-surface);
+}
+
+/* ── 标题栏图标按钮的悬停反馈 ──
+   基础缩小写在 scale 上，悬停不要再叠 transform：两者同时过渡会出现忽大忽小。 */
+.dida-task-header button {
+    transition: scale 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.dida-task-header button:hover {
+    scale: 0.84;
+    transform: none;
+}
