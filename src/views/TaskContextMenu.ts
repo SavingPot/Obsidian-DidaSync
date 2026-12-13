@@ -174,7 +174,7 @@ export class TaskContextMenu extends TaskMenuBase {
                     try {
                         await this.view.updatePomodoroSettings({ focusMinutes: minutes });
                         this.view.resetPomodoroPhase("focus");
-                        await this.view.openPomodoroPanelAndRevealLeaf();
+                        await this.view.openPomodoroWindow();
                         await this.view.startPomodoro();
                     } catch (error: any) {
                         new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));

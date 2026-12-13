@@ -29,7 +29,7 @@ import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaN
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
-import { buildCompletedTaskNode, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
+import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes } from './utils';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
@@ -315,6 +315,14 @@ export default class DidaSyncPlugin extends Plugin {
             name: this.t('cmd.showQuadrant'),
             callback: () => {
                 this.showQuadrantView();
+            }
+        });
+
+        this.addCommand({
+            id: 'show-pomodoro-view',
+            name: this.t('cmd.showPomodoro'),
+            callback: () => {
+                void this.showPomodoroView();
             }
         });
 
@@ -2499,6 +2507,20 @@ export default class DidaSyncPlugin extends Plugin {
         }
     }
 
+    /**
+     * 打开番茄钟独立窗口。计时状态挂在任务视图上（关闭窗口不会停表），
+     * 所以这里先确保任务视图存在，再交给它开窗。
+     */
+    async showPomodoroView() {
+        let view = this.getTaskViewSafely();
+        if (!view) {
+            await this.openTaskViewWithCache();
+            view = this.getTaskViewSafely();
+        }
+        if (!view) return;
+        await view.openPomodoroWindow();
+    }
+
     async showAddTaskToProjectModal(projectName?: string, projectId?: string, target?: HTMLElement) {
         if (this.isPluginActivated) {
             await this.openTaskViewWithCache();
@@ -2670,35 +2692,47 @@ export default class DidaSyncPlugin extends Plugin {
         }
     }
 
+    /**
+     * Generic broadcaster for the DidaSync integration contract.
+     *
+     * Every event is emitted on the workspace (so companion plugins subscribe
+     * with `workspace.on`) and carries a `version` for forward compatibility.
+     * Failing to broadcast must never break the triggering feature.
+     */
+    broadcastEvent(eventName: string, payload: unknown) {
+        try {
+            this.app.workspace.trigger(eventName, payload);
+        } catch (e) {
+            console.warn(`[DidaSync] failed to emit ${eventName}`, e);
+        }
+    }
+
     /** Broadcasts a completed task so integration plugins can mirror it. */
     emitTaskCompletedEvent(task: DidaTask, options: { origin: "local" | "remote"; completedTime?: string | null; completionTimeKnown: boolean }) {
-        try {
-            const didaId = task.didaId || task.id;
-            if (!didaId) return;
-            const payload: DidaTaskCompletedEvent = {
-                version: 1,
-                origin: options.origin,
-                didaId,
-                completedTime: options.completedTime ? options.completedTime : undefined,
-                completionTimeKnown: options.completionTimeKnown,
-                task: buildCompletedTaskNode(task, this.settings.tasks)
-            };
-            this.app.workspace.trigger(DIDASYNC_TASK_COMPLETED_EVENT, payload);
-        } catch (e) {
-            console.warn("[DidaSync] failed to emit task-completed", e);
-        }
+        const didaId = task.didaId || task.id;
+        if (!didaId) return;
+        const payload: DidaTaskCompletedEvent = {
+            version: 1,
+            origin: options.origin,
+            didaId,
+            completedTime: options.completedTime ? options.completedTime : undefined,
+            completionTimeKnown: options.completionTimeKnown,
+            task: buildCompletedTaskNode(task, this.settings.tasks)
+        };
+        this.broadcastEvent(DIDASYNC_TASK_COMPLETED_EVENT, payload);
     }
 
     /** Broadcasts an un-completed task so integration plugins can remove it. */
     emitTaskUncompletedEvent(task: DidaTask) {
-        try {
-            const didaId = task.didaId || task.id;
-            if (!didaId) return;
-            const payload: DidaTaskUncompletedEvent = { version: 1, didaId };
-            this.app.workspace.trigger(DIDASYNC_TASK_UNCOMPLETED_EVENT, payload);
-        } catch (e) {
-            console.warn("[DidaSync] failed to emit task-uncompleted", e);
-        }
+        const didaId = task.didaId || task.id;
+        if (!didaId) return;
+        const payload: DidaTaskUncompletedEvent = { version: 1, didaId };
+        this.broadcastEvent(DIDASYNC_TASK_UNCOMPLETED_EVENT, payload);
+    }
+
+    /** Broadcasts the start of a focus session (resuming a pause is not a start). */
+    emitPomodoroStartedEvent(minutes: number) {
+        this.broadcastEvent(DIDASYNC_POMODORO_STARTED_EVENT, buildPomodoroStartedEvent(minutes));
     }
 
     /**

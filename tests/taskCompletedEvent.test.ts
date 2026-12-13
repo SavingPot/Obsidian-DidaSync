@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildCompletedTaskNode } from "../src/eventOut";
+import { buildCompletedTaskNode, buildPomodoroStartedEvent } from "../src/eventOut";
 
 const tasks: any[] = [
     {
@@ -57,5 +57,12 @@ assert.deepEqual(
     buildCompletedTaskNode({ id: "y", didaId: "y", title: "Y", status: 0, completed: true, desc: "  d  " } as any, []),
     { title: "Y", desc: "d", completed: true }
 );
+
+// A started focus session is reported with a versioned payload.
+assert.deepEqual(
+    buildPomodoroStartedEvent(25, new Date("2026-12-13T08:00:00.000Z")),
+    { version: 1, minutes: 25, startedTime: "2026-12-13T08:00:00.000Z" }
+);
+assert.equal(buildPomodoroStartedEvent(0.4, new Date("2026-12-13T08:00:00.000Z")).minutes, 1, "minutes are clamped to at least 1");
 
 console.log("task completed event tests passed");

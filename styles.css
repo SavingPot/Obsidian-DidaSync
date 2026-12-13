@@ -8054,3 +8054,37 @@ label+.dida-project-select {
     scale: 0.84;
     transform: none;
 }
+
+/* ---- 番茄钟独立窗口：计时状态留在任务视图，这里只承载面板 ---- */
+.dida-pomodoro-window {
+    width: min(420px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: min(760px, 86vh);
+}
+
+.dida-pomodoro-window .dida-timeline-custom-window-content.dida-pomodoro-window-content {
+    padding: 0;
+}
+
+.dida-pomodoro-window .dida-pomodoro-panel {
+    padding: 16px 16px 14px;
+}
+
+@media (max-width: 760px) {
+    .dida-pomodoro-window {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        max-height: calc(100vh - 16px);
+    }
+}
+
+/* 番茄钟窗口标题栏可拖动（窗口常驻，需要能挪开） */
+.dida-pomodoro-window .dida-timeline-custom-window-header {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+
+.dida-pomodoro-window.is-dragging .dida-timeline-custom-window-header {
+    cursor: grabbing;
+}

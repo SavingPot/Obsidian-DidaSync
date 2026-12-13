@@ -7,6 +7,7 @@ import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
 import { TaskDetailsPanel, TaskDetailsPopup } from './TaskDetailsPanel';
+import { PomodoroViewModal } from '../modals/PomodoroViewModal';
 import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } from '../calendarCompletedFetch';
 import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
@@ -43,7 +44,6 @@ export class TaskView extends ItemView {
     taskDetailsPopup: TaskDetailsPopup | null = null;
     taskContextMenu: TaskContextMenu | null = null;
     private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
-    isPomodoroVisible: boolean;
     pomodoroInterval: number | null;
     pomodoroTargetEndAt: number | null;
     pomodoroAudioContext: AudioContext | null;
@@ -55,7 +55,7 @@ export class TaskView extends ItemView {
     pomodoroTrendPeriod: "week" | "month" | "year";
     pomodoroState: any;
     pomodoroToggleBtn: HTMLButtonElement | null = null;
-    pomodoroHostEl: HTMLElement | null = null;
+    pomodoroWindow: PomodoroViewModal | null = null;
     completedTasksQuery: CompletedTasksQuery;
     completedTasksLoading: boolean;
     completedTasksError: string;
@@ -76,7 +76,6 @@ export class TaskView extends ItemView {
         this.completedDateFilter = "last7";
         this.isComposing = false;
         this.viewMode = "task";
-        this.isPomodoroVisible = false;
         this.pomodoroInterval = null;
         this.pomodoroTargetEndAt = null;
         this.pomodoroAudioContext = null;
@@ -494,7 +493,10 @@ export class TaskView extends ItemView {
     }
 
     getPomodoroPhaseLabel(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
-        return phase === "shortBreak" ? this.t("pomodoro.shortBreak") : phase === "longBreak" ? this.t("pomodoro.longBreak") : this.t("pomodoro.focus");
+        if (phase === "shortBreak") return this.t("pomodoro.shortBreak");
+        if (phase === "longBreak") return this.t("pomodoro.longBreak");
+        // 未开始（或停止后重置）时不要显示「专注中」，否则会让人以为已经在计时。
+        return this.isPomodoroReadyToStart() ? this.t("pomodoro.ready") : this.t("pomodoro.focus");
     }
 
     getPomodoroPhaseDurationSeconds(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
@@ -534,31 +536,46 @@ export class TaskView extends ItemView {
         return !this.pomodoroState.isRunning && this.pomodoroState.remainingSeconds === this.pomodoroState.durationSeconds;
     }
 
-    async togglePomodoroPanel() {
-        if (!this.isPomodoroVisible) {
-            this.isPomodoroVisible = true;
-            if (this.pomodoroToggleBtn) this.pomodoroToggleBtn.classList.toggle("is-active", this.isPomodoroVisible);
-            await this.renderTaskList();
+    /** 打开番茄钟独立窗口。计时状态留在本视图，关窗后仍继续计时。 */
+    async openPomodoroWindow() {
+        if (!this.pomodoroWindow) {
+            this.pomodoroWindow = new PomodoroViewModal(this.app, this.plugin, {
+                render: (container) => this.renderPomodoroPanel(container),
+                onClose: () => {
+                    this.pomodoroWindow = null;
+                    this.pomodoroElements = {};
+                    this.updatePomodoroToggleState();
+                }
+            });
         }
+        this.pomodoroWindow.open();
+        this.updatePomodoroToggleState();
     }
 
-    async exitPomodoroPanel() {
-        this.isPomodoroVisible = false;
-        if (this.pomodoroToggleBtn) this.pomodoroToggleBtn.classList.remove("is-active");
-        await this.renderTaskList();
+    async togglePomodoroWindow() {
+        if (this.pomodoroWindow) {
+            this.pomodoroWindow.close();
+            return;
+        }
+        await this.openPomodoroWindow();
     }
 
-    async openPomodoroPanelAndRevealLeaf() {
-        this.isPomodoroVisible = true;
-        await this.renderTaskList();
-        try {
-            if (this.app?.workspace && this.leaf) this.app.workspace.revealLeaf(this.leaf);
-        } catch (e) { }
+    /** 同步标题栏番茄钟按钮的选中态与提示文案。 */
+    private updatePomodoroToggleState() {
+        const btn = this.pomodoroToggleBtn;
+        if (!btn) return;
+        const isOpen = !!this.pomodoroWindow;
+        btn.classList.toggle("is-active", isOpen);
+        btn.setAttribute("aria-label", isOpen ? this.t("taskView.hidePomodoro") : this.t("taskView.showPomodoro"));
     }
 
     async startPomodoro() {
         if (this.pomodoroState.isRunning) return;
         if (this.pomodoroState.remainingSeconds <= 0) this.resetPomodoroPhase(this.pomodoroState.phase);
+        // A fresh focus session (not a resume after pause) is broadcast so
+        // integration plugins can log it in the current note.
+        const isNewFocusSession = this.pomodoroState.phase === "focus"
+            && this.pomodoroState.remainingSeconds === this.pomodoroState.durationSeconds;
         this.pomodoroState.isRunning = true;
         this.isPomodoroDurationPickerVisible = false;
         this.isPomodoroCustomInputVisible = false;
@@ -568,6 +585,10 @@ export class TaskView extends ItemView {
         await this.startPomodoroBackgroundSound().catch(() => { });
         this.renderPomodoroPanel();
         this.updatePomodoroUI();
+        if (isNewFocusSession) {
+            const minutes = Math.max(1, Math.round(this.pomodoroState.durationSeconds / 60));
+            this.plugin.emitPomodoroStartedEvent(minutes);
+        }
     }
 
     pausePomodoro() {
@@ -624,7 +645,7 @@ export class TaskView extends ItemView {
             this.resetPomodoroPhase("focus");
             new Notice(this.t("pomodoro.breakDone"));
         }
-        await this.openPomodoroPanelAndRevealLeaf();
+        await this.openPomodoroWindow();
         this.updatePomodoroUI();
     }
 
@@ -891,14 +912,16 @@ export class TaskView extends ItemView {
         return buffer;
     }
 
-    renderPomodoroPanel() {
-        if (!this.pomodoroHostEl) return;
-        this.pomodoroHostEl.empty();
+    renderPomodoroPanel(container: HTMLElement | null = this.pomodoroWindow?.contentEl ?? null) {
+        if (!container) {
+            this.pomodoroElements = {};
+            return;
+        }
+        container.empty();
         this.pomodoroElements = {};
-        if (!this.isPomodoroVisible) return;
         this.getPomodoroSettings();
         const stats = this.getTodayPomodoroStats();
-        const panel = this.pomodoroHostEl.createDiv("dida-pomodoro-panel");
+        const panel = container.createDiv("dida-pomodoro-panel");
         const summary = panel.createDiv("dida-pomodoro-summary");
         summary.textContent = this.t("pomodoro.todaySummary", { sessions: stats.sessions || 0, minutes: stats.minutes || 0 });
 
@@ -1290,6 +1313,8 @@ export class TaskView extends ItemView {
         this.closeTaskContextMenu();
         this.closeComposerMenu();
         this.closeComposerTagMenu();
+        this.pomodoroWindow?.close();
+        this.pomodoroWindow = null;
         this.clearPomodoroInterval();
         this.stopPomodoroBackgroundSound();
         this.pomodoroState.isRunning = false;
@@ -2353,15 +2378,7 @@ export class TaskView extends ItemView {
             this.viewMode = "task";
         }
 
-        if (this.isPomodoroVisible && (Platform.isMobile || this.plugin.settings.showPomodoroEntry === false)) {
-            await this.exitPomodoroPanel();
-        }
-
         container.removeClass("dida-calendar-grid-layout");
-
-        if (this.isPomodoroVisible && options && options.preserveSearch) {
-            options = {};
-        }
 
         if (options && options.preserveSearch) {
             const existingList = container.querySelector(".dida-task-list") as HTMLElement;
@@ -2396,9 +2413,7 @@ export class TaskView extends ItemView {
                 viewToggleBtn.setAttribute("aria-label", this.t("taskView.switchToTimeBlock"));
             }
             viewToggleBtn.onclick = async () => {
-                if (this.isPomodoroVisible) {
-                    await this.exitPomodoroPanel();
-                } else if (this.viewMode === "note") {
+                if (this.viewMode === "note") {
                     this.viewMode = "task";
                     this.renderTaskList();
                 } else {
@@ -2451,11 +2466,7 @@ export class TaskView extends ItemView {
                 setIconElement(timelineBtn, "calendar-check");
                 timelineBtn.setAttribute("aria-label", this.t("taskView.openTimeline"));
                 timelineBtn.onclick = async () => {
-                    if (this.isPomodoroVisible) {
-                        await this.exitPomodoroPanel();
-                    } else {
-                        this.plugin.showTimelineView();
-                    }
+                    this.plugin.showTimelineView();
                 };
             }
 
@@ -2466,11 +2477,7 @@ export class TaskView extends ItemView {
                 setIconElement(quadrantBtn, "layout-grid");
                 quadrantBtn.setAttribute("aria-label", this.t("taskView.openQuadrant"));
                 quadrantBtn.onclick = async () => {
-                    if (this.isPomodoroVisible) {
-                        await this.exitPomodoroPanel();
-                    } else {
-                        this.plugin.showQuadrantView();
-                    }
+                    this.plugin.showQuadrantView();
                 };
             }
 
@@ -2479,29 +2486,14 @@ export class TaskView extends ItemView {
                     cls: "dida-timeline-btn dida-pomodoro-toggle-btn"
                 });
                 setIconElement(pomodoroToggleBtn, "circle-star");
-                pomodoroToggleBtn.setAttribute("aria-label", this.isPomodoroVisible ? this.t("taskView.pomodoroModeHint") : this.t("taskView.showPomodoro"));
-                pomodoroToggleBtn.disabled = this.isPomodoroVisible;
-                if (this.isPomodoroVisible) {
-                    pomodoroToggleBtn.classList.add("is-locked");
-                } else {
-                    pomodoroToggleBtn.addEventListener("click", async () => {
-                        await this.togglePomodoroPanel();
-                    });
-                }
+                pomodoroToggleBtn.addEventListener("click", () => {
+                    void this.togglePomodoroWindow();
+                });
                 this.pomodoroToggleBtn = pomodoroToggleBtn;
             } else {
                 this.pomodoroToggleBtn = null;
             }
-
-            this.pomodoroHostEl = container.createDiv("dida-pomodoro-host");
-            this.renderPomodoroPanel();
-            if (this.pomodoroToggleBtn) {
-                this.pomodoroToggleBtn.classList.toggle("is-active", this.isPomodoroVisible);
-            }
-            if (this.isPomodoroVisible) {
-                taskListContainer = container.createDiv("dida-task-list dida-pomodoro-only-view");
-                return;
-            }
+            this.updatePomodoroToggleState();
 
             taskListContainer = container.createDiv("dida-task-list");
         }

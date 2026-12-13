@@ -1,8 +1,19 @@
 import { DidaTask } from "./types";
 
-/** Event names consumed by To-Do to Done Mover (Indent). */
+/**
+ * Integration event names. They are broadcast on the workspace (see
+ * `DidaSyncPlugin.broadcastEvent`) and consumed by companion plugins such as
+ * To-Do to Done Mover (Indent). Every payload carries a `version` so receivers
+ * can validate it before use.
+ */
 export const DIDASYNC_TASK_COMPLETED_EVENT = "dida-sync:task-completed";
 export const DIDASYNC_TASK_UNCOMPLETED_EVENT = "dida-sync:task-uncompleted";
+export const DIDASYNC_POMODORO_STARTED_EVENT = "dida-sync:pomodoro-started";
+
+/** Shared envelope for every event DidaSync broadcasts. */
+export interface DidaSyncEvent {
+    version: 1;
+}
 
 /** A completed task tree, mirroring the external integration contract. */
 export interface CompletedTaskNode {
@@ -24,6 +35,24 @@ export interface DidaTaskCompletedEvent {
 export interface DidaTaskUncompletedEvent {
     version: 1;
     didaId: string;
+}
+
+/** Broadcast when a fresh focus session starts (not on resume). */
+export interface DidaPomodoroStartedEvent {
+    version: 1;
+    /** Focus session length in minutes. */
+    minutes: number;
+    /** ISO timestamp of when the session started. */
+    startedTime: string;
+}
+
+/** Builds the payload for a started focus session. */
+export function buildPomodoroStartedEvent(minutes: number, startedAt: Date = new Date()): DidaPomodoroStartedEvent {
+    return {
+        version: 1,
+        minutes: Math.max(1, Math.round(Number(minutes) || 0)),
+        startedTime: startedAt.toISOString()
+    };
 }
 
 const MAX_DEPTH = 8;
