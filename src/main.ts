@@ -20,6 +20,7 @@ import { ProjectRenameModal } from './modals/ProjectRenameModal';
 import { TaskNoteSyncModal } from './modals/TaskNoteSyncModal';
 import { TaskSuggestionPopup } from './modals/TaskSuggestionPopup';
 import { TimelineViewModal } from './modals/TimelineViewModal';
+import { QuadrantViewModal } from './modals/QuadrantViewModal';
 import { SyncFailureModal } from './modals/SyncFailureModal';
 import { SyncDeletionReviewModal } from './modals/SyncDeletionReviewModal';
 import { DidaSyncSettingTab } from './settings/DidaSyncSettingTab';
@@ -269,6 +270,9 @@ export default class DidaSyncPlugin extends Plugin {
         this.timelineRibbonIconEl = this.addRibbonIcon("calendar-check", this.t("cmd.ribbonTimeline"), () => {
             this.showTimelineView();
         });
+        this.addRibbonIcon("layout-grid", this.t("cmd.ribbonQuadrant"), () => {
+            this.showQuadrantView();
+        });
         this.updateOptionalEntryVisibility();
         this.addRibbonIcon("list-plus", this.t("cmd.ribbonNotes"), () => {
             this.showTaskNoteSyncModal();
@@ -303,6 +307,14 @@ export default class DidaSyncPlugin extends Plugin {
             name: this.t('cmd.showTimeline'),
             callback: () => {
                 this.showTimelineView();
+            }
+        });
+
+        this.addCommand({
+            id: 'show-quadrant-view',
+            name: this.t('cmd.showQuadrant'),
+            callback: () => {
+                this.showQuadrantView();
             }
         });
 
@@ -2468,6 +2480,20 @@ export default class DidaSyncPlugin extends Plugin {
                 }
             } catch (e) { }
             new TimelineViewModal(this.app, this).open();
+        } else {
+            this.checkPluginStatusAndNotify();
+        }
+    }
+
+    showQuadrantView() {
+        if (this.isPluginActivated) {
+            try {
+                if (typeof navigator !== "undefined" && navigator && navigator.onLine === false) {
+                    new Notice(this.t("notice.quadrantOffline"));
+                    return;
+                }
+            } catch (e) { }
+            new QuadrantViewModal(this.app, this).open();
         } else {
             this.checkPluginStatusAndNotify();
         }

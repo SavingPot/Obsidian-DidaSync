@@ -1,56 +1,37 @@
-import { Notice, setTooltip } from "obsidian";
+import { Notice } from "obsidian";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
-import { setIconElement } from "../utils";
 import { DIDA_TASK_STATUS_ABANDONED } from "../taskStatus";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
+import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
 import type { TaskView } from "./TaskView";
-
-type MenuItemOptions = {
-    icon?: string;
-    label: string;
-    onClick?: () => void | Promise<void>;
-    danger?: boolean;
-    disabled?: boolean;
-    checked?: boolean;
-    submenu?: "move" | "focus";
-};
 
 type QuickDateKind = "today" | "tomorrow" | "nextWeek" | "clear";
 
 /**
  * 任务列表右键浮层菜单。
  *
- * 主菜单必须是自定义 DOM（而不是 Obsidian 的 Menu），因为顶部需要日期图标行
- * 和彩色优先级旗标行。浮层挂在 document.body 上，避免被列表的 overflow 裁剪。
+ * 需要自定义 DOM（而不是 Obsidian 的 Menu），因为顶部有日期图标行和彩色优先级旗标行。
+ * 骨架（浮层定位 / 二级菜单 / 关闭与键盘）来自 `TaskMenuBase`，与创建任务输入框菜单共用。
  */
-export class TaskContextMenu {
-    private rootEl: HTMLElement | null = null;
-    private submenuEl: HTMLElement | null = null;
-    private pointerHandler: ((event: PointerEvent) => void) | null = null;
-    private keyHandler: ((event: KeyboardEvent) => void) | null = null;
-    private scrollHandler: ((event: Event) => void) | null = null;
-    private resizeHandler: (() => void) | null = null;
-
+export class TaskContextMenu extends TaskMenuBase {
     constructor(
         private view: TaskView,
         private task: DidaTask,
         private taskItem: HTMLElement
-    ) {}
+    ) {
+        super();
+    }
 
     private t(key: MessageKey, params?: MessageParams): string {
         return this.view.plugin.t(key, params);
     }
 
     openAt(event: MouseEvent): void {
-        this.close();
-        const root = document.body.createDiv("dida-task-context-menu");
-        root.setAttribute("role", "menu");
-        root.tabIndex = -1;
-        this.rootEl = root;
+        const root = this.createRoot("dida-task-context-menu");
 
         this.renderDateSection(root);
         this.renderPrioritySection(root);
@@ -107,22 +88,14 @@ export class TaskContextMenu {
             onClick: () => this.deleteTask()
         });
 
-        this.positionAtCursor(root, event);
-        this.bindGlobalEvents(root);
-        root.focus({ preventScroll: true });
-    }
-
-    close(): void {
-        this.closeSubmenu();
-        this.unbindGlobalEvents();
-        this.rootEl?.remove();
-        this.rootEl = null;
+        this.placeAtPoint(root, event.clientX, event.clientY);
+        this.activateRoot(root);
     }
 
     // ---------------------------------------------------------------- sections
 
     private renderDateSection(root: HTMLElement): void {
-        root.createDiv({ cls: "dida-task-context-menu-label", text: this.t("taskContextMenu.date") });
+        this.addLabel(root, this.t("taskContextMenu.date"));
         const row = root.createDiv("dida-task-context-quick-row");
         row.addEventListener("pointerenter", () => this.closeSubmenu());
 
@@ -140,7 +113,7 @@ export class TaskContextMenu {
     }
 
     private renderPrioritySection(root: HTMLElement): void {
-        root.createDiv({ cls: "dida-task-context-menu-label", text: this.t("taskContextMenu.priority") });
+        this.addLabel(root, this.t("taskContextMenu.priority"));
         const row = root.createDiv("dida-task-context-quick-row");
         row.addEventListener("pointerenter", () => this.closeSubmenu());
 
@@ -159,139 +132,34 @@ export class TaskContextMenu {
         });
     }
 
-    private addIconButton(
-        parent: HTMLElement,
-        icon: string,
-        label: string,
-        active: boolean,
-        onClick: () => void
-    ): HTMLButtonElement {
-        const btn = parent.createEl("button", { cls: "dida-task-context-icon-btn" });
-        btn.type = "button";
-        btn.setAttribute("aria-label", label);
-        // 用 Obsidian 自己的 tooltip（aria-label + 主题样式），不要用浏览器原生 title。
-        setTooltip(btn, label);
-        if (active) btn.addClass("is-active");
-        setIconElement(btn, icon as any);
-        btn.onclick = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onClick();
-        };
-        return btn;
-    }
-
-    private addMenuItem(parent: HTMLElement, options: MenuItemOptions): HTMLElement {
-        const item = parent.createDiv("dida-task-context-menu-item");
-        item.setAttribute("role", "menuitem");
-        item.tabIndex = -1;
-        if (options.danger) item.addClass("is-danger");
-        if (options.disabled) item.addClass("is-disabled");
-
-        if (options.icon) {
-            const iconEl = item.createSpan({ cls: "dida-task-context-menu-icon" });
-            setIconElement(iconEl, options.icon as any);
-        }
-        item.createSpan({ cls: "dida-task-context-menu-text", text: options.label });
-
-        if (options.checked) {
-            const check = item.createSpan({ cls: "dida-task-context-menu-check" });
-            setIconElement(check, "check");
-        }
-        if (options.submenu) {
-            item.dataset.submenu = options.submenu;
-            const chevron = item.createSpan({ cls: "dida-task-context-menu-chevron" });
-            setIconElement(chevron, "chevron-right");
-        }
-
-        if (options.disabled) return item;
-
-        const inSubmenu = parent === this.submenuEl;
-        if (options.submenu) {
-            item.addEventListener("pointerenter", () => this.openSubmenu(item, options.submenu!));
-            item.onclick = (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                this.openSubmenu(item, options.submenu!);
-            };
-        } else {
-            item.addEventListener("pointerenter", () => {
-                if (!inSubmenu) this.closeSubmenu();
-            });
-            item.onclick = async (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                await options.onClick?.();
-            };
-        }
-        return item;
-    }
-
-    private addSeparator(parent: HTMLElement): void {
-        const separator = parent.createDiv("dida-task-context-menu-separator");
-        separator.addEventListener("pointerenter", () => this.closeSubmenu());
-    }
-
     // ---------------------------------------------------------------- submenu
 
-    private closeSubmenu(): void {
-        this.submenuEl?.remove();
-        this.submenuEl = null;
-    }
-
-    private openSubmenu(anchor: HTMLElement, kind: "move" | "focus"): void {
-        if (this.submenuEl?.dataset.kind === kind) return;
-        this.closeSubmenu();
-        const submenu = document.body.createDiv("dida-task-context-submenu");
-        submenu.setAttribute("role", "menu");
-        submenu.dataset.kind = kind;
-        this.submenuEl = submenu;
-
+    protected buildSubmenu(kind: string, submenu: HTMLElement): void {
         if (kind === "move") this.buildMoveSubmenu(submenu);
-        else this.buildFocusSubmenu(submenu);
-
-        const rect = anchor.getBoundingClientRect();
-        const subRect = submenu.getBoundingClientRect();
-        let left = rect.right + 4;
-        if (left + subRect.width > window.innerWidth - 8) left = rect.left - subRect.width - 4;
-        let top = rect.top - 4;
-        if (top + subRect.height > window.innerHeight - 8) top = window.innerHeight - subRect.height - 8;
-        submenu.style.left = `${Math.max(8, left)}px`;
-        submenu.style.top = `${Math.max(8, top)}px`;
+        else if (kind === "focus") this.buildFocusSubmenu(submenu);
     }
 
     private buildMoveSubmenu(submenu: HTMLElement): void {
-        const currentId = this.task.projectId || "inbox";
-        const projects = this.view.plugin.getAvailableProjectConfigs();
-        if (projects.length === 0) {
-            this.addMenuItem(submenu, {
-                label: this.t("taskContextMenu.parentPickerEmpty"),
-                disabled: true
-            });
-            return;
-        }
-        projects.forEach((project) => {
-            const isCurrent = project.id === currentId;
-            this.addMenuItem(submenu, {
-                icon: this.view.plugin.getProjectIconName(project.id, project.name),
-                label: this.view.plugin.getProjectDisplayName(project.name),
-                checked: isCurrent,
-                disabled: isCurrent,
-                onClick: async () => {
-                    const index = this.resolveIndexOrNotify();
-                    if (index === -1) return;
-                    const liveTask = this.view.plugin.settings.tasks[index];
-                    if (!liveTask) return;
-                    this.close();
-                    try {
-                        await this.view.plugin.moveTaskToProject(liveTask, project.id);
-                        new Notice(this.t("taskContextMenu.movedTo", { name: this.view.plugin.getProjectDisplayName(project.name) }));
-                        this.view.renderTaskList();
-                    } catch (error: any) {
-                        new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
-                    }
+        addProjectMenuItems(this, submenu, {
+            projects: this.view.plugin.getAvailableProjectConfigs(),
+            currentProjectId: this.task.projectId || "inbox",
+            emptyLabel: this.t("taskContextMenu.parentPickerEmpty"),
+            getLabel: (project) => this.view.plugin.getProjectDisplayName(project.name),
+            getIcon: (project) => this.view.plugin.getProjectIconName(project.id, project.name),
+            onSelect: async (project) => {
+                const index = this.resolveIndexOrNotify();
+                if (index === -1) return;
+                const liveTask = this.view.plugin.settings.tasks[index];
+                if (!liveTask) return;
+                this.close();
+                try {
+                    await this.view.plugin.moveTaskToProject(liveTask, project.id);
+                    new Notice(this.t("taskContextMenu.movedTo", { name: this.view.plugin.getProjectDisplayName(project.name) }));
+                    this.view.renderTaskList();
+                } catch (error: any) {
+                    new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
                 }
-            });
+            }
         });
     }
 
@@ -515,99 +383,6 @@ export class TaskContextMenu {
         if (!window.confirm(this.t("taskContextMenu.deleteConfirm"))) return;
         this.close();
         await this.view.deleteTask(index);
-    }
-
-    // ---------------------------------------------------------------- layout
-
-    private positionAtCursor(root: HTMLElement, event: MouseEvent): void {
-        const margin = 8;
-        const rect = root.getBoundingClientRect();
-        let left = event.clientX;
-        let top = event.clientY;
-        if (left + rect.width > window.innerWidth - margin) left = window.innerWidth - rect.width - margin;
-        if (top + rect.height > window.innerHeight - margin) top = Math.max(margin, event.clientY - rect.height);
-        root.style.left = `${Math.max(margin, left)}px`;
-        root.style.top = `${Math.max(margin, top)}px`;
-    }
-
-    // ---------------------------------------------------------------- events
-
-    private bindGlobalEvents(root: HTMLElement): void {
-        this.pointerHandler = (event) => {
-            const target = event.target as Node | null;
-            if (!target) return;
-            if (root.contains(target) || this.submenuEl?.contains(target)) return;
-            this.close();
-        };
-        this.keyHandler = (event) => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                if (this.submenuEl) this.closeSubmenu();
-                else this.close();
-                return;
-            }
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                this.moveFocus(event.key === "ArrowDown" ? 1 : -1);
-                return;
-            }
-            if (event.key === "ArrowRight") {
-                const active = document.activeElement as HTMLElement | null;
-                const kind = active?.dataset?.submenu as "move" | "focus" | undefined;
-                if (active && kind) {
-                    event.preventDefault();
-                    this.openSubmenu(active, kind);
-                }
-                return;
-            }
-            if (event.key === "ArrowLeft") {
-                if (this.submenuEl) {
-                    event.preventDefault();
-                    this.closeSubmenu();
-                }
-                return;
-            }
-            if (event.key === "Enter" || event.key === " ") {
-                const active = document.activeElement as HTMLElement | null;
-                if (active?.classList.contains("dida-task-context-menu-item")) {
-                    event.preventDefault();
-                    active.click();
-                }
-            }
-        };
-        this.scrollHandler = (event) => {
-            const target = event.target as Node | null;
-            if (target && (root.contains(target) || this.submenuEl?.contains(target))) return;
-            this.close();
-        };
-        this.resizeHandler = () => this.close();
-
-        document.addEventListener("pointerdown", this.pointerHandler, true);
-        document.addEventListener("keydown", this.keyHandler, true);
-        window.addEventListener("scroll", this.scrollHandler, true);
-        window.addEventListener("resize", this.resizeHandler);
-    }
-
-    private unbindGlobalEvents(): void {
-        if (this.pointerHandler) document.removeEventListener("pointerdown", this.pointerHandler, true);
-        if (this.keyHandler) document.removeEventListener("keydown", this.keyHandler, true);
-        if (this.scrollHandler) window.removeEventListener("scroll", this.scrollHandler, true);
-        if (this.resizeHandler) window.removeEventListener("resize", this.resizeHandler);
-        this.pointerHandler = null;
-        this.keyHandler = null;
-        this.scrollHandler = null;
-        this.resizeHandler = null;
-    }
-
-    private moveFocus(delta: number): void {
-        const scope = this.submenuEl || this.rootEl;
-        const items = Array.from(scope?.querySelectorAll<HTMLElement>(".dida-task-context-menu-item:not(.is-disabled)") || []);
-        if (items.length === 0) return;
-        const current = items.indexOf(document.activeElement as HTMLElement);
-        const next = current === -1
-            ? (delta > 0 ? 0 : items.length - 1)
-            : (current + delta + items.length) % items.length;
-        items[next].focus({ preventScroll: true });
     }
 
     // ---------------------------------------------------------------- dates

@@ -14,6 +14,7 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { getTagColorClass } from '../tagColor';
+import { getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
@@ -1300,32 +1301,10 @@ export class TaskView extends ItemView {
     }
 
     taskMatchesCurrentFilters(task: DidaTask, projectName: string) {
-        if (this.dateFilter) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            const taskDate = task.startDate ? new Date(task.startDate) : null;
-            if (taskDate) taskDate.setHours(0, 0, 0, 0);
-
-            let show = false;
-            if (this.dateFilter === "overdue") {
-                show = !!(taskDate && taskDate < today);
-            } else if (this.dateFilter === "today") {
-                const includeOverdue = this.plugin.settings.includeOverdueInTodayFilter !== false;
-                show = !!(taskDate && (taskDate.getTime() === today.getTime() || (includeOverdue && taskDate < today)));
-            } else if (this.dateFilter === "tomorrow") {
-                const tomorrow = new Date(today);
-                tomorrow.setDate(tomorrow.getDate() + 1);
-                show = !!(taskDate && taskDate.getTime() === tomorrow.getTime());
-            } else if (this.dateFilter === "next3days") {
-                const next3 = new Date(today);
-                next3.setDate(next3.getDate() + 2);
-                show = !!(taskDate && taskDate >= today && taskDate <= next3);
-            } else if (this.dateFilter === "next7days") {
-                const next7 = new Date(today);
-                next7.setDate(next7.getDate() + 6);
-                show = !!(taskDate && taskDate >= today && taskDate <= next7);
-            }
-            if (!show) return false;
+        if (!taskMatchesDateFilter(task, this.dateFilter, {
+            includeOverdueInToday: this.plugin.settings.includeOverdueInTodayFilter !== false
+        })) {
+            return false;
         }
 
         if (this.searchQuery && this.searchQuery.trim()) {
@@ -1542,13 +1521,7 @@ export class TaskView extends ItemView {
                 { label: this.t("completed.last30"), value: "last30" },
                 { label: this.t("completed.last90"), value: "last90" }
             ]
-            : [
-                { label: this.t("taskView.quickDateFilter.all"), value: "" },
-                { label: this.t("taskView.quickDateFilter.today"), value: "today" },
-                { label: this.t("taskView.quickDateFilter.tomorrow"), value: "tomorrow" },
-                { label: this.t("taskView.quickDateFilter.next3days"), value: "next3days" },
-                { label: this.t("taskView.quickDateFilter.next7days"), value: "next7days" }
-            ];
+            : getTaskDateFilterTabOptions((key) => this.t(key));
         const activeValue = isCompleted ? this.completedDateFilter : (this.dateFilter || "");
         options.forEach((option) => {
             const btn = tabs.createEl("button", {
@@ -1727,18 +1700,14 @@ export class TaskView extends ItemView {
                 };
                 updateProjectButton();
                 projectBtn.onclick = () => {
-                    this.showToggleMenu(projectBtn, menu => {
-                        menu.setUseNativeMenu(false);
-                        availableProjects.forEach(project => {
-                            menu.addItem(item => item
-                                .setTitle(this.plugin.getProjectDisplayName(project.name))
-                                .setIcon(this.plugin.getProjectIconName(project.id, project.name))
-                                .setChecked(project.id === this.taskComposerProjectId)
-                                .onClick(() => {
-                                    this.taskComposerProjectId = project.id;
-                                    updateProjectButton();
-                                }));
-                        });
+                    if (this.composerMenu) {
+                        this.closeComposerMenu();
+                        return;
+                    }
+                    this.openComposerMenu(projectBtn, availableProjects, {
+                        sections: { priority: false, project: true, tags: false },
+                        inlineProject: true,
+                        onProjectChange: updateProjectButton
                     });
                 };
             }
@@ -1830,6 +1799,46 @@ export class TaskView extends ItemView {
                     }
                 ).open();
             };
+
+            // 详细样式：优先级按钮（旗帜颜色与右键菜单一致）。
+            if (!isCompactComposer) {
+                const priorityBtn = composerActions.createEl("button", { cls: "dida-task-composer-priority" });
+                priorityBtn.type = "button";
+                const getComposerPriorityLabel = () => {
+                    switch (this.taskComposerPriority) {
+                        case 5: return this.t("taskContextMenu.priorityHigh");
+                        case 3: return this.t("taskContextMenu.priorityMedium");
+                        case 1: return this.t("taskContextMenu.priorityLow");
+                        default: return this.t("taskContextMenu.priorityNone");
+                    }
+                };
+                const updatePriorityButton = () => {
+                    const priority = this.taskComposerPriority;
+                    priorityBtn.empty();
+                    setIconElement(priorityBtn, "flag");
+                    priorityBtn.removeClass("is-priority-high", "is-priority-medium", "is-priority-low", "is-priority-none");
+                    priorityBtn.addClass(priority === 5
+                        ? "is-priority-high"
+                        : priority === 3
+                            ? "is-priority-medium"
+                            : priority === 1
+                                ? "is-priority-low"
+                                : "is-priority-none");
+                    priorityBtn.setAttribute("aria-label", `${this.t("taskContextMenu.priority")}: ${getComposerPriorityLabel()}`);
+                };
+                updatePriorityButton();
+                priorityBtn.onclick = () => {
+                    if (this.composerMenu) {
+                        this.closeComposerMenu();
+                        return;
+                    }
+                    this.openComposerMenu(priorityBtn, availableProjects, {
+                        sections: { priority: true, project: false, tags: false },
+                        onPriorityChange: updatePriorityButton
+                    });
+                };
+                composerActions.insertBefore(priorityBtn, projectBtn);
+            }
 
             let submitBtn: HTMLButtonElement | null = null;
             const submitTask = async () => {
@@ -2446,6 +2455,21 @@ export class TaskView extends ItemView {
                         await this.exitPomodoroPanel();
                     } else {
                         this.plugin.showTimelineView();
+                    }
+                };
+            }
+
+            if (!Platform.isMobile) {
+                const quadrantBtn = headerControls.createEl("button", {
+                    cls: "dida-timeline-btn dida-quadrant-toggle-btn"
+                });
+                setIconElement(quadrantBtn, "layout-grid");
+                quadrantBtn.setAttribute("aria-label", this.t("taskView.openQuadrant"));
+                quadrantBtn.onclick = async () => {
+                    if (this.isPomodoroVisible) {
+                        await this.exitPomodoroPanel();
+                    } else {
+                        this.plugin.showQuadrantView();
                     }
                 };
             }
@@ -4746,19 +4770,33 @@ export class TaskView extends ItemView {
         menu.openAt(event);
     }
 
-    openComposerMenu(anchor: HTMLElement, projects: Array<{ id: string; name: string }>) {
+    openComposerMenu(
+        anchor: HTMLElement,
+        projects: Array<{ id: string; name: string }>,
+        options?: {
+            sections?: { priority?: boolean; project?: boolean; tags?: boolean };
+            /** 分类直接铺在菜单根层（详细输入框的文件夹按钮用）。 */
+            inlineProject?: boolean;
+            onPriorityChange?: (priority: number) => void;
+            onProjectChange?: (projectId: string) => void;
+        }
+    ) {
         this.closeComposerMenu();
         const menu = new TaskComposerMenu({
             plugin: this.plugin,
             anchor,
             projects,
+            sections: options?.sections,
+            inlineProject: options?.inlineProject,
             getPriority: () => this.taskComposerPriority,
             onPriorityChange: (priority) => {
                 this.taskComposerPriority = priority;
+                options?.onPriorityChange?.(priority);
             },
             getProjectId: () => this.taskComposerProjectId,
             onProjectChange: (projectId) => {
                 this.taskComposerProjectId = projectId;
+                options?.onProjectChange?.(projectId);
             },
             getTags: () => this.taskComposerTags,
             onTagsChange: (tags) => {
@@ -5008,21 +5046,6 @@ export class TaskView extends ItemView {
         return lastClosed.anchor === anchor && now - lastClosed.at < 400;
     }
 
-    /**
-     * 弹出菜单的开关：点击同一个锚点第二次时只关闭，不再重开。
-     * Obsidian 的菜单在点击外部时会先自行关闭并触发 onHide，
-     * 因此用一个很短的时间窗把“关掉它的那一次点击”识别出来。
-     */
-    private showToggleMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
-        if (this.shouldSkipReopen(anchor)) return;
-        const menu = new Menu();
-        build(menu);
-        menu.onHide(() => {
-            this.lastPopupClose = { anchor, at: Date.now() };
-        });
-        const rect = anchor.getBoundingClientRect();
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
-    }
 
     private applyPriorityClass(element: HTMLElement, priority: number) {
         element.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
