@@ -16,6 +16,7 @@ const {
     compareVersions,
     compareProjectGroups,
     translateRepeatFlag,
+    isStatutoryRepeatFlag,
     safeDecode,
     formatCompletedTime,
     normalizeRemoteCompletedTime,
@@ -53,6 +54,12 @@ assert.deepEqual(translateRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=OFFICI
 assert.deepEqual(translateRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=0", "zh"), { label: "艾宾浩斯记忆法", icon: "repeat" });
 assert.deepEqual(translateRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=3", "en"), { label: "Ebbinghaus", icon: "repeat" });
 assert.deepEqual(translateRepeatFlag("ERULE:NAME=CUSTOM;BYDATE=20260325,20260330", "en"), { label: "Repeat", icon: "repeat" });
+assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=HOLIDAY,WEEKEND"), true);
+assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=OFFICIAL_WORKDAY"), true);
+assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1"), false);
+assert.equal(isStatutoryRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=0"), false);
+assert.equal(isStatutoryRepeatFlag(""), false);
+assert.equal(isStatutoryRepeatFlag(null), false);
 assert.equal(
     compareProjectGroups(
         { name: "空项目", taskCount: 0 },

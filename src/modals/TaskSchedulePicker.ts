@@ -195,7 +195,7 @@ export class TaskSchedulePicker {
     activeEnd: "start" | "end" = "start";
     repeatButton: HTMLButtonElement | null = null;
     repeatLabel: HTMLElement | null = null;
-    /** 日期模式下的「时间」行：点开时间浮层，选「全天」或具体时刻。 */
+    /** 日期模式下的「时间」行：点开时间浮层选具体时刻；不选即为全天。 */
     dateTimeRow: HTMLButtonElement | null = null;
     dateTimeLabel: HTMLElement | null = null;
 
@@ -535,35 +535,34 @@ export class TaskSchedulePicker {
 
     private renderTimeList(popover: HTMLElement, which: "start" | "end"): void {
         const list = popover.createDiv("dida-schedule-time-list");
-        if (this.state.mode === "date") {
-            // 日期模式下没有「全天」开关，把「全天」放进时间列表顶部。
-            const allDayItem = list.createEl("button", { cls: "dida-schedule-time-item" });
-            allDayItem.createSpan({ cls: "dida-schedule-time-item-label", text: this.t("schedule.allDay") });
-            if (this.state.isAllDay) {
-                allDayItem.addClass("is-selected");
-                const check = allDayItem.createSpan({ cls: "dida-schedule-time-item-check" });
-                setIconElement(check, "check");
-            }
-            allDayItem.onclick = () => {
-                setTaskScheduleAllDay(this.state, true);
-                this.updateVisibility();
-                this.closePopover();
-            };
-        }
         const current = which === "start" ? this.state.startMinutes : this.state.endMinutes;
         const limit = which === "start" || this.state.mode === "date" ? 1425 : 1440;
         for (let minutes = 0; minutes <= limit; minutes += TASK_SCHEDULE_STEP_MINUTES) {
             const item = list.createEl("button", { cls: "dida-schedule-time-item" });
             item.createSpan({ cls: "dida-schedule-time-item-label", text: this.formatTime(minutes) });
-            if (minutes === current) {
+            // 日期模式下「全天」= 不设置具体时刻：只有一个勾，且全天时整个列表都不勾。
+            const selected = this.state.mode === "date"
+                ? !this.state.isAllDay && minutes === this.state.endMinutes
+                : minutes === current;
+            if (selected) {
                 item.addClass("is-selected");
                 const check = item.createSpan({ cls: "dida-schedule-time-item-check" });
                 setIconElement(check, "check");
             }
             item.onclick = () => {
-                if (which === "start") setTaskScheduleStartMinutes(this.state, minutes);
-                else setTaskScheduleEndMinutes(this.state, minutes);
-                if (this.state.mode === "date") setTaskScheduleAllDay(this.state, false);
+                if (this.state.mode === "date") {
+                    // 再点一次已选时刻 = 取消时间，回到全天。
+                    if (!this.state.isAllDay && minutes === this.state.endMinutes) {
+                        setTaskScheduleAllDay(this.state, true);
+                    } else {
+                        setTaskScheduleEndMinutes(this.state, minutes);
+                        setTaskScheduleAllDay(this.state, false);
+                    }
+                } else if (which === "start") {
+                    setTaskScheduleStartMinutes(this.state, minutes);
+                } else {
+                    setTaskScheduleEndMinutes(this.state, minutes);
+                }
                 this.updateVisibility();
                 this.closePopover();
             };
