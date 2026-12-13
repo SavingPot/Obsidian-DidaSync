@@ -27,6 +27,9 @@
 | `src/views/TaskView.ts` | 侧边栏任务视图（列表/时间块/日历）。**约 5.3K 行，核心大文件** |
 | `src/views/DidaTimeBlockView.ts` | 时间段视图，**继承 TaskView**（viewMode=timeblock） |
 | `src/views/TaskActionMenu.ts` | `- [ ]` 行内菜单（同步到滴答/关联/日期/优先级/重复） |
+| `src/views/TaskDetailsPanel.ts` | 任务详情浮层：`TaskDetailsPopup`（外壳/定位/关闭）+ `TaskDetailsPanel`（内容），列表与时间线日历共用 |
+| `src/views/TaskComposerMenu.ts` | 创建任务输入框（简略样式）右侧箭头菜单：优先级旗帜行 + 清单子菜单 + 标签编辑 |
+| `src/views/TaskTagMenu.ts` | 标签选择浮层（复用右键菜单样式）：搜索/新建 + 已选 chip + 已有标签勾选列表 |
 | `src/modals/*` | 各类弹窗（AddTask、DatePicker、Repeat、**TimelineViewModal**、TaskNoteSync…） |
 | `src/sync/*` | 同步引擎：`UnifiedSyncEngine` 编排；`TaskSyncService` 与滴答 API 往返；Conflict/Outbox/Reconciler |
 | `src/managers/SyncManager.ts` | 核心同步门面 |
@@ -37,6 +40,7 @@
 | `src/managers/McpServerManager.ts` | MCP 服务（**桌面专用**） |
 | `src/api/DidaApiClient.ts` | Dida/TickTick HTTP API |
 | `src/taskLineFormat.ts` | `- [ ]` 行解析/生成（emoji 元数据 + `[🔗Dida](obsidian://…)` 链接） |
+| `src/tagColor.ts` | 标签颜色：按名称稳定哈希到固定色板（官方开放 API 不返回标签颜色） |
 | `src/taskTree.ts` `taskIndex.ts` `taskNoteBlock.ts` `taskNoteContext.ts` `taskNotePath.ts` `taskSchedule*.ts` `timeGrid.ts` `calendar*.ts` `completedTaskCache.ts` | 纯函数工具（有单测） |
 | `src/i18n.ts` | en + zh 文案字典（**必须成对**） |
 | `src/eventOut.ts` | 对外广播的完成/取消事件契约 |
@@ -68,6 +72,7 @@
     - 显式 `padding: 0; border: none; background: transparent; box-shadow: none;`，并给 `min-width/min-height` 防塌陷；
     - `svg`/`.svg-icon` 同时给 `width/height` 和 `flex: 0 0 auto`，否则会被 flex 压缩。
 13. **自定义浮层的 z-index 写大了会把 Obsidian tooltip 盖住**：Obsidian tooltip 是 `.tooltip { z-index: var(--layer-tooltip) }`，`--layer-tooltip = 70`（`--layer-menu = 65`）。症状是按钮有 `aria-label`/`setTooltip`、鼠标悬停毫无反应（其实 tooltip 已经渲染，只是被浮层挡住）。所以 body 级自定义浮层（右键菜单、详情浮层等）**不要写死 900/930/9999**，用层变量：菜单 `var(--layer-menu, 65)`，子菜单 `calc(var(--layer-menu, 65) + 1)`；确实要更高的浮层也保持在 `--layer-tooltip` 以下。
+14. **任务详情面板现在只有一份实现**：`src/views/TaskDetailsPanel.ts` 里的 `TaskDetailsPanel`（标题/检查项/描述/底栏内容）+ `TaskDetailsPopup`（body 级浮层外壳），`TaskView`（列表/时间块）和 `TimelineViewModal`（时间线日历）共用。宿主差异只通过 options 回调注入（`onTitleSaved` / `onProjectChanged` / `onPriorityChange` / `onScheduleChange` / `onRequestClose`），**不要再各自手写一份面板**。唯一例外是 `TaskView.toggleCompletedTaskDetails` 的只读信息浮层，它复用 `TaskDetailsPopup` 外壳但内容不同。`renderTaskList` / `renderTimelineView` 重绘前会关闭浮层（锚点行会被替换）。
 
 ## 5. 改完必做验证
 
@@ -134,3 +139,8 @@
 - 2026-12-13：§5 增加汇报格式要求：验证与部署在回复末尾一两句带过，不单独成段。
 - 2026-12-13：§4 新增两条坑：禁止 `title` 原生 tooltip，改用 `setTooltip`/`aria-label`；自定义图标按钮需用复合选择器压过 `button:not(.clickable-icon)` 并防止 `svg` 被 flex 压扁。
 - 2026-12-13：§4 新增坑 13：自定义浮层写死大 z-index 会盖住 Obsidian tooltip（`--layer-tooltip = 70`），应改用 `--layer-menu` 等层变量。
+- 2026-12-13：§4 新增坑 14：任务详情面板存在两份实现（`TaskView` / `TimelineViewModal`），改详情行为需两边同步。
+- 2026-12-13：重构任务详情：新增 `src/views/TaskDetailsPanel.ts`，`TaskView` 与 `TimelineViewModal` 共用同一份面板，且两边统一为 body 级浮层（时间线不再是行内展开）；§4 第 14 条随之改写。
+- 2026-12-13：创建任务输入框支持电脑端/移动端分别选择「简略 / 详细」；简略样式新增 `src/views/TaskComposerMenu.ts`（向下箭头打开优先级 / 分类 / 标签菜单）。
+- 2026-12-13：标签编辑改为 `src/views/TaskTagMenu.ts` 浮层（与右键菜单同风格：搜索/新建 + 已选 chip + 已有标签勾选），替换原 `TagEditorModal` 居中弹窗；详细输入框新增标签按钮。
+- 2026-12-13：标签颜色按名称本地生成（`src/tagColor.ts`，官方开放 API 只返回标签名），标签浮层与任务列表行内均显示彩色标签；README 中英文补充说明颜色来源。

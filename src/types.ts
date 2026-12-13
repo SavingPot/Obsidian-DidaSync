@@ -57,7 +57,6 @@ export interface DidaTask {
     syncPlacementError?: string;
 
     // Local-only view state (the Dida365 open API has no matching fields)
-    pinned?: boolean;      // 仅本地排序，置顶显示
     abandoned?: boolean;   // 与 status === -1 同步的本地读取缓存
 
     // Local trash archive (the Dida365 open API has no trash endpoint)
@@ -391,6 +390,12 @@ export interface DidaSyncSettings {
     defaultViewMode: "task" | "timeblock";
     defaultCalendarMode?: "day" | "week" | "month" | "year";
     defaultShowCompletedInCalendar?: boolean;
+    /** 打开任务详情时自动全选标题（移动端不生效） */
+    autoSelectTaskTitleOnOpen?: boolean;
+    /** 电脑端创建任务输入框样式：简略（矮行 + 图标）或详细（展开后显示日期/优先级/分类/标签） */
+    taskComposerStyleDesktop?: "compact" | "detailed";
+    /** 移动端创建任务输入框样式 */
+    taskComposerStyleMobile?: "compact" | "detailed";
     showTimelineEntry?: boolean;
     showPomodoroEntry?: boolean;
     hideAllDayTimeRange?: boolean;
@@ -488,6 +493,9 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     defaultViewMode: "task",
     defaultCalendarMode: "day",
     defaultShowCompletedInCalendar: false,
+    autoSelectTaskTitleOnOpen: false,
+    taskComposerStyleDesktop: "compact",
+    taskComposerStyleMobile: "detailed",
     showTimelineEntry: true,
     showPomodoroEntry: true,
     showQuickDateFilters: true,
