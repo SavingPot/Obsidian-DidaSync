@@ -1,4 +1,4 @@
-import { Notice } from "obsidian";
+import { Notice, setTooltip } from "obsidian";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
@@ -175,7 +175,8 @@ export class TaskContextMenu {
         const btn = parent.createEl("button", { cls: "dida-task-context-icon-btn" });
         btn.type = "button";
         btn.setAttribute("aria-label", label);
-        btn.setAttribute("title", label);
+        // 用 Obsidian 自己的 tooltip（aria-label + 主题样式），不要用浏览器原生 title。
+        setTooltip(btn, label);
         if (active) btn.addClass("is-active");
         setIconElement(btn, icon as any);
         btn.onclick = (event) => {

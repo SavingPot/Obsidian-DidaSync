@@ -62,6 +62,12 @@
 8. **端口/服务**：MCP 绑 `127.0.0.1:${mcpPort||35829}`（桌面专用）；OAuth 回调端口 `serverPort`（默认 `8080`）。不要改默认端口。
 9. **对外事件契约**：广播用 `eventOut.ts` 的 `dida-sync:task-completed` / `dida-sync:task-uncompleted`（payload `version: 1`）；下游依赖其结构，改结构视为 breaking，需升 `version`。
 10. **日期按时区**：按本地时区（如 `+08:00`）比较"今天"，不要用 UTC 直接判。
+11. **不要用浏览器原生 tooltip**：给元素加 `title` 弹出的是系统 tooltip（慢、无主题样式、样式和 Obsidian 不一致）。要 tooltip 就 `import { setTooltip } from "obsidian"` 后 `setTooltip(el, text)`；它内部会写 `aria-label`，所以纯无障碍标记单独用 `aria-label` 也可以。**新代码禁止 `setAttribute("title", …)`**。
+12. **自定义图标按钮会吃 Obsidian 全局按钮样式**：Obsidian 的 `button:not(.clickable-icon)` 优先级是 (0,1,1)，**高于任何单类选择器 (0,1,0)**，所以单个类名写的 `border: none / background: transparent` 会被它盖掉（表现为按钮有边框），它的大内边距还会把 flex 里的 `svg` 挤到几像素（表现为图标极小）。正确做法（见 `styles.css` 的 `.dida-task-context-icon-btn`）：
+    - 用复合选择器提权，如 `.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn`；
+    - 显式 `padding: 0; border: none; background: transparent; box-shadow: none;`，并给 `min-width/min-height` 防塌陷；
+    - `svg`/`.svg-icon` 同时给 `width/height` 和 `flex: 0 0 auto`，否则会被 flex 压缩。
+13. **自定义浮层的 z-index 写大了会把 Obsidian tooltip 盖住**：Obsidian tooltip 是 `.tooltip { z-index: var(--layer-tooltip) }`，`--layer-tooltip = 70`（`--layer-menu = 65`）。症状是按钮有 `aria-label`/`setTooltip`、鼠标悬停毫无反应（其实 tooltip 已经渲染，只是被浮层挡住）。所以 body 级自定义浮层（右键菜单、详情浮层等）**不要写死 900/930/9999**，用层变量：菜单 `var(--layer-menu, 65)`，子菜单 `calc(var(--layer-menu, 65) + 1)`；确实要更高的浮层也保持在 `--layer-tooltip` 以下。
 
 ## 5. 改完必做验证
 
@@ -126,3 +132,5 @@
 
 - 2026-12-13：重写 §6 为分支 / 提交 / 合并 / PR 工作流（开工先建分支、相关 bug 同分支修、合并与 PR 的可执行步骤），并新增本节。
 - 2026-12-13：§5 增加汇报格式要求：验证与部署在回复末尾一两句带过，不单独成段。
+- 2026-12-13：§4 新增两条坑：禁止 `title` 原生 tooltip，改用 `setTooltip`/`aria-label`；自定义图标按钮需用复合选择器压过 `button:not(.clickable-icon)` 并防止 `svg` 被 flex 压扁。
+- 2026-12-13：§4 新增坑 13：自定义浮层写死大 z-index 会盖住 Obsidian tooltip（`--layer-tooltip = 70`），应改用 `--layer-menu` 等层变量。

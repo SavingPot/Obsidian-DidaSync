@@ -7055,11 +7055,14 @@ label+.dida-project-select {
     }
 }
 
-/* 任务列表右键浮层菜单 */
+/* 任务列表右键浮层菜单
+   z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)。
+   之前写死 930 会把 tooltip（.tooltip{ z-index: var(--layer-tooltip) }）盖住，
+   表现为按钮有 aria-label 但悬停看不到任何提示。 */
 .dida-task-context-menu,
 .dida-task-context-submenu {
     position: fixed;
-    z-index: 930;
+    z-index: var(--layer-menu, 65);
     padding: 6px;
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
@@ -7078,7 +7081,7 @@ label+.dida-project-select {
 }
 
 .dida-task-context-submenu {
-    z-index: 931;
+    z-index: calc(var(--layer-menu, 65) + 1);
     min-width: 168px;
     max-width: 280px;
     max-height: 360px;
@@ -7087,21 +7090,33 @@ label+.dida-project-select {
 
 .dida-task-context-menu-label { padding: 6px 8px 2px; color: var(--text-muted); font-size: 11px; }
 
-.dida-task-context-quick-row { display: flex; align-items: center; gap: 2px; padding: 2px 4px 6px; }
+.dida-task-context-quick-row { display: flex; align-items: center; gap: 4px; padding: 2px 4px 6px; }
 
-.dida-task-context-icon-btn {
-    width: 32px; height: 28px;
+/* 日期 / 优先级快捷按钮：用 0,3,0 的复合选择器压过 Obsidian 全局 button:not(.clickable-icon)
+   （否则会拿到它的边框、内边距和阴影，内边距还会把 svg 挤扁到只有几像素）。 */
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn {
+    width: 32px; height: 32px; min-width: 32px; min-height: 32px;
+    padding: 0; margin: 0;
     display: inline-flex; align-items: center; justify-content: center;
-    border: none; border-radius: 6px; background: transparent; box-shadow: none; cursor: pointer;
+    border: none; border-radius: 6px;
+    background: transparent; box-shadow: none;
+    color: var(--text-normal);
+    cursor: pointer; box-sizing: border-box;
 }
-.dida-task-context-icon-btn:hover,
-.dida-task-context-icon-btn.is-active { background: var(--background-modifier-hover); }
-.dida-task-context-icon-btn.is-active { color: var(--interactive-accent); }
-.dida-task-context-icon-btn svg { width: 16px; height: 16px; }
-.dida-task-context-icon-btn.is-priority-high { color: #e5534b; }
-.dida-task-context-icon-btn.is-priority-medium { color: #d4a72c; }
-.dida-task-context-icon-btn.is-priority-low { color: #3b82f6; }
-.dida-task-context-icon-btn.is-priority-none { color: var(--text-muted); }
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn:hover,
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-active {
+    background: var(--background-modifier-hover);
+}
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-active { color: var(--interactive-accent); }
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn svg,
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn .svg-icon {
+    width: 18px; height: 18px; flex: 0 0 auto;
+}
+/* 优先级颜色放在 is-active 之后，选中时仍保留旗帜自身的颜色 */
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-priority-high { color: #e5534b; }
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-priority-medium { color: #d4a72c; }
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-priority-low { color: #3b82f6; }
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-priority-none { color: var(--text-muted); }
 
 .dida-task-context-menu-item {
     display: flex; align-items: center; gap: 10px;
