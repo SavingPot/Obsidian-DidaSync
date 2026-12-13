@@ -12,7 +12,7 @@ import { PersistentProjectionQueue } from "../sync/PersistentProjectionQueue";
 import { TaskRemoteSnapshotLoader } from "../sync/TaskRemoteSnapshotLoader";
 import { reconcileMissingRemoteTasks, RemoteTaskVerification, verifyMissingRemoteTask } from "../sync/RemoteTaskReconciler";
 import { DidaTask, INBOX_PROJECT_NAME, PendingPlacementOperationPayload, PendingSyncOperation, PendingSyncOperationType, SyncFailureDetail, SyncResult, SyncRunState } from "../types";
-import { ensureTaskCompletedTime, normalizeRemoteCompletedTime } from "../utils";
+import { ensureTaskCompletedTime, isStatutoryRepeatFlag, normalizeRemoteCompletedTime } from "../utils";
 import { TASK_VIEW_TYPE, TaskView } from "../views/TaskView";
 
 const REVERSE_COMPLETION_MAX_VERIFY_PER_SYNC = 20;
@@ -1108,6 +1108,7 @@ export class TaskSyncService {
         if (typeof task.repeatFlag === "string") {
             const rf = task.repeatFlag.trim();
             payload.repeatFlag = rf === "" ? "" : rf;
+            if (isStatutoryRepeatFlag(rf)) payload.repeatFrom = "2";
         }
         try {
             const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/task"), {
@@ -1181,6 +1182,7 @@ export class TaskSyncService {
             if (typeof task.repeatFlag === "string") {
                 const rf = task.repeatFlag.trim();
                 payload.repeatFlag = rf === "" ? "" : rf;
+                if (isStatutoryRepeatFlag(rf)) payload.repeatFrom = "2";
             }
             if (task.status === 2) ensureTaskCompletedTime(task);
             try {

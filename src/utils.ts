@@ -167,6 +167,12 @@ export function appendValidatedSvg(container: HTMLElement, svgMarkup: string): b
     return true;
 }
 
+// 滴答客户端只在任务 repeatFrom === "2"（从到期日期重复）时才把带 TT_SKIP 的规则识别为
+// 「法定工作日 / 法定节假日」预设；否则重复菜单勾在「自定义」、文案退化成「每天」。
+export function isStatutoryRepeatFlag(repeatFlag: string | null | undefined): boolean {
+    return typeof repeatFlag === "string" && /TT_SKIP=/i.test(repeatFlag);
+}
+
 export function translateRepeatFlag(repeatFlag: string, language: ResolvedLanguage = "en"): RepeatRuleDisplay | null {
     if (!repeatFlag || "" === repeatFlag) return null;
     const t = (key: MessageKey, params?: MessageParams) => translate(language, key, params);
