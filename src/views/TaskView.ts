@@ -1598,7 +1598,7 @@ export class TaskView extends ItemView {
             cls: "dida-search-clear-btn"
         });
         clearBtn.type = "button";
-        clearBtn.setAttribute("aria-label", this.t("taskView.cancelAdd"));
+        clearBtn.setAttribute("aria-label", this.t("taskView.clearComposerInput"));
         setIconElement(clearBtn, "x");
         clearBtn.setCssStyles({ display: "flex" });
 
@@ -1612,7 +1612,12 @@ export class TaskView extends ItemView {
         searchInput.addEventListener("input", (e: any) => {
             if (!this.isComposing) this.taskComposerTitle = (e.target as HTMLInputElement).value;
         });
-        clearBtn.addEventListener("click", () => this.resetTaskComposer());
+        // 只清空输入框（取消新增是旧版本的功能，Esc 仍然保留取消行为）
+        clearBtn.addEventListener("click", () => {
+            this.taskComposerTitle = "";
+            searchInput.value = "";
+            searchInput.focus();
+        });
 
         // 输入框固定用于创建任务，项目/日期/提交按钮始终可用
         {
