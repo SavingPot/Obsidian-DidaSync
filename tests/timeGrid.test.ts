@@ -1,4 +1,4 @@
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, gridStartMinutes, isAllDayTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -54,6 +54,39 @@ const allDayTask = {
 assertEqual(isAllDayTimeGridTask(allDayTask), true, "explicit all-day task without special due-date handling");
 assertEqual(taskBelongsToTimeGridDate(allDayTask, gridDate, 6), false, "all-day task is not assigned to previous grid");
 assertEqual(taskBelongsToTimeGridDate(allDayTask, new Date(2026, 5, 24), 6), true, "all-day task stays on calendar date");
+
+// 多天「全天」时间段：覆盖区间内的每一天
+const multiDayAllDay = {
+    startDate: new Date(2026, 5, 22, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 0).toISOString(),
+    isAllDay: true
+};
+assertEqual(taskBelongsToTimeGridDate(multiDayAllDay, new Date(2026, 5, 22), 0), true, "multi-day all-day starts on day 1");
+assertEqual(taskBelongsToTimeGridDate(multiDayAllDay, new Date(2026, 5, 23), 0), true, "multi-day all-day covers the middle day");
+assertEqual(taskBelongsToTimeGridDate(multiDayAllDay, new Date(2026, 5, 24), 0), true, "multi-day all-day ends on the last day");
+assertEqual(taskBelongsToTimeGridDate(multiDayAllDay, new Date(2026, 5, 25), 0), false, "multi-day all-day does not leak past the range");
+
+// 跨天定时时间段：每天取当天那一段，不再只放在开始日
+const multiDayTimed = {
+    startDate: new Date(2026, 5, 22, 9).toISOString(),
+    dueDate: new Date(2026, 5, 24, 17).toISOString(),
+    isAllDay: false
+};
+const dayOne = getTimeGridTaskSegment(multiDayTimed, new Date(2026, 5, 22), 0);
+const dayTwo = getTimeGridTaskSegment(multiDayTimed, new Date(2026, 5, 23), 0);
+const dayThree = getTimeGridTaskSegment(multiDayTimed, new Date(2026, 5, 24), 0);
+assertEqual(dayOne?.start, 9 * 60, "first day segment starts at 09:00");
+assertEqual(dayOne?.end, 1440, "first day segment reaches midnight");
+assertEqual(dayTwo?.start, 0, "middle day segment starts at 00:00");
+assertEqual(dayTwo?.end, 1440, "middle day segment covers the whole day");
+assertEqual(dayThree?.start, 0, "last day segment starts at 00:00");
+assertEqual(dayThree?.end, 17 * 60, "last day segment ends at 17:00");
+assertEqual(taskBelongsToTimeGridDate(multiDayTimed, new Date(2026, 5, 25), 0), false, "cross-day range does not leak past due date");
+
+// 只有截止时间的任务也占一个最小时间块
+const dueOnly = { dueDate: new Date(2026, 5, 24, 18).toISOString(), isAllDay: false };
+assertEqual(taskBelongsToTimeGridDate(dueOnly, new Date(2026, 5, 24), 0), true, "due-only task shows on its due day");
+assertEqual(getTimeGridTaskSegment(dueOnly, new Date(2026, 5, 24), 0)?.end, 18 * 60, "due-only task ends at the due time");
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");

@@ -1,31 +1,51 @@
 import { App } from "obsidian";
 import DidaSyncPlugin from "../main";
-import { formatWeekdayNarrow, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
+import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
+import { setIconElement } from "../utils";
+
+const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+// 滴答的特殊重复规则：法定工作日/节假日是标准 RRULE 加 TT_SKIP 扩展键（跳过对应日期），
+// 艾宾浩斯记忆法是 ERULE 遗忘曲线，CYCLE 为 0 基复习步（间隔 1/1/2/4/7/15 天）。
+const FLAG_OFFICIAL_WORKDAYS = "RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=HOLIDAY,WEEKEND";
+const FLAG_OFFICIAL_HOLIDAYS = "RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=OFFICIAL_WORKDAY";
+const FLAG_FORGETTING_CURVE = "ERULE:NAME=FORGETTINGCURVE;CYCLE=0";
+
+export interface CompactRepeatOptions {
+    initialFlag?: string | null;
+    /** 每周 / 每月 / 每年的提示取自这个日期（任务已设定的日期，默认今天）。 */
+    baseDate?: Date | null;
+}
+
+type RepeatMenuView = "main" | "weekdays" | "holidays" | "custom";
 
 export class CompactRepeatSettings {
     app: App;
     plugin: DidaSyncPlugin | null;
     onRepeatSet: (rrule: string) => void;
     triggerElement: HTMLElement | null;
-    repeatType: string;
-    interval: number;
-    weekDay: number;
-    monthDay: number;
-    month: number;
+    initialFlag: string;
+    baseDate: Date;
+    view: RepeatMenuView = "main";
+    customValue: string;
     overlay: HTMLElement | null = null;
     container: HTMLElement | null = null;
     escapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
-    constructor(app: App, plugin: DidaSyncPlugin | null, onRepeatSet: (rrule: string) => void, triggerElement: HTMLElement | null = null) {
+    constructor(
+        app: App,
+        plugin: DidaSyncPlugin | null,
+        onRepeatSet: (rrule: string) => void,
+        triggerElement: HTMLElement | null = null,
+        options: CompactRepeatOptions = {}
+    ) {
         this.app = app;
         this.plugin = plugin;
         this.onRepeatSet = onRepeatSet;
         this.triggerElement = triggerElement;
-        this.repeatType = "none";
-        this.interval = 1;
-        this.weekDay = 0;
-        this.monthDay = 1;
-        this.month = 1;
+        this.initialFlag = options.initialFlag || "";
+        this.baseDate = options.baseDate ? new Date(options.baseDate) : new Date();
+        this.customValue = /^(RRULE|ERULE):/i.test(this.initialFlag) ? this.initialFlag : "";
     }
 
     private t(key: MessageKey, params?: MessageParams): string {
@@ -40,7 +60,7 @@ export class CompactRepeatSettings {
         this.createOverlay();
         this.createContainer();
         document.body.appendChild(this.overlay!);
-        this.renderContent();
+        this.renderMenu();
         this.addEventListeners();
         window.requestAnimationFrame(() => {
             this.overlay!.classList.add("show");
@@ -81,8 +101,8 @@ export class CompactRepeatSettings {
         const gap = 6;
         const rect = this.triggerElement.getBoundingClientRect();
 
-        // 面板宽度尽量和按钮一致（280–340 之间），更像贴着按钮展开的菜单
-        const targetWidth = Math.min(340, Math.max(280, rect.width));
+        // 面板宽度尽量和按钮一致（260–320 之间），更像贴着按钮展开的菜单
+        const targetWidth = Math.min(320, Math.max(260, rect.width));
         this.container.setCssStyles({ width: `${targetWidth}px` });
 
         const containerRect = this.container.getBoundingClientRect();
@@ -106,207 +126,137 @@ export class CompactRepeatSettings {
         });
     }
 
-    renderContent() {
+    private renderMenu() {
         if (!this.container) return;
         this.container.empty();
-
-        const title = document.createElement("div");
-        title.className = "dida-compact-repeat-title";
-        title.textContent = this.t("repeat.title");
-        this.container.appendChild(title);
-
-        const typesDiv = document.createElement("div");
-        typesDiv.className = "dida-compact-repeat-types";
-
-        [
-            { value: "none", label: this.t("repeat.none") },
-            { value: "daily", label: this.t("repeat.daily") },
-            { value: "weekly", label: this.t("repeat.weekly") },
-            { value: "monthly", label: this.t("repeat.monthly") },
-            { value: "yearly", label: this.t("repeat.yearly") }
-        ].forEach((item) => {
-            const btn = document.createElement("button");
-            btn.className = "dida-compact-repeat-type-btn";
-            if (item.value === this.repeatType) btn.classList.add("active");
-            btn.textContent = item.label;
-            btn.onclick = () => this.selectType(item.value);
-            typesDiv.appendChild(btn);
-        });
-
-        this.container.appendChild(typesDiv);
-        if (this.repeatType !== "none") this.renderDetails();
-
-        const btnsDiv = document.createElement("div");
-        btnsDiv.className = "dida-compact-repeat-buttons";
-
-        const cancelBtn = document.createElement("button");
-        cancelBtn.className = "dida-compact-repeat-btn cancel";
-        cancelBtn.textContent = this.t("common.cancel");
-        cancelBtn.onclick = () => this.hide();
-
-        const confirmBtn = document.createElement("button");
-        confirmBtn.className = "dida-compact-repeat-btn confirm";
-        confirmBtn.textContent = this.t("common.confirm");
-        confirmBtn.onclick = () => this.confirm();
-
-        btnsDiv.append(cancelBtn, confirmBtn);
-        this.container.appendChild(btnsDiv);
+        switch (this.view) {
+            case "weekdays":
+                this.renderSubmenu("repeat.menu.weekdays", [
+                    { label: this.t("repeat.menu.weekdaysWorkdays"), flag: "RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR" },
+                    { label: this.t("repeat.menu.weekdaysStatutory"), flag: FLAG_OFFICIAL_WORKDAYS }
+                ]);
+                break;
+            case "holidays":
+                this.renderSubmenu("repeat.menu.holidays", [
+                    { label: this.t("repeat.menu.holidaysWeekend"), flag: "RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=1;BYDAY=SA,SU" },
+                    { label: this.t("repeat.menu.holidaysStatutory"), flag: FLAG_OFFICIAL_HOLIDAYS }
+                ]);
+                break;
+            case "custom":
+                this.renderCustom();
+                break;
+            default:
+                this.renderMain();
+        }
         this.positionContainer();
     }
 
-    renderDetails() {
-        if (!this.container) return;
-        const details = this.container.querySelector(".dida-compact-repeat-details");
-        if (details) details.remove();
+    private renderMain() {
+        const list = this.container!.createDiv("dida-repeat-menu-list");
 
-        const newDetails = document.createElement("div");
-        newDetails.className = "dida-compact-repeat-details";
-
-        switch (this.repeatType) {
-            case "daily":
-                this.renderDailyDetails(newDetails);
-                break;
-            case "weekly":
-                this.renderWeeklyDetails(newDetails);
-                break;
-            case "monthly":
-                this.renderMonthlyDetails(newDetails);
-                break;
-            case "yearly":
-                this.renderYearlyDetails(newDetails);
-                break;
+        if (this.initialFlag) {
+            this.addItem(list, this.t("repeat.none"), null, () => this.applyFlag(""));
+            this.addDivider(list);
         }
 
-        const btnsDiv = this.container.querySelector(".dida-compact-repeat-buttons");
-        this.container.insertBefore(newDetails, btnsDiv);
+        const day = this.baseDate.getDate();
+        const month = this.baseDate.getMonth() + 1;
+        const weekday = formatWeekdayShort(weekdayDate(this.baseDate.getDay()), this.getLanguage());
+        const weekdayCode = WEEKDAY_CODES[this.baseDate.getDay()];
+
+        this.addItem(list, this.t("repeat.daily"), null, () =>
+            this.applyFlag("RRULE:FREQ=DAILY;INTERVAL=1"));
+        this.addItem(list, this.t("repeat.weekly"), this.hint(weekday), () =>
+            this.applyFlag(`RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=1;BYDAY=${weekdayCode}`));
+        this.addItem(list, this.t("repeat.monthly"), this.hint(this.t("repeat.menu.monthHint", { day })), () =>
+            this.applyFlag(`RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=${day}`));
+        this.addItem(list, this.t("repeat.yearly"), this.hint(this.t("repeat.menu.yearHint", { month, day })), () =>
+            this.applyFlag(`RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=${month};BYMONTHDAY=${day}`));
+
+        this.addDivider(list);
+        this.addItem(list, this.t("repeat.menu.weekdays"), null, () => this.switchView("weekdays"), true);
+        this.addItem(list, this.t("repeat.menu.holidays"), null, () => this.switchView("holidays"), true);
+        this.addItem(list, this.t("repeat.menu.ebbinghaus"), null, () => this.applyFlag(FLAG_FORGETTING_CURVE));
+
+        this.addDivider(list);
+        this.addItem(list, this.t("repeat.custom"), null, () => this.switchView("custom"));
     }
 
-    renderDailyDetails(container: HTMLElement) {
-        const div = document.createElement("div");
-        div.className = "dida-compact-interval-container";
-        div.createEl("label", { text: this.t("repeat.every") });
-        const input = div.createEl("input", {
-            type: "number",
-            cls: "interval-input"
-        }) as HTMLInputElement;
-        input.min = "1";
-        input.max = "365";
-        input.value = String(this.interval);
-        div.createEl("label", { text: this.t("repeat.dailySuffix") });
-        input.onchange = () => {
-            this.interval = parseInt(input.value, 10) || 1;
-        };
-        container.appendChild(div);
+    private renderSubmenu(titleKey: MessageKey, items: Array<{ label: string; flag: string }>) {
+        const list = this.container!.createDiv("dida-repeat-menu-list");
+        this.addBackRow(list, this.t(titleKey), () => this.switchView("main"));
+        items.forEach(item => this.addItem(list, item.label, null, () => this.applyFlag(item.flag)));
     }
 
-    renderWeeklyDetails(container: HTMLElement) {
-        const div = document.createElement("div");
-        div.className = "dida-compact-interval-container";
-        div.createEl("label", { text: this.t("repeat.every") });
-        const input = div.createEl("input", {
-            type: "number",
-            cls: "interval-input"
+    private renderCustom() {
+        const wrap = this.container!.createDiv("dida-repeat-menu-custom");
+        this.addBackRow(wrap, this.t("repeat.custom"), () => this.switchView("main"));
+        wrap.createDiv({ cls: "dida-repeat-menu-custom-label", text: this.t("repeat.customLabel") });
+        const input = wrap.createEl("input", {
+            cls: "dida-repeat-menu-custom-input",
+            attr: { placeholder: this.t("repeat.customPlaceholder") }
         }) as HTMLInputElement;
-        input.min = "1";
-        input.max = "52";
-        input.value = String(this.interval);
-        div.createEl("label", { text: this.t("repeat.weeklySuffix") });
-        input.onchange = () => {
-            this.interval = parseInt(input.value, 10) || 1;
-        };
-        container.appendChild(div);
+        input.value = this.customValue;
 
-        const weekDiv = document.createElement("div");
-        weekDiv.className = "dida-compact-weekday-container";
-        const language = this.getLanguage();
-        for (let index = 0; index < 7; index++) {
-            const btn = document.createElement("button");
-            btn.className = "dida-compact-weekday-btn";
-            btn.textContent = formatWeekdayNarrow(weekdayDate(index), language);
-            if (index === this.weekDay) btn.classList.add("active");
-            btn.onclick = () => {
-                weekDiv.querySelectorAll(".dida-compact-weekday-btn").forEach((item) => item.classList.remove("active"));
-                btn.classList.add("active");
-                this.weekDay = index;
-            };
-            weekDiv.appendChild(btn);
+        const actions = wrap.createDiv("dida-repeat-menu-custom-actions");
+        const cancel = actions.createEl("button", { text: this.t("common.cancel") });
+        cancel.onclick = () => this.switchView("main");
+        const confirm = actions.createEl("button", { text: this.t("common.confirm"), cls: "mod-cta" });
+        const submit = () => {
+            let value = input.value.trim();
+            if (!value) {
+                this.applyFlag("");
+                return;
+            }
+            if (!/^(RRULE|ERULE):/i.test(value)) value = `RRULE:${value}`;
+            this.applyFlag(value);
+        };
+        confirm.onclick = submit;
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+            }
+        });
+        setTimeout(() => input.focus(), 50);
+    }
+
+    private addItem(parent: HTMLElement, label: string, hintText: string | null, onSelect: () => void, chevron = false) {
+        const item = parent.createEl("button", { cls: "dida-repeat-menu-item" });
+        item.createSpan({ cls: "dida-repeat-menu-item-label", text: label });
+        if (hintText) item.createSpan({ cls: "dida-repeat-menu-item-hint", text: hintText });
+        if (chevron) {
+            const chevronEl = item.createSpan({ cls: "dida-repeat-menu-item-chevron" });
+            setIconElement(chevronEl, "chevron-right");
         }
-        container.appendChild(weekDiv);
+        item.onclick = onSelect;
     }
 
-    renderMonthlyDetails(container: HTMLElement) {
-        const div = document.createElement("div");
-        div.className = "dida-compact-interval-container";
-        div.createEl("label", { text: this.t("repeat.every") });
-        const intervalInput = div.createEl("input", {
-            type: "number",
-            cls: "interval-input"
-        }) as HTMLInputElement;
-        intervalInput.min = "1";
-        intervalInput.max = "12";
-        intervalInput.value = String(this.interval);
-        div.createEl("label", { text: this.t("repeat.compactMonthlyMid") });
-        const dayInput = div.createEl("input", {
-            type: "number",
-            cls: "day-input"
-        }) as HTMLInputElement;
-        dayInput.min = "1";
-        dayInput.max = "31";
-        dayInput.value = String(this.monthDay);
-        div.createEl("label", { text: this.t("repeat.compactDayTail") });
-        intervalInput.onchange = () => {
-            this.interval = parseInt(intervalInput.value, 10) || 1;
-        };
-        dayInput.onchange = () => {
-            this.monthDay = parseInt(dayInput.value, 10) || 1;
-        };
-        container.appendChild(div);
+    private addBackRow(parent: HTMLElement, label: string, onBack: () => void) {
+        const back = parent.createEl("button", { cls: "dida-repeat-menu-back" });
+        const backIcon = back.createSpan({ cls: "dida-repeat-menu-back-icon" });
+        setIconElement(backIcon, "chevron-left");
+        back.createSpan({ text: label });
+        back.onclick = onBack;
+        parent.createDiv("dida-repeat-menu-divider");
     }
 
-    renderYearlyDetails(container: HTMLElement) {
-        const div = document.createElement("div");
-        div.className = "dida-compact-interval-container";
-        div.createEl("label", { text: this.t("repeat.every") });
-        const intervalInput = div.createEl("input", {
-            type: "number",
-            cls: "interval-input"
-        }) as HTMLInputElement;
-        intervalInput.min = "1";
-        intervalInput.max = "10";
-        intervalInput.value = String(this.interval);
-        div.createEl("label", { text: this.t("repeat.compactYearlyMid") });
-        const monthInput = div.createEl("input", {
-            type: "number",
-            cls: "month-input"
-        }) as HTMLInputElement;
-        monthInput.min = "1";
-        monthInput.max = "12";
-        monthInput.value = String(this.month);
-        div.createEl("label", { text: this.t("repeat.compactMonthMid") });
-        const dayInput = div.createEl("input", {
-            type: "number",
-            cls: "day-input"
-        }) as HTMLInputElement;
-        dayInput.min = "1";
-        dayInput.max = "31";
-        dayInput.value = String(this.monthDay);
-        div.createEl("label", { text: this.t("repeat.compactDayTail") });
-
-        intervalInput.onchange = () => {
-            this.interval = parseInt(intervalInput.value, 10) || 1;
-        };
-        monthInput.onchange = () => {
-            this.month = parseInt(monthInput.value, 10) || 1;
-        };
-        dayInput.onchange = () => {
-            this.monthDay = parseInt(dayInput.value, 10) || 1;
-        };
-        container.appendChild(div);
+    private addDivider(parent: HTMLElement) {
+        parent.createDiv("dida-repeat-menu-divider");
     }
 
-    selectType(type: string) {
-        this.repeatType = type;
-        this.renderContent();
+    private hint(text: string): string {
+        return this.t("repeat.menu.hint", { text });
+    }
+
+    private switchView(view: RepeatMenuView) {
+        this.view = view;
+        this.renderMenu();
+    }
+
+    private applyFlag(flag: string) {
+        this.onRepeatSet(flag);
+        this.hide();
     }
 
     addEventListeners() {
@@ -318,33 +268,5 @@ export class CompactRepeatSettings {
             if (e.key === "Escape") this.hide();
         };
         document.addEventListener("keydown", this.escapeHandler);
-    }
-
-    confirm() {
-        let rrule = "";
-        if (this.repeatType !== "none") {
-            rrule = this.generateRRule();
-        }
-        if (this.onRepeatSet) this.onRepeatSet(rrule);
-        this.hide();
-    }
-
-    generateRRule() {
-        let rrule = "RRULE:";
-        switch (this.repeatType) {
-            case "daily":
-                rrule += `FREQ=DAILY;INTERVAL=${this.interval}`;
-                break;
-            case "weekly":
-                rrule += `FREQ=WEEKLY;WKST=SU;INTERVAL=${this.interval};BYDAY=${["SU", "MO", "TU", "WE", "TH", "FR", "SA"][this.weekDay]}`;
-                break;
-            case "monthly":
-                rrule += `FREQ=MONTHLY;INTERVAL=${this.interval};BYMONTHDAY=${this.monthDay}`;
-                break;
-            case "yearly":
-                rrule += `FREQ=YEARLY;INTERVAL=${this.interval};BYMONTH=${this.month};BYMONTHDAY=${this.monthDay}`;
-                break;
-        }
-        return rrule;
     }
 }

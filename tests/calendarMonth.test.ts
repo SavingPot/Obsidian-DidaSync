@@ -53,6 +53,15 @@ const pendingByDate = groupTasksByCalendarDate([
 assertEqual(pendingByDate.get("2026-06-10")?.length, 1, "pending task uses startDate");
 assertEqual(pendingByDate.get("2026-06-11")?.length, 1, "pending task falls back to dueDate");
 
+// 跨天时间段在区间内的每一天都出现
+const rangeByDate = groupTasksByCalendarDate([
+    task({ id: "r", startDate: new Date(2026, 5, 10, 9).toISOString(), dueDate: new Date(2026, 5, 12, 17).toISOString() })
+]);
+assertEqual(rangeByDate.get("2026-06-10")?.length, 1, "range appears on its first day");
+assertEqual(rangeByDate.get("2026-06-11")?.length, 1, "range appears on the middle day");
+assertEqual(rangeByDate.get("2026-06-12")?.length, 1, "range appears on its last day");
+assertEqual(rangeByDate.get("2026-06-13"), undefined, "range does not leak past the due date");
+
 const completedByDate = groupTasksByCalendarDate([
     task({
         id: "c",

@@ -1,13 +1,20 @@
 import { App } from "obsidian";
 import DidaSyncPlugin from "../main";
-import { setIconElement } from "../utils";
-import { formatWeekdayNarrow, formatYearMonth, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
+import { setIconElement, translateRepeatFlag } from "../utils";
+import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
+import { renderScheduleCalendar } from "./ScheduleCalendar";
 import {
     clearTaskSchedule,
     createTaskScheduleState,
+    setTaskScheduleAllDay,
+    setTaskScheduleEndDate,
     setTaskScheduleEndMinutes,
+    setTaskScheduleMode,
+    setTaskScheduleSingleDate,
+    setTaskScheduleStartDate,
     setTaskScheduleStartMinutes,
     TASK_SCHEDULE_STEP_MINUTES,
+    TaskScheduleMode,
     TaskScheduleState,
     TaskScheduleStateOptions,
     TaskScheduleValue,
@@ -23,8 +30,11 @@ export interface TaskSchedulePickerOptions extends TaskScheduleStateOptions {
 export interface TaskScheduleActions {
     primaryLabel: string;
     onSubmit: (value: TaskScheduleValue) => void | boolean | Promise<void | boolean>;
+    /** 取消：由调用方决定关闭弹窗还是返回上一级菜单。 */
     onCancel: () => void;
 }
+
+type PickerPopoverKind = "calendar" | "time";
 
 export class ScopedPopup {
     static activePopup: ScopedPopup | null = null;
@@ -40,6 +50,7 @@ export class ScopedPopup {
     extraClass: string;
     withOverlay: boolean;
     onClose: (() => void) | null;
+    disposers: Array<() => void> = [];
 
     constructor(triggerElement: HTMLElement | null, scopeElement: HTMLElement | null = null, extraClass: string = "", withOverlay: boolean = true, onClose: (() => void) | null = null) {
         this.triggerElement = triggerElement;
@@ -47,6 +58,11 @@ export class ScopedPopup {
         this.extraClass = extraClass;
         this.withOverlay = withOverlay;
         this.onClose = onClose;
+    }
+
+    /** 关闭弹层前要清理的宿主资源（例如挂在 body 上的日期 / 时间浮层）。 */
+    addDisposer(dispose: () => void): void {
+        this.disposers.push(dispose);
     }
 
     open(render: (container: HTMLElement) => void): void {
@@ -68,6 +84,8 @@ export class ScopedPopup {
                 if (!target || !this.container || this.container.contains(target)) return;
                 const targetElement = target instanceof Element ? target : target.parentElement;
                 if (targetElement?.closest(".dida-compact-repeat-overlay")) return;
+                if (targetElement?.closest(".dida-schedule-calendar-popover")) return;
+                if (targetElement?.closest(".dida-schedule-time-popover")) return;
                 this.close();
             };
             this.windowBlurHandler = () => this.close();
@@ -133,6 +151,9 @@ export class ScopedPopup {
             document.removeEventListener("scroll", this.repositionHandler, true);
         }
         if (this.windowBlurHandler) window.removeEventListener("blur", this.windowBlurHandler);
+        const disposers = this.disposers;
+        this.disposers = [];
+        disposers.forEach(dispose => dispose());
         this.overlay?.remove();
         this.container?.remove();
         this.overlay = null;
@@ -154,18 +175,40 @@ export class TaskSchedulePicker {
     dateOnly: boolean;
     root: HTMLElement | null = null;
     calendar: HTMLElement | null = null;
-    modeSwitch: HTMLElement | null = null;
-    modeButton: HTMLButtonElement | null = null;
-    timeRow: HTMLElement | null = null;
+    dateModeButton: HTMLButtonElement | null = null;
+    rangeModeButton: HTMLButtonElement | null = null;
+    /** 时间段模式的两行：开始 / 结束，下面跟「全天」开关。 */
+    rangeRows: HTMLElement | null = null;
+    startRow: HTMLElement | null = null;
+    endRow: HTMLElement | null = null;
+    startDateButton: HTMLButtonElement | null = null;
+    endDateButton: HTMLButtonElement | null = null;
+    startTimeButton: HTMLButtonElement | null = null;
+    endTimeButton: HTMLButtonElement | null = null;
+    allDayButton: HTMLButtonElement | null = null;
+    /** 挂在 body 上的日期 / 时间浮层，同一时间只开一个。 */
+    popoverEl: HTMLElement | null = null;
+    popoverKind: PickerPopoverKind | null = null;
+    popoverCleanup: (() => void) | null = null;
+    activeFieldButton: HTMLButtonElement | null = null;
+    /** 时间段模式下，日历点击改的是「开始」还是「结束」。 */
+    activeEnd: "start" | "end" = "start";
     repeatButton: HTMLButtonElement | null = null;
     repeatLabel: HTMLElement | null = null;
+    /** 日期模式下的「时间」行：点开时间浮层，选「全天」或具体时刻。 */
+    dateTimeRow: HTMLButtonElement | null = null;
+    dateTimeLabel: HTMLElement | null = null;
 
     constructor(app: App, options: TaskSchedulePickerOptions) {
         this.app = app;
         this.plugin = options.plugin || null;
         this.state = createTaskScheduleState(options);
         this.dateOnly = options.dateOnly === true;
-        if (this.dateOnly) this.state.isAllDay = true;
+        if (this.dateOnly) {
+            this.state.isAllDay = true;
+            this.state.mode = "date";
+            this.state.startDate = new Date(this.state.endDate);
+        }
     }
 
     private t(key: MessageKey, params?: MessageParams): string {
@@ -178,145 +221,404 @@ export class TaskSchedulePicker {
 
     render(container: HTMLElement): void {
         this.root = container.createDiv("dida-task-schedule-picker");
-        if (!this.dateOnly) this.renderModeAndTime(this.root);
+        if (!this.dateOnly) this.renderModeAndDates(this.root);
         this.calendar = this.root.createDiv("dida-task-schedule-calendar");
         this.renderCalendar();
         this.updateVisibility();
     }
 
-    private renderModeAndTime(container: HTMLElement): void {
+    /**
+     * 顶部：单一日期 / 时间段切换；时间段模式下是两行「开始 / 结束」
+     * （日期 + 时刻），下面一行「全天」开关。时间段模式不显示内嵌日历，
+     * 点日期 / 时刻框时在浮层里选择。
+     */
+    private renderModeAndDates(container: HTMLElement): void {
         const controls = container.createDiv("dida-task-schedule-controls");
-        this.modeSwitch = controls.createDiv("dida-schedule-mode-switch");
-        this.modeButton = this.modeSwitch.createEl("button", { text: this.t("schedule.allDay") });
-        this.modeButton.onclick = () => {
-            this.state.isAllDay = !this.state.isAllDay;
-            this.state.isScheduled = true;
-            this.updateVisibility();
-        };
+        // iOS 风格分段控件：浅灰底 + 选中项白色胶囊
+        const modeSwitch = controls.createDiv("dida-schedule-mode-switch");
+        modeSwitch.setAttribute("role", "tablist");
+        this.dateModeButton = modeSwitch.createEl("button", {
+            text: this.t("schedule.dateMode"),
+            cls: "dida-schedule-mode-btn",
+            attr: { role: "tab", "aria-selected": "false" }
+        });
+        this.dateModeButton.onclick = () => this.switchMode("date");
+        this.rangeModeButton = modeSwitch.createEl("button", {
+            text: this.t("schedule.timed"),
+            cls: "dida-schedule-mode-btn",
+            attr: { role: "tab", "aria-selected": "false" }
+        });
+        this.rangeModeButton.onclick = () => this.switchMode("range");
 
-        this.timeRow = controls.createDiv("dida-task-schedule-time-row");
-        this.timeRow.createSpan({ text: this.t("schedule.start") });
-        const startSelect = this.createTimeSelect(this.state.startMinutes, false);
-        this.timeRow.createSpan({ text: this.t("schedule.to") });
-        const endSelect = this.createTimeSelect(this.state.endMinutes, true);
-        startSelect.onchange = () => {
-            setTaskScheduleStartMinutes(this.state, Number(startSelect.value));
-            endSelect.value = String(this.state.endMinutes);
+        this.rangeRows = controls.createDiv("dida-task-schedule-range");
+
+        this.startRow = this.rangeRows.createDiv("dida-task-schedule-range-row");
+        this.startRow.createSpan({ cls: "dida-task-schedule-range-label", text: this.t("schedule.start") });
+        this.startDateButton = this.startRow.createEl("button", { cls: "dida-task-schedule-date-btn" });
+        this.startDateButton.onclick = () => {
+            this.activeEnd = "start";
+            if (this.activeFieldButton === this.startDateButton) this.closePopover();
+            else this.openCalendarPopover(this.startDateButton!);
         };
-        endSelect.onchange = () => {
-            setTaskScheduleEndMinutes(this.state, Number(endSelect.value));
-            endSelect.value = String(this.state.endMinutes);
+        this.startTimeButton = this.createTimeButton(this.startRow, () => {
+            if (this.startTimeButton) this.toggleTimePopover(this.startTimeButton, "start");
+        });
+
+        this.endRow = this.rangeRows.createDiv("dida-task-schedule-range-row");
+        this.endRow.createSpan({ cls: "dida-task-schedule-range-label", text: this.t("schedule.endDate") });
+        this.endDateButton = this.endRow.createEl("button", { cls: "dida-task-schedule-date-btn" });
+        this.endDateButton.onclick = () => {
+            this.activeEnd = "end";
+            if (this.activeFieldButton === this.endDateButton) this.closePopover();
+            else this.openCalendarPopover(this.endDateButton!);
+        };
+        this.endTimeButton = this.createTimeButton(this.endRow, () => {
+            if (this.endTimeButton) this.toggleTimePopover(this.endTimeButton, "end");
+        });
+
+        const allDayRow = this.rangeRows.createDiv("dida-task-schedule-allday-row");
+        allDayRow.createSpan({ cls: "dida-task-schedule-range-label", text: this.t("schedule.allDay") });
+        this.allDayButton = allDayRow.createEl("button", {
+            cls: "dida-schedule-switch",
+            attr: { role: "switch", "aria-checked": "false", "aria-label": this.t("schedule.allDay") }
+        });
+        this.allDayButton.onclick = () => {
+            setTaskScheduleAllDay(this.state, !this.state.isAllDay);
+            this.closePopover();
+            this.updateVisibility();
         };
     }
 
-    private createTimeSelect(value: number, allowEndOfDay: boolean): HTMLSelectElement {
-        const select = this.timeRow!.createEl("select", { cls: "dida-task-schedule-time-select" });
-        const limit = allowEndOfDay ? 1440 : 1425;
-        for (let minutes = 0; minutes <= limit; minutes += TASK_SCHEDULE_STEP_MINUTES) {
-            const hour = Math.floor(minutes / 60);
-            const minute = minutes % 60;
-            select.createEl("option", {
-                value: String(minutes),
-                text: minutes === 1440 ? "24:00" : `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
-            });
+    private switchMode(mode: TaskScheduleMode): void {
+        this.closePopover();
+        setTaskScheduleMode(this.state, mode);
+        this.activeEnd = "start";
+        this.updateVisibility();
+    }
+
+    private createTimeButton(parent: HTMLElement, toggle: () => void): HTMLButtonElement {
+        const button = parent.createEl("button", { cls: "dida-task-schedule-time-btn" });
+        button.onclick = toggle;
+        return button;
+    }
+
+    private formatDateLabel(day: Date): string {
+        return formatMonthDay(day, this.getLanguage());
+    }
+
+    private formatTime(minutes: number): string {
+        if (minutes >= 1440) return "24:00";
+        const hour = Math.floor(minutes / 60);
+        const minute = minutes % 60;
+        return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    }
+
+    /** 重复行文案 + 已设置状态（已设置时图标与文字用强调色）。 */
+    private updateRepeatVisuals(): void {
+        if (this.repeatLabel) this.repeatLabel.textContent = this.getRepeatLabel();
+        this.repeatButton?.toggleClass("is-set", !!this.state.repeatFlag);
+    }
+
+    /** 日期模式「时间」行：只在日期模式出现；选了具体时刻后显示时间并高亮。 */
+    private updateDateTimeVisuals(): void {
+        if (!this.dateTimeRow) return;
+        const visible = !this.dateOnly && this.state.mode === "date";
+        this.dateTimeRow.setCssStyles({ display: visible ? "" : "none" });
+        const hasTime = visible && this.state.isScheduled && !this.state.isAllDay;
+        if (this.dateTimeLabel) this.dateTimeLabel.textContent = hasTime ? this.formatTime(this.state.endMinutes) : this.t("schedule.time");
+        this.dateTimeRow.toggleClass("is-set", hasTime);
+        this.dateTimeRow.disabled = !this.state.isScheduled;
+    }
+
+    /** 重复按钮的文案：显示具体规则（每日 / 每周三 / 法定工作日…），没有规则时显示「重复」。 */
+    private getRepeatLabel(): string {
+        const flag = this.state.repeatFlag;
+        if (!flag) return this.t("repeat.title");
+        if (/FREQ=WEEKLY/i.test(flag) && !/BYDAY=/i.test(flag)) {
+            const weekday = formatWeekdayShort(weekdayDate(this.state.startDate.getDay()), this.getLanguage());
+            return this.t("repeat.display.weeklyOn", { days: weekday });
         }
-        select.value = String(value);
-        return select;
+        const display = translateRepeatFlag(flag, this.getLanguage());
+        return display ? display.label : this.t("repeat.set");
     }
 
     private updateVisibility(): void {
         if (!this.root) return;
         this.root.toggleClass("is-unscheduled", !this.state.isScheduled);
-        if (this.modeButton) {
-            const currentMode = this.state.isAllDay ? this.t("schedule.allDay") : this.t("schedule.timed");
-            const nextMode = this.state.isAllDay ? this.t("schedule.timed") : this.t("schedule.allDay");
-            this.modeButton.textContent = currentMode;
-            this.modeButton.setAttribute("aria-label", this.t("schedule.currentModeSwitch", { current: currentMode, next: nextMode }));
-            this.modeButton.toggleClass("is-timed", !this.state.isAllDay);
+        const isRange = this.state.mode === "range";
+
+        if (this.dateModeButton) {
+            this.dateModeButton.toggleClass("is-active", !isRange);
+            this.dateModeButton.setAttribute("aria-selected", isRange ? "false" : "true");
         }
-        this.timeRow?.setCssStyles({ display: !this.state.isAllDay && this.state.isScheduled ? "flex" : "none" });
+        if (this.rangeModeButton) {
+            this.rangeModeButton.toggleClass("is-active", isRange);
+            this.rangeModeButton.setAttribute("aria-selected", isRange ? "true" : "false");
+        }
+
+        this.root.toggleClass("is-allday", this.state.isAllDay);
+        this.rangeRows?.setCssStyles({ display: isRange ? "flex" : "none" });
+        if (this.startDateButton) this.startDateButton.setText(this.formatDateLabel(this.state.startDate));
+        if (this.endDateButton) this.endDateButton.setText(this.formatDateLabel(this.state.endDate));
+        if (this.startTimeButton) this.startTimeButton.setText(this.formatTime(this.state.startMinutes));
+        if (this.endTimeButton) this.endTimeButton.setText(this.formatTime(this.state.endMinutes));
+
+        const showTime = isRange && !this.state.isAllDay;
+        this.startTimeButton?.setCssStyles({ display: showTime ? "" : "none" });
+        this.endTimeButton?.setCssStyles({ display: showTime ? "" : "none" });
+
+        if (this.allDayButton) {
+            this.allDayButton.toggleClass("is-on", this.state.isAllDay);
+            this.allDayButton.setAttribute("aria-checked", this.state.isAllDay ? "true" : "false");
+        }
+
+        this.calendar?.setCssStyles({ display: isRange ? "none" : "" });
+
         if (this.repeatButton) {
             this.repeatButton.disabled = !this.state.isScheduled;
         }
-        if (this.repeatLabel) {
-            this.repeatLabel.textContent = this.state.repeatFlag ? this.t("repeat.set") : this.t("repeat.title");
+        this.updateRepeatVisuals();
+        this.updateDateTimeVisuals();
+        this.renderCalendar();
+    }
+
+    /** 用通用的 renderScheduleCalendar 画内联日历 / 浮层日历。 */
+    private renderCalendar(): void {
+        if (this.calendar) this.renderCalendarInto(this.calendar);
+        if (this.popoverEl && this.popoverKind === "calendar") {
+            this.renderCalendarInto(this.popoverEl);
+            if (this.activeFieldButton) this.positionPopover(this.activeFieldButton, "calendar");
+        }
+    }
+
+    private renderCalendarInto(container: HTMLElement): void {
+        renderScheduleCalendar(container, {
+            year: this.state.displayYear,
+            month: this.state.displayMonth,
+            language: this.getLanguage(),
+            t: (key, params) => this.t(key, params),
+            isScheduled: this.state.isScheduled,
+            mode: this.state.mode,
+            startDate: this.state.startDate,
+            endDate: this.state.endDate,
+            activeEnd: this.activeEnd,
+            onSelectDay: (date) => this.selectCalendarDay(date),
+            onShiftMonth: (delta) => this.shiftMonth(delta),
+            onShowToday: () => this.showTodayMonth(),
+            onQuickSelect: (date) => this.selectQuickDay(date)
+        });
+    }
+
+    /** 快捷日期（今天 / 明天 / 后天 / 下周）：跳到目标月份并选中当天。 */
+    private selectQuickDay(date: Date): void {
+        this.state.displayYear = date.getFullYear();
+        this.state.displayMonth = date.getMonth();
+        this.selectCalendarDay(date);
+    }
+
+    private selectCalendarDay(date: Date): void {
+        if (this.state.mode === "date") {
+            setTaskScheduleSingleDate(this.state, date);
+        } else if (this.activeEnd === "start") {
+            setTaskScheduleStartDate(this.state, date);
+        } else {
+            setTaskScheduleEndDate(this.state, date);
+        }
+        this.updateVisibility();
+        if (this.state.mode === "range") this.closePopover();
+    }
+
+    private shiftMonth(delta: number): void {
+        this.state.displayMonth += delta;
+        if (this.state.displayMonth < 0) {
+            this.state.displayMonth = 11;
+            this.state.displayYear--;
+        }
+        if (this.state.displayMonth > 11) {
+            this.state.displayMonth = 0;
+            this.state.displayYear++;
         }
         this.renderCalendar();
     }
 
-    private renderCalendar(): void {
-        if (!this.calendar) return;
-        this.calendar.empty();
-        const nav = this.calendar.createDiv("dida-calendar-nav");
-        const prevButton = nav.createEl("button", { attr: { "aria-label": this.t("schedule.prevMonth") } });
-        setIconElement(prevButton, "chevron-left");
-        prevButton.onclick = () => {
-            this.state.displayMonth--;
-            if (this.state.displayMonth < 0) {
-                this.state.displayMonth = 11;
-                this.state.displayYear--;
-            }
-            this.renderCalendar();
-        };
-        const language = this.getLanguage();
-        nav.createSpan({ text: formatYearMonth(this.state.displayYear, this.state.displayMonth, language), cls: "dida-calendar-month-label" });
-        const nextButton = nav.createEl("button", { attr: { "aria-label": this.t("schedule.nextMonth") } });
-        setIconElement(nextButton, "chevron-right");
-        nextButton.onclick = () => {
-            this.state.displayMonth++;
-            if (this.state.displayMonth > 11) {
-                this.state.displayMonth = 0;
-                this.state.displayYear++;
-            }
-            this.renderCalendar();
-        };
-
-        const week = this.calendar.createDiv("dida-calendar-week-header");
-        for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
-            week.createDiv({ text: formatWeekdayNarrow(weekdayDate(dayIndex), language), cls: "dida-calendar-week-day" });
-        }
-        const grid = this.calendar.createDiv("dida-calendar-grid");
-        const first = new Date(this.state.displayYear, this.state.displayMonth, 1);
-        const cursor = new Date(first);
-        cursor.setDate(1 - first.getDay());
+    private showTodayMonth(): void {
         const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        for (let index = 0; index < 42; index++) {
-            const date = new Date(cursor);
-            date.setDate(cursor.getDate() + index);
-            date.setHours(0, 0, 0, 0);
-            const day = grid.createDiv({ text: String(date.getDate()), cls: "dida-calendar-day" });
-            if (date.getMonth() !== this.state.displayMonth) day.addClass("other-month");
-            if (date.getTime() === today.getTime()) day.addClass("today");
-            if (this.state.isScheduled && date.getTime() === this.state.selectedDate.getTime()) day.addClass("selected");
-            day.onclick = () => {
-                this.state.selectedDate = date;
-                this.state.isScheduled = true;
+        this.state.displayYear = today.getFullYear();
+        this.state.displayMonth = today.getMonth();
+        this.renderCalendar();
+    }
+
+    private toggleTimePopover(anchor: HTMLButtonElement, which: "start" | "end"): void {
+        if (this.activeFieldButton === anchor) this.closePopover();
+        else this.openTimePopover(anchor, which);
+    }
+
+    private openCalendarPopover(anchor: HTMLButtonElement): void {
+        this.openPopover(anchor, "dida-schedule-calendar-popover", "calendar", popover => this.renderCalendarInto(popover));
+    }
+
+    private openTimePopover(anchor: HTMLButtonElement, which: "start" | "end"): void {
+        this.openPopover(anchor, "dida-schedule-time-popover", "time", popover => this.renderTimeList(popover, which));
+    }
+
+    /**
+     * body 级浮层：定位在锚点（日期 / 时刻框）下方，点外面或 Esc 关闭。
+     * 同一个 picker 同一时间只保留一个浮层。
+     */
+    private openPopover(anchor: HTMLButtonElement, className: string, kind: PickerPopoverKind, build: (popover: HTMLElement) => void): void {
+        this.closePopover();
+        const popover = document.body.createDiv(className);
+        this.popoverEl = popover;
+        this.popoverKind = kind;
+        this.activeFieldButton = anchor;
+        anchor.addClass("is-active");
+        build(popover);
+        this.positionPopover(anchor, kind);
+        if (kind === "time") {
+            const list = popover.querySelector<HTMLElement>(".dida-schedule-time-list");
+            const selectedItem = popover.querySelector<HTMLElement>(".dida-schedule-time-item.is-selected");
+            if (list && selectedItem) list.scrollTop = Math.max(0, selectedItem.offsetTop - 6);
+        }
+
+        const onPointerDown = (event: PointerEvent) => {
+            const target = event.target as Node | null;
+            if (!target) return;
+            if (popover.contains(target) || anchor.contains(target)) return;
+            this.closePopover();
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            this.closePopover();
+        };
+        const onViewportChange = (event?: Event) => {
+            const target = event?.target;
+            if (target instanceof Node && popover.contains(target)) return;
+            this.closePopover();
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === "hidden") this.closePopover();
+        };
+        document.addEventListener("pointerdown", onPointerDown, true);
+        document.addEventListener("keydown", onKeyDown, true);
+        document.addEventListener("scroll", onViewportChange, true);
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        window.addEventListener("resize", onViewportChange);
+        window.addEventListener("blur", onViewportChange);
+        this.popoverCleanup = () => {
+            document.removeEventListener("pointerdown", onPointerDown, true);
+            document.removeEventListener("keydown", onKeyDown, true);
+            document.removeEventListener("scroll", onViewportChange, true);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+            window.removeEventListener("resize", onViewportChange);
+            window.removeEventListener("blur", onViewportChange);
+        };
+    }
+
+    private positionPopover(anchor: HTMLButtonElement, kind: PickerPopoverKind): void {
+        const popover = this.popoverEl;
+        if (!popover) return;
+        const margin = 8;
+        const rect = anchor.getBoundingClientRect();
+        const width = kind === "calendar"
+            ? Math.min(280, window.innerWidth - margin * 2)
+            : Math.min(Math.max(rect.width, 120), window.innerWidth - margin * 2);
+        popover.setCssStyles({ width: `${width}px` });
+        const height = popover.offsetHeight || (kind === "calendar" ? 300 : 280);
+        const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+        let top = rect.bottom + 6;
+        if (top + height > window.innerHeight - margin) {
+            top = Math.max(margin, rect.top - height - 6);
+        }
+        popover.setCssStyles({ left: `${left}px`, top: `${top}px` });
+    }
+
+    private renderTimeList(popover: HTMLElement, which: "start" | "end"): void {
+        const list = popover.createDiv("dida-schedule-time-list");
+        if (this.state.mode === "date") {
+            // 日期模式下没有「全天」开关，把「全天」放进时间列表顶部。
+            const allDayItem = list.createEl("button", { cls: "dida-schedule-time-item" });
+            allDayItem.createSpan({ cls: "dida-schedule-time-item-label", text: this.t("schedule.allDay") });
+            if (this.state.isAllDay) {
+                allDayItem.addClass("is-selected");
+                const check = allDayItem.createSpan({ cls: "dida-schedule-time-item-check" });
+                setIconElement(check, "check");
+            }
+            allDayItem.onclick = () => {
+                setTaskScheduleAllDay(this.state, true);
                 this.updateVisibility();
+                this.closePopover();
+            };
+        }
+        const current = which === "start" ? this.state.startMinutes : this.state.endMinutes;
+        const limit = which === "start" || this.state.mode === "date" ? 1425 : 1440;
+        for (let minutes = 0; minutes <= limit; minutes += TASK_SCHEDULE_STEP_MINUTES) {
+            const item = list.createEl("button", { cls: "dida-schedule-time-item" });
+            item.createSpan({ cls: "dida-schedule-time-item-label", text: this.formatTime(minutes) });
+            if (minutes === current) {
+                item.addClass("is-selected");
+                const check = item.createSpan({ cls: "dida-schedule-time-item-check" });
+                setIconElement(check, "check");
+            }
+            item.onclick = () => {
+                if (which === "start") setTaskScheduleStartMinutes(this.state, minutes);
+                else setTaskScheduleEndMinutes(this.state, minutes);
+                if (this.state.mode === "date") setTaskScheduleAllDay(this.state, false);
+                this.updateVisibility();
+                this.closePopover();
             };
         }
     }
 
+    private closePopover(): void {
+        this.popoverCleanup?.();
+        this.popoverCleanup = null;
+        this.popoverEl?.remove();
+        this.popoverEl = null;
+        this.popoverKind = null;
+        this.activeFieldButton?.removeClass("is-active");
+        this.activeFieldButton = null;
+    }
+
+    /** 关闭整个 picker 时清理挂在 body 上的浮层。 */
+    dispose(): void {
+        this.closePopover();
+    }
+
     renderActions(container: HTMLElement, actions: TaskScheduleActions): void {
         const footer = container.createDiv("dida-calendar-buttons dida-task-schedule-actions");
+
+        // 时间：日期模式下也能设置具体时刻（复用重复行样式，已设置时文字与图标变蓝）
+        const timeRow = footer.createEl("button", { cls: "dida-task-schedule-repeat-row dida-task-schedule-time-row" });
+        const timeIcon = timeRow.createSpan({ cls: "dida-task-schedule-repeat-icon" });
+        setIconElement(timeIcon, "clock");
+        this.dateTimeLabel = timeRow.createSpan({ cls: "dida-task-schedule-repeat-label" });
+        const timeChevron = timeRow.createSpan({ cls: "dida-task-schedule-repeat-chevron" });
+        setIconElement(timeChevron, "chevron-right");
+        this.dateTimeRow = timeRow;
+        timeRow.onclick = () => {
+            if (this.activeFieldButton === timeRow) this.closePopover();
+            else this.openTimePopover(timeRow, "end");
+        };
+        this.updateDateTimeVisuals();
 
         // 重复：整行按钮（左图标 + 文案 + 右箭头）
         const repeatRow = footer.createEl("button", { cls: "dida-task-schedule-repeat-row" });
         const repeatIcon = repeatRow.createSpan({ cls: "dida-task-schedule-repeat-icon" });
         setIconElement(repeatIcon, "repeat");
         this.repeatLabel = repeatRow.createSpan({ cls: "dida-task-schedule-repeat-label" });
-        this.repeatLabel.textContent = this.state.repeatFlag ? this.t("repeat.set") : this.t("repeat.title");
         const repeatChevron = repeatRow.createSpan({ cls: "dida-task-schedule-repeat-chevron" });
         setIconElement(repeatChevron, "chevron-right");
         this.repeatButton = repeatRow;
         repeatRow.onclick = () => new CompactRepeatSettings(this.app, this.plugin, rule => {
             this.state.repeatFlag = rule;
-            if (this.repeatLabel) this.repeatLabel.textContent = rule ? this.t("repeat.set") : this.t("repeat.title");
-        }, repeatRow).show();
+            this.updateRepeatVisuals();
+        }, repeatRow, { initialFlag: this.state.repeatFlag, baseDate: this.state.startDate }).show();
         if (this.dateOnly) repeatRow.setCssStyles({ display: "none" });
         repeatRow.disabled = !this.state.isScheduled;
+        this.updateRepeatVisuals();
 
-        // 主要动作：清除（描边）+ 确定（实心强调色）
+        // 主要动作：清除（红字）/ 确定（实心强调色）
         const mainRow = footer.createDiv("dida-task-schedule-main");
         const clearButton = mainRow.createEl("button", { text: this.t("schedule.clear"), cls: "dida-task-schedule-clear" });
         clearButton.onclick = () => {
@@ -335,17 +637,9 @@ export class TaskSchedulePicker {
             }
         };
 
-        // 次要动作：今天 / 取消（低调文字按钮）
+        // 取消：主按钮下方居中的文字小按钮
         const extraRow = footer.createDiv("dida-task-schedule-extra");
-        const todayButton = extraRow.createEl("button", { text: this.t("schedule.today") });
-        todayButton.onclick = () => {
-            this.state.selectedDate = new Date();
-            this.state.selectedDate.setHours(0, 0, 0, 0);
-            this.state.displayYear = this.state.selectedDate.getFullYear();
-            this.state.displayMonth = this.state.selectedDate.getMonth();
-            this.state.isScheduled = true;
-            this.updateVisibility();
-        };
-        extraRow.createEl("button", { text: this.t("common.cancel") }).onclick = actions.onCancel;
+        const cancelButton = extraRow.createEl("button", { text: this.t("common.cancel"), cls: "dida-task-schedule-cancel" });
+        cancelButton.onclick = () => actions.onCancel();
     }
 }

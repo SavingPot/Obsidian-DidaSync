@@ -171,12 +171,20 @@ export function translateRepeatFlag(repeatFlag: string, language: ResolvedLangua
     if (!repeatFlag || "" === repeatFlag) return null;
     const t = (key: MessageKey, params?: MessageParams) => translate(language, key, params);
     try {
+        const upper = repeatFlag.toUpperCase();
+        if (upper.startsWith("ERULE:")) {
+            const label = upper.includes("NAME=FORGETTINGCURVE") ? t("repeat.display.ebbinghaus") : t("repeat.display.repeat");
+            return { label, icon: "repeat" };
+        }
         const rruleStr = repeatFlag.startsWith("RRULE:") ? repeatFlag.substring(6) : repeatFlag;
         const rules: Record<string, string> = {};
         for (const part of rruleStr.split(";")) {
             const [key, value] = part.split("=");
             if (key && value) rules[key] = value;
         }
+        const ttSkip = (rules.TT_SKIP || "").toUpperCase();
+        if (ttSkip.includes("OFFICIAL_WORKDAY")) return { label: t("repeat.display.officialHolidays"), icon: "repeat" };
+        if (ttSkip.includes("HOLIDAY") && ttSkip.includes("WEEKEND")) return { label: t("repeat.display.officialWorkdays"), icon: "repeat" };
         const freq = rules.FREQ;
         const interval = parseInt(rules.INTERVAL || "1", 10) || 1;
         let text = "";

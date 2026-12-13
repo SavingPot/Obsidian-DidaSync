@@ -27,3 +27,6 @@ main_formatted.js
 
 
 .agents
+
+# Local dev config (vault path, machine specific)
+.didasync-dev-config

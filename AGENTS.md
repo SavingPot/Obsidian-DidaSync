@@ -16,7 +16,16 @@
 - 构建：`npm run build`（esbuild → `main.js`）；监听：`npm run dev`。
 - 测试：`npm test`（跑全部）；单个如 `npm run test:i18n`。测试无框架，直接 tsc/esbuild + node。**无 lint 脚本**。
 - 类型基线：`npx tsc --noEmit` 在本仓库**本来就有约 89 条错误**（`tsconfig` 中 `noImplicitAny:false`、`strictNullChecks:false`）。**不要清零**，只要求"不新增"（以实测为准）。
-- 本地安装：把 `main.js` / `styles.css` / `manifest.json` 放进插件的安装目录，再在 Obsidian 里 **Reload app without saving**（改 JS/CSS 后都要 reload）。
+- 部署（**改完 JS/CSS 必做**）：vault 路径读仓库根的 `.didasync-dev-config`（TOML，键 `vault-path = "<绝对路径>"`；已 gitignore，不要提交）。插件目录按 `manifest.json` 里的 `"id": "didasync"` 找——vault 里的文件夹名可能是 `dida-sync`，**不要写死目录名**：
+
+  ```bash
+  VAULT="$(sed -n 's/^[[:space:]]*vault-path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' .didasync-dev-config | head -n 1 | sed 's:/*$::')"
+  PLUGIN_DIR="$(dirname "$(grep -l '"id": "didasync"' "$VAULT"/.obsidian/plugins/*/manifest.json | head -n 1)")"
+  cp main.js styles.css manifest.json "$PLUGIN_DIR/"
+  ```
+
+  复制后在回复里写明部署路径，并让用户在 Obsidian 里 **Reload app without saving**（或禁用/启用插件）后自测。
+- **部署失败必须明说**：如果 `.didasync-dev-config` 不存在、缺少 `vault-path` 或值为空，或按 `"id": "didasync"` 找不到插件目录，**不要跳过、也不要当作成功**；在回复里明确写「**部署失败：<原因>**」，并说明用户需要补什么（例如在 `.didasync-dev-config` 里写 `vault-path = "<vault 绝对路径>"`），再做后续操作。
 - 发布：打 tag → `.github/workflows/release.yml` 自动构建并上传 `main.js/manifest.json/styles.css`；版本用 `npm run version`（`version-bump.mjs`）。
 
 ## 3. 模块地图（先看这里，别全仓搜）
@@ -74,20 +83,26 @@
     - 用复合选择器提权，如 `.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn`；
     - 显式 `padding: 0; border: none; background: transparent; box-shadow: none;`，并给 `min-width/min-height` 防塌陷；
     - `svg`/`.svg-icon` 同时给 `width/height` 和 `flex: 0 0 auto`，否则会被 flex 压缩。
-13. **自定义浮层的 z-index 写大了会把 Obsidian tooltip 盖住**：Obsidian tooltip 是 `.tooltip { z-index: var(--layer-tooltip) }`，`--layer-tooltip = 70`（`--layer-menu = 65`）。症状是按钮有 `aria-label`/`setTooltip`、鼠标悬停毫无反应（其实 tooltip 已经渲染，只是被浮层挡住）。所以 body 级自定义浮层（右键菜单、详情浮层等）**不要写死 900/930/9999**，用层变量：菜单 `var(--layer-menu, 65)`，子菜单 `calc(var(--layer-menu, 65) + 1)`；确实要更高的浮层也保持在 `--layer-tooltip` 以下。
+13. **自定义浮层的 z-index 写大了会把 Obsidian tooltip 盖住**：Obsidian tooltip 是 `.tooltip { z-index: var(--layer-tooltip) }`，`--layer-tooltip = 70`（`--layer-menu = 65`）。症状是按钮有 `aria-label`/`setTooltip`、鼠标悬停毫无反应（其实 tooltip 已经渲染，只是被浮层挡住）。所以 body 级自定义浮层（右键菜单、详情浮层等）**不要写死 900/930/9999**，用层变量：菜单 `var(--layer-menu, 65)`，子菜单 `calc(var(--layer-menu, 65) + 1)`；确实要更高的浮层也保持在 `--layer-tooltip` 以下（日期 / 时间选择浮层是例外，见第 16 条）。
 14. **任务详情面板现在只有一份实现**：`src/views/TaskDetailsPanel.ts` 里的 `TaskDetailsPanel`（标题/检查项/描述/底栏内容）+ `TaskDetailsPopup`（body 级浮层外壳），`TaskView`（列表/时间块）和 `TimelineViewModal`（时间线日历）共用。宿主差异只通过 options 回调注入（`onTitleSaved` / `onProjectChanged` / `onPriorityChange` / `onScheduleChange` / `onRequestClose`），**不要再各自手写一份面板**。唯一例外是 `TaskView.toggleCompletedTaskDetails` 的只读信息浮层，它复用 `TaskDetailsPopup` 外壳但内容不同。`renderTaskList` / `renderTimelineView` 重绘前会关闭浮层（锚点行会被替换）。
 15. **侧边栏里的视图底色不是白**：Obsidian 主区域（`.workspace-split.mod-root .view-content`）是 `--background-primary`（白），停靠到侧边栏后（`.workspace-split.mod-sidedock` 里的 `.workspace-tabs .workspace-leaf`）是 `--background-secondary`（浅灰）。症状：把任务视图拖到侧边栏，吸顶标题栏和创建任务输入框条周围（含输入框下方约 6px 的遮挡阴影）仍是白色方块。原因：这些吸顶元素写死了 `background: var(--background-primary)`。正确做法：在 `.dida-task-view` 上定义 `--dida-task-surface`（默认 `var(--background-secondary)`，`.workspace-split.mod-root` 后代覆盖为 `var(--background-primary)`），`.dida-task-header` 与 `.dida-task-list > .dida-task-filter-bar` 的 `background` / `box-shadow` 都用这个变量；输入框、筛选标签等小控件保留自己的白底。**已核对** Obsidian 1.15 只有 `mod-sidedock`，没有 `mod-left-split` / `mod-right-split`，别按它们写选择器。
+16. **日期 / 时间选择浮层会盖住 tooltip**：`.dida-calendar-popup` / `.dida-schedule-calendar-popover` / `.dida-schedule-time-popover` 是 body 级浮层、z-index 1000/1001（必须压过模态框，不能降），而 Obsidian tooltip 只有 `--layer-tooltip = 70`。症状：按钮已经 `setTooltip`/写了 `aria-label`，悬停却毫无反应（tooltip 已渲染，被浮层白底整个盖住）。正确做法：浮层打开期间把 tooltip 提上去——`body:has(.dida-schedule-popup-layer) .tooltip, body:has(.dida-schedule-calendar-popover) .tooltip, body:has(.dida-schedule-time-popover) .tooltip { z-index: 10050; }`（见 `styles.css` 末尾）。新增高于 70 的 body 级浮层时，同样要给它配一条 `body:has(...) .tooltip` 提权。
 
 ## 5. 改完必做验证
 
 - [ ] `npm run build` 通过
 - [ ] `npm test` 全绿
 - [ ] `npx tsc --noEmit` 错误数 **不大于** 基线（记录改前/改后数字）
-- [ ] 改了 JS/CSS：放进安装目录并 Reload 后自测
+- [ ] 改了 JS/CSS：按 §2 部署到 `.didasync-dev-config` 指向的 vault（回复里给出部署路径），Reload 后自测；**部署失败（无配置/找不到目录）必须在回复里明确写出「部署失败：原因」**
 - [ ] 改了 i18n
 - [ ] 改了对外事件或行格式：说明兼容性影响与 `version` 处理
 
-**汇报格式（必须遵守）**：验证与部署**不要单独写成大段**。回复末尾用**一到两句**带过即可，例如："已通过 build / test，`tsc` = 90，已部署 `main.js <md5>`，reload 后查看。" 不要为验证/部署另起章节、贴命令输出或列长清单；改动说明本身才需要展开。
+**汇报格式（必须遵守）**：验证与部署**不要单独写成大段**。回复末尾用**一到两句**带过即可，例如：
+
+1. 已通过 build / test，`tsc` = 90
+2. 已部署 `main.js <md5>` 至 Obsidian Vault，请 reload 后查看
+
+不要为验证/部署另起章节、贴命令输出或列长清单；改动说明本身才需要展开。
 
 ## 6. 分支 / 提交 / 合并 / PR
 
@@ -152,3 +167,7 @@
 - 2026-12-13：新增 `src/taskDateFilter.ts`，把任务列表的按日期筛选抽成纯函数（`taskMatchesDateFilter` / `getTaskDateFilterTabOptions`），四象限复用同一套逻辑与标签；补 `tests/taskDateFilter.test.ts`。
 - 2026-12-13：新增 `src/views/TaskMenuBase.ts`，右键菜单与创建任务菜单共用同一套浮层骨架和 `addProjectMenuItems`（每行用清单自己的图标、当前清单勾选并禁用），修掉创建任务分类菜单用通用文件夹图标、当前项出现两个勾的问题；详细输入框的清单按钮也改用同一清单菜单。
 - 2026-12-13：修复标题栏按钮悬停忽大忽小（`scale` 与 `transform` 同时过渡），标题栏图标按钮改为只用 `scale` 做悬停；新增 `--dida-task-surface`，让吸顶标题栏 / 创建任务输入框在侧边栏跟随 `--background-secondary`，不再露白底。
+- 2026-12-13：§2 把「本地安装」换成必须执行的部署流程（vault 路径读仓库根 `.didasync-dev-config` 第一行，插件目录按 `manifest.json` 的 `id: didasync` 查找，别写死文件夹名）；§5 同步要求改完 JS/CSS 必须部署到 vault 并在回复里给出路径。
+- 2026-12-13：§2/§5 明确要求：部署时若缺少 `.didasync-dev-config`（或第一行为空、按 id 找不到插件目录），必须在回复里写出「部署失败：原因」，不得静默跳过。
+- 2026-12-13：`.didasync-dev-config` 改为 TOML（`vault-path = "<绝对路径>"`），§2 部署命令改为解析该键，失败判定改为「缺少 `vault-path` 或值为空」。
+- 2026-12-13：日期 / 时间浮层（z-index 1000/1001）会盖住 Obsidian tooltip（70），新增 `body:has(...) .tooltip { z-index: 10050 }` 提权；§4 新增第 16 条记录该坑。

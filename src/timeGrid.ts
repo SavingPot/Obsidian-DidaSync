@@ -66,21 +66,57 @@ export function isAllDayTimeGridTask(task: TimeGridTaskLike): boolean {
     return !isNaN(dueDate.getTime()) && dueDate.getHours() === 0 && dueDate.getMinutes() === 0;
 }
 
+/** A task's [start, due] range; a task with only a due date gets a minimum-length block. */
+export function getTimeGridTaskRange(task: TimeGridTaskLike): { start: Date; due: Date } | null {
+    const dueValue = task.dueDate || task.startDate;
+    if (!dueValue) return null;
+    const due = new Date(dueValue);
+    if (isNaN(due.getTime())) return null;
+    const start = task.startDate ? new Date(task.startDate) : null;
+    if (!start || isNaN(start.getTime())) {
+        return { start: new Date(due.getTime() - MIN_TIME_BLOCK_MINUTES * 60 * 1000), due };
+    }
+    return { start, due };
+}
+
+/**
+ * The part of a timed task that falls inside the 24-hour grid window of
+ * `gridDate`, in minutes from the window start. Cross-day ranges are clipped
+ * per day instead of being squeezed into their start day.
+ */
+export function getTimeGridTaskSegment(
+    task: TimeGridTaskLike,
+    gridDate: Date,
+    startHour: number
+): { start: number; end: number } | null {
+    if (isAllDayTimeGridTask(task)) return null;
+    const range = getTimeGridTaskRange(task);
+    if (!range) return null;
+    const window = getTimeGridRange(gridDate, startHour);
+    const from = Math.max(range.start.getTime(), window.start.getTime());
+    const to = Math.min(range.due.getTime(), window.end.getTime());
+    if (to <= from) return null;
+    return {
+        start: (from - window.start.getTime()) / 60000,
+        end: (to - window.start.getTime()) / 60000
+    };
+}
+
 // 子任务同样按自己的日期/时间归入时间段网格，是否显示由调用方决定（父任务折叠时隐藏）。
 export function taskBelongsToTimeGridDate(task: TimeGridTaskLike, gridDate: Date, startHour: number): boolean {
-    const taskDateValue = task.startDate || task.dueDate;
-    if (!taskDateValue) return false;
-    const taskDate = new Date(taskDateValue);
-    if (isNaN(taskDate.getTime())) return false;
-
     if (isAllDayTimeGridTask(task)) {
-        const taskDay = new Date(taskDate);
-        const targetDay = new Date(gridDate);
-        taskDay.setHours(0, 0, 0, 0);
-        targetDay.setHours(0, 0, 0, 0);
-        return taskDay.getTime() === targetDay.getTime();
+        const value = task.startDate || task.dueDate;
+        if (!value) return false;
+        const startDay = new Date(value);
+        const dueDay = new Date(task.dueDate || value);
+        if (isNaN(startDay.getTime()) || isNaN(dueDay.getTime())) return false;
+        const target = new Date(gridDate);
+        startDay.setHours(0, 0, 0, 0);
+        dueDay.setHours(0, 0, 0, 0);
+        target.setHours(0, 0, 0, 0);
+        const from = Math.min(startDay.getTime(), dueDay.getTime());
+        const to = Math.max(startDay.getTime(), dueDay.getTime());
+        return target.getTime() >= from && target.getTime() <= to;
     }
-
-    const { start, end } = getTimeGridRange(gridDate, startHour);
-    return taskDate.getTime() >= start.getTime() && taskDate.getTime() < end.getTime();
+    return getTimeGridTaskSegment(task, gridDate, startHour) !== null;
 }

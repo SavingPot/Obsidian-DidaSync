@@ -93,7 +93,8 @@ export class CompletedTasksModal extends Modal {
         new DatePickerModal(
             this.app,
             currentValue || null,
-            (date) => {
+            (value) => {
+                const date = value.dueDate;
                 if (!date) return;
                 const dateOnly = this.formatDateOnly(date);
                 if (kind === "start") {

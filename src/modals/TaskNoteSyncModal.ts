@@ -486,7 +486,8 @@ export class TaskNoteSyncModal extends Modal {
                     new DatePickerModal(
                         this.app,
                         value || null,
-                        (date) => {
+                        (value) => {
+                            const date = value.dueDate;
                             if (!date) return;
                             const nextValue = this.plugin.taskNoteSyncManager.formatDateOnly(date);
                             onChange(nextValue);

@@ -7,6 +7,7 @@ import { getTaskDateFilterTabOptions, TaskDateFilterValue, taskMatchesDateFilter
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { setIconElement, setTextWithIcon } from "../utils";
 import { getTagColorClass } from "../tagColor";
+import { TaskScheduleValue } from "../taskSchedule";
 import { TaskDetailsPanel, TaskDetailsPopup } from "../views/TaskDetailsPanel";
 
 type QuadrantDefinition = {
@@ -241,7 +242,7 @@ export class QuadrantViewModal {
         const projectName = this.plugin.getProjectDisplayName(task.projectName || INBOX_PROJECT_NAME);
         titleRow.createSpan({ cls: "dida-quadrant-task-project", text: projectName });
 
-        const dueRaw = task.startDate || task.dueDate;
+        const dueRaw = task.dueDate || task.startDate;
         if (dueRaw) {
             const due = new Date(dueRaw);
             if (!isNaN(due.getTime())) {
@@ -378,47 +379,40 @@ export class QuadrantViewModal {
                 const targetIndex = this.resolveIndex(target);
                 if (targetIndex !== -1) return this.setTaskPriority(targetIndex, priority);
             },
-            onScheduleChange: (targetIndex, date, isAllDay, endDate, repeatFlag) =>
-                this.updateTaskSchedule(targetIndex, date, isAllDay, endDate, repeatFlag),
+            onScheduleChange: (targetIndex, value) => this.updateTaskSchedule(targetIndex, value),
             onRequestClose: () => popup.close()
         });
         popup.setFlushHandler(() => panel.flush());
         popup.reposition();
     }
 
-    private async updateTaskSchedule(
-        index: number,
-        date: Date | null,
-        isAllDay: boolean,
-        endDate?: Date,
-        repeatFlag?: string | null
-    ) {
+    private async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
-            await taskView.updateTaskSchedule(index, date, isAllDay, endDate, repeatFlag);
+            await taskView.updateTaskSchedule(index, value);
             this.render();
             return;
         }
         const task = this.plugin.settings.tasks[index];
         if (!task) return;
-        if (!date) {
+        if (!value || (!value.startDate && !value.dueDate)) {
             task.startDate = null as any;
             task.dueDate = null as any;
             task.isAllDay = false;
             task.repeatFlag = undefined;
         } else {
-            const start = new Date(date);
-            const due = new Date(endDate || date);
-            if (isAllDay) {
-                start.setHours(0, 0, 0, 0);
+            const start = value.startDate ? new Date(value.startDate) : null;
+            const due = new Date(value.dueDate as Date);
+            if (value.isAllDay) {
+                if (start) start.setHours(0, 0, 0, 0);
                 due.setHours(0, 0, 0, 0);
-            } else if (due.getTime() <= start.getTime()) {
+            } else if (start && due.getTime() <= start.getTime()) {
                 due.setTime(start.getTime() + 15 * 60 * 1000);
             }
-            task.startDate = this.plugin.formatDidaDateTime(start);
+            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
             task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = isAllDay;
-            task.repeatFlag = repeatFlag || undefined;
+            task.isAllDay = value.isAllDay;
+            task.repeatFlag = value.repeatFlag || undefined;
         }
         task.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();

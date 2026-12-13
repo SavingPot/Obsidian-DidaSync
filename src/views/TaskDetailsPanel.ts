@@ -1,6 +1,7 @@
 import { App, Menu, Notice, Platform } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { DatePickerModal } from "../modals/DatePickerModal";
+import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { setIconElement, setTextWithIcon } from "../utils";
@@ -152,10 +153,7 @@ export type TaskDetailsPanelOptions = {
     /** 切换日期/时间：由宿主负责落盘与刷新。 */
     onScheduleChange: (
         index: number,
-        date: Date | null,
-        isAllDay: boolean,
-        endDate?: Date,
-        repeatFlag?: string | null
+        value: TaskScheduleValue
     ) => void | Promise<void>;
     /** 请求关闭浮层（如解绑 markdown 链接后）。 */
     onRequestClose?: () => void;
@@ -419,9 +417,15 @@ export class TaskDetailsPanel {
             }
             const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
             const dayLabel = formatRelativeDayLabel(plugin, dueValue);
-            dateChip.textContent = currentTask.isAllDay
-                ? (plugin.settings.hideAllDayTimeRange ? dayLabel : `${dayLabel} · ${plugin.t("schedule.allDay")}`)
-                : `${dayLabel} ${timeLabel}`;
+            const startDate = currentTask.startDate ? new Date(currentTask.startDate) : null;
+            const isCrossDay = !!startDate
+                && !Number.isNaN(startDate.getTime())
+                && startDate.toDateString() !== dueDate.toDateString();
+            dateChip.textContent = isCrossDay
+                ? `${startDate!.getMonth() + 1}/${startDate!.getDate()}–${dueDate.getMonth() + 1}/${dueDate.getDate()}`
+                : currentTask.isAllDay
+                    ? (plugin.settings.hideAllDayTimeRange ? dayLabel : `${dayLabel} · ${plugin.t("schedule.allDay")}`)
+                    : `${dayLabel} ${timeLabel}`;
             const todayStart = new Date();
             todayStart.setHours(0, 0, 0, 0);
             const compareDay = new Date(dueDate);
@@ -508,8 +512,8 @@ export class TaskDetailsPanel {
             await flushDetails();
             const index = this.resolveLiveIndex();
             if (index === -1) return;
-            new DatePickerModal(this.options.app, currentTask.startDate || currentTask.dueDate || null, async (date, isAllDay, endDate, repeatFlag) => {
-                await this.options.onScheduleChange(index, date, isAllDay, endDate, repeatFlag);
+            new DatePickerModal(this.options.app, currentTask.startDate || currentTask.dueDate || null, async (value) => {
+                await this.options.onScheduleChange(index, value);
                 renderDateChip();
                 this.relayout();
             }, dateChip, plugin, index, { popupClass: "dida-sidebar-date-popup" }).open();

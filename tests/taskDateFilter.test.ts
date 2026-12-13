@@ -65,10 +65,20 @@ assert.equal(taskMatchesDateFilter(taskAt(-1), "next7days", { now }), false);
 assert.equal(taskMatchesDateFilter(taskAt(-1), "overdue", { now }), true);
 assert.equal(taskMatchesDateFilter(taskAt(0), "overdue", { now }), false);
 
-// 取值只看 startDate，并归一到当天 0 点
+// 取值以截止日期为准，没有截止日期时退回开始日期，并归一到当天 0 点
 assert.equal(getTaskDateFilterDate(taskAt(0))?.getHours(), 0);
-assert.equal(getTaskDateFilterDate({ startDate: undefined } as any), null);
-assert.equal(getTaskDateFilterDate({ startDate: "not a date" } as any), null);
+assert.equal(getTaskDateFilterDate({ startDate: undefined, dueDate: dateAt(2).toISOString() } as any)?.getDate(), dateAt(2).getDate());
+assert.equal(getTaskDateFilterDate({ startDate: dateAt(-3).toISOString(), dueDate: dateAt(2).toISOString() } as any)?.getDate(), dateAt(2).getDate());
+assert.equal(getTaskDateFilterDate({ startDate: undefined, dueDate: undefined } as any), null);
+assert.equal(getTaskDateFilterDate({ dueDate: "not a date" } as any), null);
+
+// 单一日期（只有 dueDate）也能参与筛选
+assert.equal(taskMatchesDateFilter({ dueDate: dateAt(0).toISOString() } as any, "today", { now }), true);
+
+// 跨天时间段按截止日判定：还在进行中时不算过期
+const rangeTask = { startDate: dateAt(-2).toISOString(), dueDate: dateAt(1).toISOString() };
+assert.equal(taskMatchesDateFilter(rangeTask, "overdue", { now }), false);
+assert.equal(taskMatchesDateFilter(rangeTask, "tomorrow", { now }), true);
 
 // 标签顺序与任务列表一致，且文案走 t()
 assert.deepEqual(TASK_DATE_FILTER_TAB_VALUES, ["", "today", "tomorrow", "next3days", "next7days"]);
