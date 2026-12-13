@@ -101,6 +101,21 @@
 - MCP 服务仅监听本机 `127.0.0.1`；请勿公开 token。
 - 插件不上传遥测数据，也不包含广告。
 
+### 不要把 `data.json` 同步到其他设备
+
+`.obsidian/plugins/didasync/data.json` 是**本机状态**，不是用来同步的文件。它保存 OAuth / MCP token（凭据）、本地任务缓存和待同步队列，而且 Obsidian 打开期间插件会不断重写它。用 Syncthing、Dropbox 等工具实时同步它会带来实际问题：
+
+- 两台设备同时写入会不断产生冲突文件（`data.sync-conflict-*.json`）、让任务缓存过期，还可能丢掉或重放待同步操作——例如在滴答服务器上出现重复任务。
+- 队列和每台设备各自的界面状态（折叠、排序等）都是设备本地的，跨设备合并没有意义。
+- token 是每台设备各自的授权，分别授权更安全。
+
+把 `data.json` 排除在同步范围之外：
+
+- **Syncthing**：把 `<vault>/.obsidian/plugins/didasync/data.json` 加进忽略规则（`.stignore`），或用其他方式排除这个文件。
+- 其他同步工具：如果支持按路径选择，排除同一个文件（或整个 `.obsidian/plugins/didasync/` 目录）。
+
+排除它不会丢东西：每台设备下次同步时会从服务器重建任务缓存，并用自己的 token 重新连接。
+
 授权失败、移动端手动授权或同步异常，请查看[使用指南中的常见问题](./docs/USER_GUIDE_ZH.md#常见问题)。
 
 ## 支持
