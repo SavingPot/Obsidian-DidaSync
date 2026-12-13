@@ -12,7 +12,7 @@ import { PersistentProjectionQueue } from "../sync/PersistentProjectionQueue";
 import { TaskRemoteSnapshotLoader } from "../sync/TaskRemoteSnapshotLoader";
 import { reconcileMissingRemoteTasks, RemoteTaskVerification, verifyMissingRemoteTask } from "../sync/RemoteTaskReconciler";
 import { DidaTask, INBOX_PROJECT_NAME, PendingPlacementOperationPayload, PendingSyncOperation, PendingSyncOperationType, SyncFailureDetail, SyncResult, SyncRunState } from "../types";
-import { ensureTaskCompletedTime, isStatutoryRepeatFlag, normalizeRemoteCompletedTime } from "../utils";
+import { ensureTaskCompletedTime, isStatutoryRepeatFlag, normalizeRemoteCompletedTime, normalizeRemoteSortOrder } from "../utils";
 import { TASK_VIEW_TYPE, TaskView } from "../views/TaskView";
 
 const REVERSE_COMPLETION_MAX_VERIFY_PER_SYNC = 20;
@@ -824,6 +824,11 @@ export class TaskSyncService {
                                 this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { refreshSchedule: true });
                             }
                         }
+                        const remoteSortOrder = normalizeRemoteSortOrder(remote.sortOrder);
+                        if (remoteSortOrder !== undefined && remoteSortOrder !== local.sortOrder) {
+                            local.sortOrder = remoteSortOrder;
+                            changed = true;
+                        }
                         const localWasActive = (local.status ?? DIDA_TASK_STATUS_NORMAL) === DIDA_TASK_STATUS_NORMAL && !local.abandoned;
                         if (remote.status !== undefined) {
                             if (remote.status !== local.status) {
@@ -1146,6 +1151,8 @@ export class TaskSyncService {
                 task.reminders = data.reminders || [];
                 task.repeatFlag = data.repeatFlag || null;
                 task.priority = data.priority || 0;
+                const createdSortOrder = normalizeRemoteSortOrder(data.sortOrder);
+                if (createdSortOrder !== undefined) task.sortOrder = createdSortOrder;
                 await this.plugin.saveSettings();
                 if (clearOnSuccess) await this.clearOperation(task);
                 return data;
@@ -1195,7 +1202,7 @@ export class TaskSyncService {
                     console.error("[DidaSync] update task failed", { taskId: task.didaId, status: res.status, body: errorBody, payload });
                     throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + this.formatErrorBody(errorBody));
                 }
-                const data = await this.readResponseJson(res, {});
+                const data = await this.readResponseJson<any>(res, {});
                 // 用响应里的 etag 合并，避免服务端把时间段折叠成单日期时抹掉本地范围。
                 const updatedSchedule = mergeOwnTaskScheduleResponse(task, data);
                 task.dueDate = updatedSchedule.dueDate;
@@ -1205,6 +1212,8 @@ export class TaskSyncService {
                 task.updatedAt = new Date().toISOString();
                 if (data.etag !== undefined) task.etag = data.etag;
                 if (data.priority !== undefined) task.priority = data.priority;
+                const updatedSortOrder = normalizeRemoteSortOrder(data.sortOrder);
+                if (updatedSortOrder !== undefined) task.sortOrder = updatedSortOrder;
                 if (task.status === 2) await this.completeTaskInDida(task);
                 await this.plugin.saveSettings();
                 if (clearOnSuccess) await this.clearOperation(task);
@@ -1340,6 +1349,8 @@ export class TaskSyncService {
         local.reminders = remote.reminders || [];
         local.repeatFlag = remote.repeatFlag || local.repeatFlag || null;
         local.priority = remote.priority || 0;
+        const remoteSortOrder = normalizeRemoteSortOrder(remote.sortOrder);
+        if (remoteSortOrder !== undefined) local.sortOrder = remoteSortOrder;
         local.status = remote.status || 0;
         local.abandoned = local.status === DIDA_TASK_STATUS_ABANDONED;
         local.completedTime = normalizeRemoteCompletedTime(remote.completedTime);
@@ -1389,6 +1400,7 @@ export class TaskSyncService {
             reminders: task.reminders || [],
             repeatFlag: task.repeatFlag || null,
             priority: task.priority || 0,
+            sortOrder: normalizeRemoteSortOrder(task.sortOrder),
             status: task.status || 0,
             abandoned: task.status === DIDA_TASK_STATUS_ABANDONED,
             completedTime: normalizeRemoteCompletedTime(task.completedTime),

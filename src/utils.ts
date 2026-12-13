@@ -115,6 +115,17 @@ export function compareProjectGroups(
     return a.name.localeCompare(b.name);
 }
 
+// 滴答的 sortOrder 是 64 位整数，常超出 JS 安全整数范围：Number 解析只保留近似值，
+// 但在同一量级内仍单调，足够排序用。
+export function normalizeRemoteSortOrder(value: unknown): number | undefined {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "") {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return undefined;
+}
+
 export interface RepeatRuleDisplay {
     label: string;
     icon: IconName;

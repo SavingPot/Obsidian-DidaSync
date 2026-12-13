@@ -75,22 +75,56 @@ export function normalizeDidaTaskCollapsedStates(
     return normalized;
 }
 
+interface TaskScheduleSortInfo {
+    start: number;
+    day: number;
+    due: number | null;
+    isAllDay: boolean;
+}
+
+function getTaskScheduleSortInfo(task: DidaTask): TaskScheduleSortInfo | null {
+    const value = task.startDate || task.dueDate;
+    if (!value) return null;
+    const start = new Date(value);
+    const startMs = start.getTime();
+    if (Number.isNaN(startMs)) return null;
+    const day = new Date(startMs);
+    day.setHours(0, 0, 0, 0);
+    let due: number | null = null;
+    if (task.dueDate) {
+        const dueMs = new Date(task.dueDate).getTime();
+        if (!Number.isNaN(dueMs)) due = dueMs;
+    }
+    return { start: startMs, day: day.getTime(), due, isAllDay: task.isAllDay === true };
+}
+
 export function sortDidaTasksForTree(tasks: DidaTask[]): DidaTask[] {
     return tasks.slice().sort((a, b) => {
+        // 与官方按日期排序一致：有日期的在前、无日期的最后；先比日期，
+        // 同一天里定时任务排在全天任务之前，再比开始/截止时间。
+        const infoA = getTaskScheduleSortInfo(a);
+        const infoB = getTaskScheduleSortInfo(b);
+        if (infoA && infoB) {
+            if (infoA.day !== infoB.day) return infoA.day - infoB.day;
+            if (infoA.isAllDay !== infoB.isAllDay) return infoA.isAllDay ? 1 : -1;
+            const firstA = infoA.isAllDay ? (infoA.due ?? infoA.start) : infoA.start;
+            const firstB = infoB.isAllDay ? (infoB.due ?? infoB.start) : infoB.start;
+            if (firstA !== firstB) return firstA - firstB;
+            if (!infoA.isAllDay && !infoB.isAllDay) {
+                const dueA = infoA.due ?? infoA.start;
+                const dueB = infoB.due ?? infoB.start;
+                if (dueA !== dueB) return dueA - dueB;
+            }
+        } else if (infoA) {
+            return -1;
+        } else if (infoB) {
+            return 1;
+        }
+
+        // 同一时间点（或都无日期）再按滴答的手动顺序（sortOrder 升序），最后按标题。
         const orderA = typeof a.sortOrder === "number" ? a.sortOrder : Number.MAX_SAFE_INTEGER;
         const orderB = typeof b.sortOrder === "number" ? b.sortOrder : Number.MAX_SAFE_INTEGER;
         if (orderA !== orderB) return orderA - orderB;
-
-        const dateA = a.startDate || a.dueDate;
-        const dateB = b.startDate || b.dueDate;
-        if (dateA && dateB) {
-            const diff = new Date(dateA).getTime() - new Date(dateB).getTime();
-            if (diff !== 0 && !Number.isNaN(diff)) return diff;
-        } else if (dateA) {
-            return -1;
-        } else if (dateB) {
-            return 1;
-        }
 
         return (a.title || "").localeCompare(b.title || "");
     });

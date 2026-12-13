@@ -20,6 +20,7 @@ const {
     safeDecode,
     formatCompletedTime,
     normalizeRemoteCompletedTime,
+    normalizeRemoteSortOrder,
     ensureTaskCompletedTime
 } = require("../src/utils");
 
@@ -58,6 +59,13 @@ assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=HOLIDAY,
 assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=OFFICIAL_WORKDAY"), true);
 assert.equal(isStatutoryRepeatFlag("RRULE:FREQ=DAILY;INTERVAL=1"), false);
 assert.equal(isStatutoryRepeatFlag("ERULE:NAME=FORGETTINGCURVE;CYCLE=0"), false);
+assert.equal(normalizeRemoteSortOrder(-8647467291534950338), -8647467291534950338);
+assert.equal(normalizeRemoteSortOrder("123"), 123);
+assert.equal(normalizeRemoteSortOrder("  -5 "), -5);
+assert.equal(normalizeRemoteSortOrder(""), undefined);
+assert.equal(normalizeRemoteSortOrder(null), undefined);
+assert.equal(normalizeRemoteSortOrder(NaN), undefined);
+assert.equal(normalizeRemoteSortOrder("abc"), undefined);
 assert.equal(isStatutoryRepeatFlag(""), false);
 assert.equal(isStatutoryRepeatFlag(null), false);
 assert.equal(
