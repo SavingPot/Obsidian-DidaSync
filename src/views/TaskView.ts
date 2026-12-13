@@ -1628,7 +1628,7 @@ export class TaskView extends ItemView {
             const updateProjectButton = () => {
                 const project = availableProjects.find(item => item.id === this.taskComposerProjectId) || availableProjects[0];
                 projectBtn.setAttribute("aria-label", this.t("taskView.addToProjectLabel", { name: this.plugin.getProjectDisplayName(project.name) }));
-                setIconElement(projectBtn, "package");
+                setIconElement(projectBtn, "folder");
             };
             updateProjectButton();
             projectBtn.onclick = () => {
