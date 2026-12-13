@@ -1,4 +1,4 @@
-import { App } from "obsidian";
+import { App, Platform } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { setIconElement, translateRepeatFlag } from "../utils";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
@@ -317,6 +317,45 @@ export class TaskSchedulePicker {
         return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
     }
 
+    /** 解析手动输入的时刻：支持 22:00 / 2200 / 930 / 9 等写法，非法返回 null。 */
+    private parseTimeInput(raw: string): number | null {
+        const text = raw.trim();
+        if (!text) return null;
+        let hour: number;
+        let minute: number;
+        if (text.includes(":")) {
+            const parts = text.split(":");
+            if (parts.length !== 2 || !/^\d{1,2}$/.test(parts[0]) || !/^\d{1,2}$/.test(parts[1])) return null;
+            hour = Number(parts[0]);
+            minute = Number(parts[1]);
+        } else if (/^\d{1,4}$/.test(text)) {
+            if (text.length <= 2) {
+                hour = Number(text);
+                minute = 0;
+            } else {
+                hour = Number(text.slice(0, -2));
+                minute = Number(text.slice(-2));
+            }
+        } else {
+            return null;
+        }
+        if (hour === 24 && minute === 0) return 1440;
+        if (hour > 23 || minute > 59) return null;
+        return hour * 60 + minute;
+    }
+
+    /** 把时刻写回状态；日期模式下写入后同时取消「全天」。 */
+    private applyTimeSelection(which: "start" | "end", minutes: number): void {
+        if (this.state.mode === "date") {
+            setTaskScheduleEndMinutes(this.state, minutes);
+            setTaskScheduleAllDay(this.state, false);
+        } else if (which === "start") {
+            setTaskScheduleStartMinutes(this.state, minutes);
+        } else {
+            setTaskScheduleEndMinutes(this.state, minutes);
+        }
+    }
+
     /** 重复行文案 + 已设置状态（已设置时图标与文字用强调色）。 */
     private updateRepeatVisuals(): void {
         if (this.repeatLabel) this.repeatLabel.textContent = this.getRepeatLabel();
@@ -465,6 +504,11 @@ export class TaskSchedulePicker {
 
     private openTimePopover(anchor: HTMLButtonElement, which: "start" | "end"): void {
         this.openPopover(anchor, "dida-schedule-time-popover", "time", popover => this.renderTimeList(popover, which));
+        // 桌面端打开即可直接键入时刻；移动端不自动聚焦，避免一开浮层就弹键盘。
+        if (Platform.isMobileApp) return;
+        const input = this.popoverEl?.querySelector<HTMLInputElement>(".dida-schedule-time-input");
+        input?.focus();
+        input?.select();
     }
 
     /**
@@ -540,9 +584,43 @@ export class TaskSchedulePicker {
     }
 
     private renderTimeList(popover: HTMLElement, which: "start" | "end"): void {
-        const list = popover.createDiv("dida-schedule-time-list");
         const current = which === "start" ? this.state.startMinutes : this.state.endMinutes;
         const limit = which === "start" || this.state.mode === "date" ? 1425 : 1440;
+
+        // 顶部输入框：像原版一样支持键盘直接键入时刻，回车确认。
+        const inputRow = popover.createDiv("dida-schedule-time-input-row");
+        const input = inputRow.createEl("input", {
+            cls: "dida-schedule-time-input",
+            attr: {
+                type: "text",
+                placeholder: "HH:mm",
+                inputmode: "numeric",
+                maxlength: "5",
+                autocomplete: "off",
+                spellcheck: "false",
+                "aria-label": this.t("schedule.time")
+            }
+        });
+        if (this.state.mode !== "date" || !this.state.isAllDay) input.value = this.formatTime(current);
+        input.addEventListener("input", () => {
+            const cleaned = input.value.replace(/[^\d:]/g, "");
+            if (cleaned !== input.value) input.value = cleaned;
+            input.removeClass("is-invalid");
+        });
+        input.addEventListener("keydown", event => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const minutes = this.parseTimeInput(input.value);
+            if (minutes === null || minutes > limit) {
+                input.addClass("is-invalid");
+                return;
+            }
+            this.applyTimeSelection(which, minutes);
+            this.updateVisibility();
+            this.closePopover();
+        });
+
+        const list = popover.createDiv("dida-schedule-time-list");
         for (let minutes = 0; minutes <= limit; minutes += TASK_SCHEDULE_STEP_MINUTES) {
             const item = list.createEl("button", { cls: "dida-schedule-time-item" });
             item.createSpan({ cls: "dida-schedule-time-item-label", text: this.formatTime(minutes) });
@@ -561,13 +639,10 @@ export class TaskSchedulePicker {
                     if (!this.state.isAllDay && minutes === this.state.endMinutes) {
                         setTaskScheduleAllDay(this.state, true);
                     } else {
-                        setTaskScheduleEndMinutes(this.state, minutes);
-                        setTaskScheduleAllDay(this.state, false);
+                        this.applyTimeSelection(which, minutes);
                     }
-                } else if (which === "start") {
-                    setTaskScheduleStartMinutes(this.state, minutes);
                 } else {
-                    setTaskScheduleEndMinutes(this.state, minutes);
+                    this.applyTimeSelection(which, minutes);
                 }
                 this.updateVisibility();
                 this.closePopover();

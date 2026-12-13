@@ -3,6 +3,8 @@ import DidaSyncPlugin from '../main';
 import { Menu, Platform } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
+import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
+import { CompactRepeatSettings } from '../modals/CompactRepeatSettings';
 import { TaskScheduleValue } from '../taskSchedule';
 import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
@@ -45,6 +47,10 @@ export class TaskView extends ItemView {
     taskDetailsPopup: TaskDetailsPopup | null = null;
     taskContextMenu: TaskContextMenu | null = null;
     private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
+    private taskListScrollTop = 0;
+    private taskListScrollHost: HTMLElement | null = null;
+    private taskListRenderGeneration = 0;
+    private activeTaskListRenders = 0;
     pomodoroInterval: number | null;
     pomodoroTargetEndAt: number | null;
     pomodoroAudioContext: AudioContext | null;
@@ -1588,7 +1594,16 @@ export class TaskView extends ItemView {
             const nextStatus = this.taskStatusFilter === "completed" ? "active" : "completed";
             this.taskStatusFilter = nextStatus;
             if (nextStatus === "completed") {
-                if (!this.completedTasksQuery.startDate || !this.completedTasksQuery.endDate) {
+                // 查询范围会随设置持久化，跨天后可能停留在上一次会话（endDate 早于今天），
+                // 今天刚完成的任务会被过滤掉；MCP 等入口还可能留下 projectIds 限定。
+                // 进入已完成视图时按当前日期筛选重建范围，保证刚完成的任务可见。
+                const queryEnd = this.completedTasksQuery.endDate ? new Date(this.completedTasksQuery.endDate) : null;
+                const todayStart = new Date();
+                todayStart.setHours(0, 0, 0, 0);
+                if (!this.completedTasksQuery.startDate || !this.completedTasksQuery.endDate
+                    || (this.completedTasksQuery.projectIds && this.completedTasksQuery.projectIds.length > 0)
+                    || !queryEnd || Number.isNaN(queryEnd.getTime())
+                    || queryEnd.getTime() < todayStart.getTime()) {
                     this.completedTasksQuery = this.buildCompletedTaskQueryFromDateFilter();
                 }
                 this.renderTaskList({ preserveSearch: true });
@@ -2015,7 +2030,7 @@ export class TaskView extends ItemView {
             this.renderArchivedTaskSection(
                 container,
                 "__didasync_abandoned_tasks__",
-                "circle-slash",
+                "circle-x",
                 this.t("taskView.abandonedList"),
                 abandoned,
                 "abandoned",
@@ -2067,7 +2082,7 @@ export class TaskView extends ItemView {
             const mainRow = item.createDiv("dida-task-main-row");
             const left = mainRow.createDiv("dida-task-left-content dida-archived-task-left");
             const taskIcon = left.createSpan({ cls: "dida-archived-task-icon" });
-            setIconElement(taskIcon, kind === "abandoned" ? "circle-slash" : "trash-2");
+            setIconElement(taskIcon, kind === "abandoned" ? "circle-x" : "trash-2");
             const textWrap = left.createDiv("dida-archived-task-text");
             const title = textWrap.createEl("span", { cls: "dida-task-title dida-archived-task-title" });
             this.renderTaskTitleContent(title, task.title || this.t("common.untitledTask"));
@@ -2109,20 +2124,26 @@ export class TaskView extends ItemView {
                 text: this.t("taskView.purgeTask"),
                 attr: { type: "button" }
             });
-            purgeBtn.onclick = async () => {
-                if (!window.confirm(this.t("taskView.purgeTaskConfirm", {
-                    title: task.title || this.t("common.untitledTask")
-                }))) return;
-                purgeBtn.disabled = true;
-                try {
-                    if (kind === "abandoned") await this.plugin.purgeAbandonedTask(task);
-                    else await this.plugin.purgeDeletedTask(task);
-                    new Notice(this.t("taskView.taskPurged"));
-                    this.renderTaskList({ preserveSearch: true });
-                } catch (error: any) {
-                    purgeBtn.disabled = false;
-                    new Notice(error?.message || this.t("taskView.moveFailed"));
-                }
+            purgeBtn.onclick = () => {
+                new DeleteConfirmModal(this.containerEl, {
+                    message: this.t("taskView.purgeTaskConfirm", {
+                        title: task.title || this.t("common.untitledTask")
+                    }),
+                    cancelLabel: this.t("common.cancel"),
+                    confirmLabel: this.t("common.delete"),
+                    onConfirm: async () => {
+                        purgeBtn.disabled = true;
+                        try {
+                            if (kind === "abandoned") await this.plugin.purgeAbandonedTask(task);
+                            else await this.plugin.purgeDeletedTask(task);
+                            new Notice(this.t("taskView.taskPurged"));
+                            this.renderTaskList({ preserveSearch: true });
+                        } catch (error: any) {
+                            purgeBtn.disabled = false;
+                            new Notice(error?.message || this.t("taskView.moveFailed"));
+                        }
+                    }
+                }).open();
             };
         });
     }
@@ -2290,6 +2311,19 @@ export class TaskView extends ItemView {
                 taskItem.appendChild(timeMetaDiv);
             }
             timeMetaDiv.appendChild(reminderSpan);
+            reminderSpan.setAttribute("role", "button");
+            // 时间蓝字也是快捷入口：点开日期 / 时间选择浮层
+            reminderSpan.onclick = (event) => {
+                event.stopPropagation();
+                const idx = this.resolveTaskOriginalIndex(task);
+                if (idx === -1) {
+                    new Notice(this.t("taskView.notFoundTime"));
+                    return;
+                }
+                new DatePickerModal(this.app, task.startDate || task.dueDate || null, async (value) => {
+                    await this.updateTaskSchedule(idx, value);
+                }, reminderSpan, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
+            };
             // 时间提示的颜色跟随日期状态：过期红色、今天强调色，其余保持原来的蓝色
             const dateState = this.getTaskRowDateState(task);
             timeMetaDiv.classList.toggle("is-overdue", dateState === "overdue");
@@ -2312,7 +2346,7 @@ export class TaskView extends ItemView {
                 dateSpan.textContent = "";
             }
         } else {
-            setIconElement(dateSpan, "calendar-x-2");
+            setIconElement(dateSpan, "calendar-x");
             dateSpan.classList.add("no-date");
         }
 
@@ -2335,14 +2369,19 @@ export class TaskView extends ItemView {
         deleteBtn.onclick = (e) => {
             e.stopPropagation();
             e.preventDefault();
-            if (window.confirm(this.t("taskView.deleteConfirm"))) {
-                const idx = this.resolveTaskOriginalIndex(task);
-                if (idx === -1) {
-                    new Notice(this.t("taskView.notFoundDelete"));
-                    return;
+            new DeleteConfirmModal(this.containerEl, {
+                message: this.t("taskView.deleteConfirm"),
+                cancelLabel: this.t("common.cancel"),
+                confirmLabel: this.t("common.delete"),
+                onConfirm: () => {
+                    const idx = this.resolveTaskOriginalIndex(task);
+                    if (idx === -1) {
+                        new Notice(this.t("taskView.notFoundDelete"));
+                        return;
+                    }
+                    return this.deleteTask(idx);
                 }
-                this.deleteTask(idx);
-            }
+            }).open();
         };
 
         const syncStatusSpan = rightButtons.createEl("span", {
@@ -2375,7 +2414,42 @@ export class TaskView extends ItemView {
         }
     }
 
-    async renderTaskList(options: { preserveSearch?: boolean } = {}) {
+    async renderTaskList(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
+        // 列表重建会把滚动容器清空，scrollTop 会被夹回 0（完成/同步等原地刷新会让视角跳回顶部）。
+        // 同步期间刷新会连续交叠触发，若每次都现读 scrollTop，后一次会读到前一次重建中的 0 并把它恢复回去；
+        // 因此改用滚动事件持续记录位置，重建期间的滚动事件（被夹回 0）忽略。
+        const scrollHost = this.containerEl.children[1] as HTMLElement | null;
+        if (scrollHost && scrollHost !== this.taskListScrollHost) {
+            this.taskListScrollHost = scrollHost;
+            scrollHost.addEventListener("scroll", () => {
+                if (this.activeTaskListRenders > 0) return;
+                this.taskListScrollTop = scrollHost.scrollTop;
+            }, { passive: true });
+        }
+        const renderGeneration = ++this.taskListRenderGeneration;
+        const preserveScroll = options.preserveScroll === true && !!scrollHost;
+        const previousScrollTop = preserveScroll ? this.taskListScrollTop : 0;
+        this.activeTaskListRenders++;
+        try {
+            await this.renderTaskListContent(options);
+        } finally {
+            if (preserveScroll && scrollHost) {
+                scrollHost.scrollTop = previousScrollTop;
+                this.taskListScrollTop = previousScrollTop;
+                // 重建后的布局可能要到下一帧才稳定，再补一次，避免高度未展开被夹回顶部；
+                // 若期间又发起了新的渲染（如下一次同步刷新），交给新渲染处理
+                window.requestAnimationFrame(() => {
+                    if (renderGeneration !== this.taskListRenderGeneration || !scrollHost.isConnected) return;
+                    scrollHost.scrollTop = previousScrollTop;
+                });
+            } else {
+                this.taskListScrollTop = 0;
+            }
+            this.activeTaskListRenders--;
+        }
+    }
+
+    private async renderTaskListContent(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
         this.closeComposerMenu();
@@ -3982,7 +4056,7 @@ export class TaskView extends ItemView {
                     dateSpan.textContent = "";
                 }
             } else {
-                setIconElement(dateSpan, "calendar-x-2");
+                setIconElement(dateSpan, "calendar-x");
                 dateSpan.classList.add("no-date");
             }
 
@@ -4001,13 +4075,18 @@ export class TaskView extends ItemView {
 
             const deleteBtn = item.createEl("button", { cls: "dida-task-delete" });
             setIconElement(deleteBtn, "x");
-            deleteBtn.onclick = async (e) => {
+            deleteBtn.onclick = (e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                if (confirm(this.t("taskView.deleteTaskConfirm", { title: task.title }))) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) await this.plugin.deleteTask(idx);
-                }
+                new DeleteConfirmModal(this.containerEl, {
+                    message: this.t("taskView.deleteTaskConfirm", { title: task.title }),
+                    cancelLabel: this.t("common.cancel"),
+                    confirmLabel: this.t("common.delete"),
+                    onConfirm: async () => {
+                        const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                        if (idx !== -1) await this.plugin.deleteTask(idx);
+                    }
+                }).open();
             };
 
             item.onclick = (e) => {
@@ -4171,7 +4250,6 @@ export class TaskView extends ItemView {
                             isAllDay: false,
                             kind: "TEXT",
                             priority: 0,
-                            sortOrder: 0,
                             timeZone: this.plugin.getUserTimeZone(),
                             isFloating: false
                         };
@@ -4455,13 +4533,18 @@ export class TaskView extends ItemView {
 
             const deleteBtn = block.createEl("button", { cls: "dida-task-delete" });
             setIconElement(deleteBtn, "x");
-            deleteBtn.onclick = async (e) => {
+            deleteBtn.onclick = (e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                if (confirm(this.t("taskView.deleteTaskConfirm", { title: task.title }))) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) await this.plugin.deleteTask(idx);
-                }
+                new DeleteConfirmModal(this.containerEl, {
+                    message: this.t("taskView.deleteTaskConfirm", { title: task.title }),
+                    cancelLabel: this.t("common.cancel"),
+                    confirmLabel: this.t("common.delete"),
+                    onConfirm: async () => {
+                        const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                        if (idx !== -1) await this.plugin.deleteTask(idx);
+                    }
+                }).open();
             };
 
             let tooltip: HTMLElement | null = null;
@@ -4701,7 +4784,8 @@ export class TaskView extends ItemView {
 
     async toggleTask(index: number) {
         await this.plugin.toggleTask(index);
-        this.renderTaskList();
+        // 时间块视图不在 refreshTaskView 的刷新范围内，这里补一次渲染；保持滚动位置
+        this.renderTaskList({ preserveScroll: true });
     }
 
     async deleteTask(index: number) {
@@ -4941,7 +5025,7 @@ export class TaskView extends ItemView {
         if (task.didaId) {
             await this.updateNativeTaskDueDate(task, oldDate, task.dueDate || null);
         }
-        await this.renderTaskList();
+        await this.renderTaskList({ preserveScroll: true });
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
@@ -5375,21 +5459,62 @@ export class TaskView extends ItemView {
             targetItem = el ? el.closest(".dida-task-item") as HTMLElement : null;
         }
         if (!targetItem) return;
-        const existing = targetItem.querySelector(".dida-task-repeat-rule");
+        const existing = targetItem.querySelector(".dida-task-repeat-rule") as HTMLElement | null;
         if (targetTask.repeatFlag && targetTask.repeatFlag.trim() !== "") {
             const repeatRule = translateRepeatFlag(targetTask.repeatFlag, this.getLanguage());
             if (repeatRule) {
-                if (existing) {
-                    setTextWithIcon(existing as HTMLElement, repeatRule.label, repeatRule.icon, { textFirst: true });
-                } else {
-                    const div = document.createElement("div");
+                const div = existing || document.createElement("div");
+                if (!existing) {
                     div.className = "dida-task-repeat-rule";
-                    setTextWithIcon(div, repeatRule.label, repeatRule.icon, { textFirst: true });
                     targetItem.appendChild(div);
                 }
+                // 文字和图标单独放进可点击的 span，点击打开重复菜单快捷修改
+                let repeatMeta = div.querySelector(".dida-task-repeat-meta") as HTMLElement | null;
+                if (!repeatMeta) {
+                    repeatMeta = document.createElement("span");
+                    repeatMeta.className = "dida-task-repeat-meta";
+                    div.insertBefore(repeatMeta, div.firstChild);
+                }
+                setTextWithIcon(repeatMeta, repeatRule.label, repeatRule.icon, { textFirst: true });
+                repeatMeta.setAttribute("role", "button");
+                repeatMeta.onclick = (event) => {
+                    event.stopPropagation();
+                    this.openTaskRepeatMenu(repeatMeta as HTMLElement, targetTask);
+                };
             }
         } else if (existing) {
-            existing.remove();
+            existing.querySelector(".dida-task-repeat-meta")?.remove();
+            if (!existing.querySelector(".dida-task-reminder-inline")) existing.remove();
+        }
+    }
+
+    private openTaskRepeatMenu(anchor: HTMLElement, task: any) {
+        const index = this.resolveTaskOriginalIndex(task);
+        if (index === -1) return;
+        const current = this.plugin.settings.tasks[index];
+        if (!current) return;
+        const baseDate = current.startDate
+            ? new Date(current.startDate)
+            : current.dueDate ? new Date(current.dueDate) : null;
+        new CompactRepeatSettings(this.app, this.plugin, (flag) => {
+            void this.updateTaskRepeatFlag(index, flag);
+        }, anchor, {
+            initialFlag: current.repeatFlag || null,
+            baseDate
+        }).show();
+    }
+
+    async updateTaskRepeatFlag(index: number, repeatFlag: string) {
+        const task = this.plugin.settings.tasks[index];
+        if (!task) return;
+        task.repeatFlag = repeatFlag || undefined;
+        task.updatedAt = new Date().toISOString();
+        await this.plugin.saveSettings();
+        await this.renderTaskList({ preserveScroll: true });
+        if (this.plugin.settings.accessToken && task.didaId) {
+            setTimeout(async () => {
+                try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
+            }, 0);
         }
     }
 

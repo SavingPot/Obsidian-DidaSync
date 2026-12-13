@@ -109,9 +109,9 @@ export class CompactRepeatSettings {
         const width = containerRect.width || targetWidth;
         const height = containerRect.height || 0;
 
-        // 像下拉菜单一样贴着按钮：优先在按钮上方弹出，上方放不下再落到下方
-        let top = rect.top - height - gap;
-        if (top < margin) top = rect.bottom + gap;
+        // 像下拉菜单一样贴着按钮：优先在按钮下方弹出，下方放不下再翻到上方
+        let top = rect.bottom + gap;
+        if (top + height > window.innerHeight - margin) top = rect.top - height - gap;
         top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
 
         // 水平居中对齐按钮，超出视口时夹住
