@@ -405,7 +405,9 @@ export class TaskSchedulePicker {
             onSelectDay: (date) => this.selectCalendarDay(date),
             onShiftMonth: (delta) => this.shiftMonth(delta),
             onShowToday: () => this.showTodayMonth(),
-            onQuickSelect: (date) => this.selectQuickDay(date)
+            onQuickSelect: (date) => this.selectQuickDay(date),
+            repeatFlag: this.state.repeatFlag,
+            repeatAnchor: this.state.endDate
         });
     }
 
@@ -612,6 +614,7 @@ export class TaskSchedulePicker {
         repeatRow.onclick = () => new CompactRepeatSettings(this.app, this.plugin, rule => {
             this.state.repeatFlag = rule;
             this.updateRepeatVisuals();
+            this.renderCalendar();
         }, repeatRow, { initialFlag: this.state.repeatFlag, baseDate: this.state.startDate }).show();
         if (this.dateOnly) repeatRow.setCssStyles({ display: "none" });
         repeatRow.disabled = !this.state.isScheduled;
