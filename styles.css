@@ -9710,3 +9710,13 @@ body:has(.dida-task-details-popup) .menu {
         margin-right: -1px;
     }
 }
+
+/* 相邻同清单任务行的颜色条连成一条：脚本按「上一行同色」给条加 extension 类，
+   上下各延伸 8px 盖住行间距（两侧都延伸，可覆盖最多 16px 的间隙）。 */
+.dida-task-item > .dida-task-project-strip.is-project-continues-before {
+    top: -8px;
+}
+
+.dida-task-item > .dida-task-project-strip.is-project-continues-after {
+    bottom: -8px;
+}
