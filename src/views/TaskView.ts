@@ -2452,21 +2452,19 @@ export class TaskView extends ItemView {
             };
         }
 
-        const syncStatusSpan = rightButtons.createEl("span", {
-            cls: task.didaId ? "dida-sync-status synced" : "dida-sync-status unsynced"
-        });
+        // 同步状态图标只在异常时显示：已绑定滴答的正常任务不渲染，避免每行右侧多一个常驻图标
         if (task.syncPlacementPending) {
-            syncStatusSpan.removeClass("synced", "unsynced");
-            syncStatusSpan.addClass("pending");
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status pending" });
             syncStatusSpan.setAttribute("aria-label", this.t("taskView.placementSyncing"));
             setIconElement(syncStatusSpan, "git-branch-plus");
         } else if (task.syncPlacementError) {
-            syncStatusSpan.removeClass("synced", "unsynced");
-            syncStatusSpan.addClass("error");
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status error" });
             syncStatusSpan.setAttribute("aria-label", task.syncPlacementError);
             setIconElement(syncStatusSpan, "cloud-alert");
-        } else {
-            setIconElement(syncStatusSpan, task.didaId ? "cloud-check" : "cloud-alert");
+        } else if (!task.didaId) {
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status unsynced" });
+            syncStatusSpan.setAttribute("aria-label", this.t("taskView.status.unsynced"));
+            setIconElement(syncStatusSpan, "cloud-alert");
         }
 
         if (matchedTaskKeys && taskKey && !matchedTaskKeys.has(taskKey)) {
