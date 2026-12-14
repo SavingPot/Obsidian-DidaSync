@@ -9891,3 +9891,11 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-drop-guide-label.is-below {
     top: 2px;
 }
+
+/* 缩放时间块期间禁用高度过渡：.dida-time-block-task 的 height 有 0.2s ease 动画
+   （z-index 0s, height 0.2s ease, box-shadow 0.2s ease）。拖动下把手时底边滞后于手指
+   （把手不跟手）；拖动上把手时 top 立即生效而 height 仍在动画中，底边先跳一下再慢慢
+   回弹（下把手乱跳）。缩放开始加 is-time-block-resizing、结束移除。 */
+.dida-time-block-task.is-time-block-resizing {
+    transition: none;
+}

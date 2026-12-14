@@ -5392,6 +5392,7 @@ export class TaskView extends ItemView {
             resizing = false;
             activeHandle = null;
             lastClientY = null;
+            block.removeClass("is-time-block-resizing");
             if (scrollHost && scrollListener) {
                 scrollHost.removeEventListener("scroll", scrollListener);
                 scrollListener = null;
@@ -5402,6 +5403,10 @@ export class TaskView extends ItemView {
         const startResize = (clientY: number, handle: "top" | "bottom") => {
             resizing = true;
             activeHandle = handle;
+            // 块的 height 带 0.2s 过渡（styles.css 的 .dida-time-block-task）：
+            // 缩放中每次改高度都会滞后/回弹，下把手不跟手；拖上把手时 top 立即变、
+            // height 过渡中，底边反复跳动。缩放期间禁用过渡，由 CSS 类控制。
+            block.addClass("is-time-block-resizing");
             startY = clientY;
             lastClientY = clientY;
             startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
