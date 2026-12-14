@@ -4311,7 +4311,8 @@ export class TaskView extends ItemView {
             this.plugin.updateTaskInDidaList(task).catch(console.error);
         }
 
-        this.renderTaskList();
+        // 拖入网格改时间后保持视角
+        this.renderTaskList({ preserveScroll: true });
     }
 
     renderTimeGrid(container: HTMLElement, tasks: any[]) {
@@ -4773,11 +4774,16 @@ export class TaskView extends ItemView {
                         if (height) {
                             const startY = e.clientY;
                             const startTop = block.offsetTop;
+                            // 拖拽期间滚轮滚动会改变内容坐标；把滚动增量并入位移，块才会一直跟着光标。
+                            const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+                            const startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
                             const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
                             const startHeight = Math.max(stepHeight, segmentMinutes / 1440 * height);
                             block.setCssStyles({ height: `${startHeight / height * 100}%` });
-                            const onMove = (ev: MouseEvent) => {
-                                const diff = ev.clientY - startY;
+                            let lastClientY: number | null = null;
+                            const applyMove = (clientY: number) => {
+                                const scrollDelta = scrollHost ? scrollHost.scrollTop - startScrollTop : 0;
+                                const diff = clientY - startY + scrollDelta;
                                 let newTop = Math.round((startTop + diff) / stepHeight) * stepHeight;
                                 const maxTop = Math.max(0, height - startHeight);
                                 if (newTop < 0) newTop = 0;
@@ -4803,9 +4809,18 @@ export class TaskView extends ItemView {
                                     }
                                 }
                             };
+                            const onMove = (ev: MouseEvent) => {
+                                lastClientY = ev.clientY;
+                                applyMove(ev.clientY);
+                            };
+                            const onScroll = () => {
+                                if (lastClientY === null) return;
+                                applyMove(lastClientY);
+                            };
                             const onUp = async () => {
                                 document.removeEventListener("mousemove", onMove);
                                 document.removeEventListener("mouseup", onUp);
+                                if (scrollHost) scrollHost.removeEventListener("scroll", onScroll);
                                 const parentHeight = parent.offsetHeight;
                                 if (parentHeight) {
                                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
@@ -4822,12 +4837,14 @@ export class TaskView extends ItemView {
                                         if (this.plugin.settings.accessToken && task.didaId) {
                                             try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
                                         }
-                                        this.renderTaskList();
+                                        // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
+                                        this.renderTaskList({ preserveScroll: true });
                                     }
                                 }
                             };
                             document.addEventListener("mousemove", onMove);
                             document.addEventListener("mouseup", onUp);
+                            if (scrollHost) scrollHost.addEventListener("scroll", onScroll, { passive: true });
                         }
                     }
                 }
@@ -4853,6 +4870,12 @@ export class TaskView extends ItemView {
         let startY = 0;
         let startHeight = 0;
         let startTop = 0;
+        let startScrollTop = 0;
+        let lastClientY: number | null = null;
+        let scrollListener: (() => void) | null = null;
+        const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+
+        const getScrollDelta = () => (scrollHost ? scrollHost.scrollTop - startScrollTop : 0);
 
         const updateTimeLabel = () => {
             if (timeLabel) {
@@ -4880,6 +4903,16 @@ export class TaskView extends ItemView {
             resizing = true;
             activeHandle = handle;
             startY = e.clientY;
+            lastClientY = e.clientY;
+            startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
+            // 缩放期间滚轮滚动同样改变内容坐标，重算一次让把手跟上光标
+            if (scrollHost && !scrollListener) {
+                scrollListener = () => {
+                    if (!resizing || lastClientY === null) return;
+                    applyResize(lastClientY);
+                };
+                scrollHost.addEventListener("scroll", scrollListener, { passive: true });
+            }
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (parentHeight) {
                 const stepHeight = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
@@ -4901,11 +4934,10 @@ export class TaskView extends ItemView {
         if (topHandle) topHandle.onmousedown = (e) => startResize(e, "top");
         if (bottomHandle) bottomHandle.onmousedown = (e) => startResize(e, "bottom");
 
-        document.addEventListener("mousemove", (e) => {
-            if (!resizing) return;
+        const applyResize = (clientY: number) => {
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (!parentHeight) return;
-            const diff = e.clientY - startY;
+            const diff = clientY - startY + getScrollDelta();
             const stepHeight = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
             if (activeHandle === "top") {
                 const fixedBottom = startTop + startHeight;
@@ -4921,11 +4953,22 @@ export class TaskView extends ItemView {
                 block.setCssStyles({ height: (newHeight / parentHeight) * 100 + "%" });
                 updateTimeLabel();
             }
+        };
+
+        document.addEventListener("mousemove", (e) => {
+            if (!resizing) return;
+            lastClientY = e.clientY;
+            applyResize(e.clientY);
         });
 
         document.addEventListener("mouseup", async () => {
             if (!resizing) return;
             resizing = false;
+            lastClientY = null;
+            if (scrollHost && scrollListener) {
+                scrollHost.removeEventListener("scroll", scrollListener);
+                scrollListener = null;
+            }
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (parentHeight) {
                 const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
@@ -4949,7 +4992,8 @@ export class TaskView extends ItemView {
                     if (this.plugin.settings.accessToken && task.didaId) {
                         try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
                     }
-                    this.renderTaskList();
+                    // 重建列表会重置滚动位置：保持视角停留在缩放前的位置
+                    this.renderTaskList({ preserveScroll: true });
                 }
             }
         });
