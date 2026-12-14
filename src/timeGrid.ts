@@ -119,6 +119,32 @@ export function getTimeGridTaskSegment(
     };
 }
 
+/**
+ * 缩放把手落定后的新起止。基准必须是「当前」任务区间而不是渲染时快照：
+ * 上一次手势保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期
+ * 已经过时，拿它当基准会把上一次的结果覆盖回去（先拖上把手改起始、
+ * 再拖下把手，松手后起始被拉回）。偏移量是相对网格窗口起点（毫秒时间戳
+ * windowStartMs）的分钟数；被拖的那一端映射到窗口内时间，另一端保持不变。
+ */
+export function computeTimeGridResizeDates(
+    current: { start: Date; due: Date },
+    handle: "top" | "bottom",
+    windowStartMs: number,
+    newStartOffset: number,
+    newEndOffset: number
+): { start: Date; due: Date } {
+    if (handle === "top") {
+        const start = new Date(windowStartMs + newStartOffset * 60000);
+        const latestStart = current.due.getTime() - MIN_TIME_BLOCK_MINUTES * 60000;
+        if (start.getTime() > latestStart) start.setTime(latestStart);
+        return { start, due: new Date(current.due.getTime()) };
+    }
+    const due = new Date(windowStartMs + newEndOffset * 60000);
+    const earliestDue = current.start.getTime() + MIN_TIME_BLOCK_MINUTES * 60000;
+    if (due.getTime() < earliestDue) due.setTime(earliestDue);
+    return { start: new Date(current.start.getTime()), due };
+}
+
 // 子任务同样按自己的日期/时间归入时间段网格，是否显示由调用方决定（父任务折叠时隐藏）。
 export function taskBelongsToTimeGridDate(task: TimeGridTaskLike, gridDate: Date, startHour: number): boolean {
     if (isAllDayTimeGridTask(task)) {

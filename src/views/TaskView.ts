@@ -22,7 +22,7 @@ import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TA
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -5068,8 +5068,6 @@ export class TaskView extends ItemView {
         const segment = getTimeGridTaskSegment(task, this.selectedDate!, startHour);
         const taskRange = getTimeGridTaskRange(task);
         if (taskRange && segment) {
-            const start = taskRange.start;
-            const end = taskRange.due;
             const topPct = (segment.start / 1440) * 100;
             const heightPct = ((segment.end - segment.start) / 1440) * 100;
             const block = container.createDiv("dida-time-block-task");
@@ -5341,27 +5339,31 @@ export class TaskView extends ItemView {
                     if (!dragged || !parentHeight) return;
                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
                     const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
-                    const deltaMs = (newSegmentStart - segment.start) * 60000;
-                    if (!deltaMs) return;
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) {
-                        const startDate = new Date(start.getTime() + deltaMs);
-                        const endDate = new Date(end.getTime() + deltaMs);
-                        this.plugin.settings.tasks[idx].startDate = startDate.toISOString();
-                        this.plugin.settings.tasks[idx].dueDate = endDate.toISOString();
-                        this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
-                        await this.plugin.saveSettings();
-                        if (this.plugin.settings.accessToken && task.didaId) {
-                            try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
-                        }
-                        // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
-                        this.renderTaskList({ preserveScroll: true });
+                    if (idx === -1) return;
+                    // 基准取当前 settings 而不是渲染时快照 `start`/`end`/`segment`：上一次手势
+                    // 保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期已过时，
+                    // 拿它当基准会把上一次的结果覆盖回去。
+                    const current = this.plugin.settings.tasks[idx];
+                    const currentRange = getTimeGridTaskRange(current);
+                    const currentSegment = getTimeGridTaskSegment(current, this.selectedDate!, startHour);
+                    if (!currentRange || !currentSegment) return;
+                    const deltaMs = (newSegmentStart - currentSegment.start) * 60000;
+                    if (!deltaMs) return;
+                    current.startDate = new Date(currentRange.start.getTime() + deltaMs).toISOString();
+                    current.dueDate = new Date(currentRange.due.getTime() + deltaMs).toISOString();
+                    current.updatedAt = new Date().toISOString();
+                    await this.plugin.saveSettings();
+                    if (this.plugin.settings.accessToken && task.didaId) {
+                        try { await this.plugin.updateTaskInDidaList(current); } catch (e) { }
                     }
+                    // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
+                    this.renderTaskList({ preserveScroll: true });
                 },
                 cancel: endBlockDrag
             });
 
-            this.makeTaskBlockResizable(block, task, timeLabel, start, end, segment);
+            this.makeTaskBlockResizable(block, task, timeLabel, windowStart, segment);
         }
     }
 
@@ -5369,8 +5371,7 @@ export class TaskView extends ItemView {
         block: HTMLElement,
         task: any,
         timeLabel: HTMLElement,
-        rangeStart: Date,
-        rangeEnd: Date,
+        windowStart: number,
         segment: { start: number; end: number }
     ) {
         // 多天任务：只在第一段给上把手、最后一段给下把手，中间日期不提供缩放。
@@ -5490,27 +5491,25 @@ export class TaskView extends ItemView {
             const handle = activeHandle;
             stopResize();
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-            if (parentHeight) {
+            if (parentHeight && handle) {
                 const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
                 const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
-                    // 只改被拖动的那一端，另一端的日期保持不变。
-                    if (handle === "top") {
-                        const nextStart = new Date(rangeStart.getTime() + (newStartOffset - segment.start) * 60000);
-                        if (nextStart.getTime() >= rangeEnd.getTime()) nextStart.setTime(rangeEnd.getTime() - TIME_GRID_STEP_MINUTES * 60000);
-                        this.plugin.settings.tasks[idx].startDate = nextStart.toISOString();
-                        this.plugin.settings.tasks[idx].dueDate = rangeEnd.toISOString();
-                    } else {
-                        const nextDue = new Date(rangeEnd.getTime() + (newEndOffset - segment.end) * 60000);
-                        if (nextDue.getTime() <= rangeStart.getTime()) nextDue.setTime(rangeStart.getTime() + TIME_GRID_STEP_MINUTES * 60000);
-                        this.plugin.settings.tasks[idx].startDate = rangeStart.toISOString();
-                        this.plugin.settings.tasks[idx].dueDate = nextDue.toISOString();
-                    }
-                    this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
+                    // 基准取当前 settings 而不是渲染时的 rangeStart/rangeEnd 快照：上一次手势
+                    // 保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期已过时，
+                    // 拿它当基准会把上一次的结果覆盖回去（先拖上把手改起始、再拖下把手，
+                    // 松手后起始被拉回）。只改被拖的那一端，另一端保持当前值。
+                    const current = this.plugin.settings.tasks[idx];
+                    const currentRange = getTimeGridTaskRange(current);
+                    if (!currentRange) return;
+                    const next = computeTimeGridResizeDates(currentRange, handle, windowStart, newStartOffset, newEndOffset);
+                    current.startDate = next.start.toISOString();
+                    current.dueDate = next.due.toISOString();
+                    current.updatedAt = new Date().toISOString();
                     await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken && task.didaId) {
-                        try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
+                        try { await this.plugin.updateTaskInDidaList(current); } catch (e) { }
                     }
                     // 重建列表会重置滚动位置：保持视角停留在缩放前的位置
                     this.renderTaskList({ preserveScroll: true });

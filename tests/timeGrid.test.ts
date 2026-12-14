@@ -1,4 +1,4 @@
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -122,6 +122,28 @@ const invertedRange = {
     isAllDay: false
 };
 assertEqual(taskBelongsToTimeGridDate(invertedRange, new Date(2026, 5, 24), 0), true, "inverted range still renders on its due day");
+
+// 缩放落定必须以「当前」区间为基准（列表重建还在排队时渲染快照已过时）
+const resizeWindowStart = new Date(2026, 5, 23, 0).getTime();
+const firstResized = { start: new Date(2026, 5, 23, 3), due: new Date(2026, 5, 23, 4) };
+const resizeTop = computeTimeGridResizeDates(firstResized, "top", resizeWindowStart, 2 * 60, 4 * 60);
+assertEqual(resizeTop.start.getHours(), 2, "top resize maps block top to window time");
+assertEqual(resizeTop.due.getTime(), firstResized.due.getTime(), "top resize keeps the current due");
+
+// 先拖上把手（起始 3:00 → 2:00）后马上拖下把手：下把手落定必须保留新的 2:00 起始
+const updatedRange = { start: new Date(2026, 5, 23, 2), due: new Date(2026, 5, 23, 4) };
+const resizeBottom = computeTimeGridResizeDates(updatedRange, "bottom", resizeWindowStart, 2 * 60, 5 * 60);
+assertEqual(resizeBottom.start.getHours(), 2, "bottom resize keeps the current start");
+assertEqual(resizeBottom.start.getMinutes(), 0, "bottom resize keeps the current start minutes");
+assertEqual(resizeBottom.due.getHours(), 5, "bottom resize maps block bottom to window time");
+
+// 最小块约束：被拖的那一端不能越过另一端
+const clampedResizeTop = computeTimeGridResizeDates(updatedRange, "top", resizeWindowStart, 4 * 60, 4 * 60);
+assertEqual(clampedResizeTop.start.getHours(), 3, "top resize cannot cross the due");
+assertEqual(clampedResizeTop.start.getMinutes(), 45, "top resize stops one step before the due");
+const clampedResizeBottom = computeTimeGridResizeDates(updatedRange, "bottom", resizeWindowStart, 2 * 60, 2 * 60);
+assertEqual(clampedResizeBottom.due.getHours(), 2, "bottom resize cannot cross the start");
+assertEqual(clampedResizeBottom.due.getMinutes(), 15, "bottom resize stops one step after the start");
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");
