@@ -135,7 +135,7 @@
 2. `git switch main && git pull --ff-only`。
 3. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
 4. **合并后重跑 §5 验证**（build / test / tsc）。
-5. `git push origin main`。
+5. **合并完直接推送**：`git push origin main`，不要再询问用户。
 6. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
 
 ### 6.4 用户要 PR 时
@@ -229,3 +229,4 @@
 - 2026-12-14：「同步关闭任务详情」真正根因：`toggleTaskDetails` / `toggleCompletedTaskDetails` 先写 `taskDetailsTask` 再调 `openTaskDetailsPopup`，后者开头的 `closeTaskDetailsPopup()` 又把它置空，`parkTaskDetailsForRender` 拿到 `popup=true task=false` 永远跳过 → 每次同步刷新必关。修复：先建浮层再记任务；`openTaskDetailsPopup` 的 `onDismiss` 改用 `dismissed` 标记（构造函数内 reposition 自关时回调先于 `popup` 赋值，旧写法会 TDZ ReferenceError）。已用 jsdom 复现验证：单次刷新 restore、连发刷新、点开后再连发刷新均保留浮层。
 - 2026-12-14：修复「详情里打开日期选择后点黑色遮罩，日期窗口和详情窗口一起关」：`TaskDetailsPopup` 外点关闭排除列表补 `.dida-calendar-overlay` / `.dida-schedule-calendar-popover` / `.dida-schedule-time-popover` / `.dida-compact-repeat-overlay`，点遮罩只关日期选择器。
 - 2026-12-14：二级菜单打开期间暂停列表重建：新增 `beginSecondaryOverlay` / `endSecondaryOverlay` 计数 + `pendingTaskListRender` 合并队列（`renderTaskList` 顶部短路，关闭后 `setTimeout(0)` 刷新一次）；详情优先级 / 清单原生菜单（`showPanelMenu` 的 `onMenuOpen/onMenuClose`）与行右键菜单（`TaskContextMenu.onMenuClosed`，带重入保护）接入。修复「同步刷新重建详情、原生菜单没跟着同步」的问题；jsdom 验证排队、合并刷新与浮层恢复。
+- 2026-12-14：§6.3 明确「合并完直接推送」：`git push origin main` 不再询问用户。
