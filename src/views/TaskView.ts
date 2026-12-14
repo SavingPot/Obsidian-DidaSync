@@ -4453,25 +4453,9 @@ export class TaskView extends ItemView {
                 }
             };
 
-            const deleteBtn = item.createEl("button", { cls: "dida-task-delete" });
-            setIconElement(deleteBtn, "x");
-            deleteBtn.onclick = (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                new DeleteConfirmModal(this.containerEl, {
-                    message: this.t("taskView.deleteTaskConfirm", { title: task.title }),
-                    cancelLabel: this.t("common.cancel"),
-                    confirmLabel: this.t("common.delete"),
-                    onConfirm: async () => {
-                        const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                        if (idx !== -1) await this.plugin.deleteTask(idx);
-                    }
-                }).open();
-            };
-
             item.onclick = (e) => {
                 if (Date.now() < suppressDragClickUntil) return;
-                if (e.target !== checkbox && e.target !== titleSpan && e.target !== deleteBtn && !deleteBtn.contains(e.target as Node)) {
+                if (e.target !== checkbox && e.target !== titleSpan) {
                     e.stopPropagation();
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     if (idx !== -1) {

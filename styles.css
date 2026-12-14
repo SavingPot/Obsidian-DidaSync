@@ -4598,13 +4598,6 @@ label+.dida-project-select {
     border-left-color: rgb(255 255 255 / 22%);
 }
 
-.dida-time-block-all-day .dida-task-delete {
-    margin-right: 2px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
-}
-
 .dida-time-block-all-day .dida-task-due-date {
     margin-left: auto;
     margin-right: 6px;
@@ -4614,11 +4607,6 @@ label+.dida-project-select {
     border-radius: 5px;
     background: rgb(255 255 255 / 28%);
     backdrop-filter: blur(6px);
-}
-
-.dida-time-block-all-day:hover .dida-task-delete {
-    opacity: 1;
-    pointer-events: auto;
 }
 
 .dida-timeline-task-item {
@@ -5998,19 +5986,6 @@ label+.dida-project-select {
     opacity: 0.6;
     text-decoration: line-through;
     font-size: 10px;
-}
-
-.dida-time-block-all-day .dida-task-delete {
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    margin-left: 2px;
-    flex-shrink: 0;
-}
-
-.dida-time-block-all-day .dida-task-delete svg {
-    width: 12px;
-    height: 12px;
 }
 
 /* 时间网格 */
