@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
     clearTaskSchedule,
     createTaskScheduleState,
+    getScheduleTimeOptions,
     setTaskScheduleAllDay,
     setTaskScheduleEndDate,
     setTaskScheduleEndMinutes,
@@ -169,5 +170,24 @@ assert.equal(cleared.startDate, null);
 assert.equal(cleared.dueDate, null);
 assert.equal(cleared.isAllDay, false);
 assert.equal(cleared.repeatFlag, null);
+
+// 时间选择列表按「日历视图起始时间」旋转：默认 0 点保持原顺序并含 24:00
+const timeOptionsFromMidnight = getScheduleTimeOptions(0, true);
+assert.equal(timeOptionsFromMidnight.length, 97);
+assert.equal(timeOptionsFromMidnight[0], 0);
+assert.deepEqual(timeOptionsFromMidnight.slice(-2), [1425, 1440]);
+const timeOptionsStartOnly = getScheduleTimeOptions(0, false);
+assert.equal(timeOptionsStartOnly.length, 96);
+assert.equal(timeOptionsStartOnly[timeOptionsStartOnly.length - 1], 1425);
+
+// 起始 05:00：先排 05:00～23:45，再回绕 00:00～04:45；结束端的 24:00 紧跟 23:45
+const timeOptionsFromFive = getScheduleTimeOptions(5, true);
+assert.equal(timeOptionsFromFive.length, 97);
+assert.equal(timeOptionsFromFive[0], 5 * 60);
+assert.equal(timeOptionsFromFive[1], 5 * 60 + 15);
+const midnightBoundaryIndex = timeOptionsFromFive.indexOf(1425);
+assert.equal(timeOptionsFromFive[midnightBoundaryIndex + 1], 1440);
+assert.equal(timeOptionsFromFive[midnightBoundaryIndex + 2], 0);
+assert.equal(timeOptionsFromFive[timeOptionsFromFive.length - 1], 4 * 60 + 45);
 
 console.log("Task schedule tests passed");

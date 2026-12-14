@@ -2,6 +2,25 @@ import { startOfDay } from "./dateUtils";
 
 export const TASK_SCHEDULE_STEP_MINUTES = 15;
 
+/**
+ * 时间选择列表的选项顺序：按「日历视图起始时间」从该整点开始连续排 24 小时，
+ * 跨过午夜后回绕到 00:00 及其后。`includeEndOfDay` 为 true 时额外包含 24:00
+ * （仅时间段结束时刻使用），紧跟在 23:45 之后。
+ */
+export function getScheduleTimeOptions(startHour: number, includeEndOfDay: boolean = false): number[] {
+    const normalizedHour = ((Math.floor(Number(startHour) || 0) % 24) + 24) % 24;
+    const windowStart = normalizedHour * 60;
+    const options: number[] = [];
+    for (let offset = 0; offset < 1440; offset += TASK_SCHEDULE_STEP_MINUTES) {
+        const minutes = (windowStart + offset) % 1440;
+        options.push(minutes);
+        if (includeEndOfDay && minutes === 1440 - TASK_SCHEDULE_STEP_MINUTES) {
+            options.push(1440);
+        }
+    }
+    return options;
+}
+
 /** 单一日期（截止日）或时间段（开始～结束，可跨天）。 */
 export type TaskScheduleMode = "date" | "range";
 

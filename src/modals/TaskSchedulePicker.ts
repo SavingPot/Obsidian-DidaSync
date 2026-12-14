@@ -6,6 +6,7 @@ import { renderScheduleCalendar } from "./ScheduleCalendar";
 import {
     clearTaskSchedule,
     createTaskScheduleState,
+    getScheduleTimeOptions,
     setTaskScheduleAllDay,
     setTaskScheduleEndDate,
     setTaskScheduleEndMinutes,
@@ -13,7 +14,6 @@ import {
     setTaskScheduleSingleDate,
     setTaskScheduleStartDate,
     setTaskScheduleStartMinutes,
-    TASK_SCHEDULE_STEP_MINUTES,
     TaskScheduleMode,
     TaskScheduleState,
     TaskScheduleStateOptions,
@@ -628,7 +628,9 @@ export class TaskSchedulePicker {
         });
 
         const list = popover.createDiv("dida-schedule-time-list");
-        for (let minutes = 0; minutes <= limit; minutes += TASK_SCHEDULE_STEP_MINUTES) {
+        const startHour = this.plugin?.settings?.timeBlockStartHour || 0;
+        const timeOptions = getScheduleTimeOptions(startHour, limit >= 1440);
+        for (const minutes of timeOptions) {
             const item = list.createEl("button", { cls: "dida-schedule-time-item" });
             item.createSpan({ cls: "dida-schedule-time-item-label", text: this.formatTime(minutes) });
             // 日期模式下「全天」= 不设置具体时刻：只有一个勾，且全天时整个列表都不勾。
