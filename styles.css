@@ -9707,3 +9707,9 @@ body:has(.dida-task-details-popup) .menu {
 .dida-calendar-month-cell.dida-calendar-week-cell .dida-calendar-cell-tasks {
     max-height: none;
 }
+
+/* 日历（周/月）任务 chip 与跨天长条：文字放不下时直接截断，不显示省略号（对齐官方滴答） */
+.dida-calendar-task-chip,
+.dida-calendar-month-span-bar {
+    text-overflow: clip;
+}
