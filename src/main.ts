@@ -1481,12 +1481,18 @@ export default class DidaSyncPlugin extends Plugin {
             .sort((a, b) => new Date(b.completedTime || b.updatedAt || b.createdAt || 0 as any).getTime() - new Date(a.completedTime || a.updatedAt || a.createdAt || 0 as any).getTime());
     }
 
-    private getCompletedTaskCacheKey(task: Partial<DidaTask>) {
+    private getCompletedTaskCacheKey(task: Partial<DidaTask> | null | undefined) {
+        if (!task || typeof task !== "object") return "";
         const didaId = String(task.didaId || "").trim();
         if (didaId) return `dida:${didaId}`;
         const id = String(task.id || "").trim();
         if (id) return `local:${id}`;
         return "";
+    }
+
+    /** Drops corrupt (non-object) cache entries; a single bad row must not wedge every cache write. */
+    private sanitizeCompletedTaskCacheEntries(tasks: DidaTask[] | undefined | null) {
+        return (Array.isArray(tasks) ? tasks : []).filter((item) => !!item && typeof item === "object");
     }
 
     upsertCompletedTaskCache(task: DidaTask) {
@@ -1498,14 +1504,16 @@ export default class DidaSyncPlugin extends Plugin {
             status: 2,
             completedTime: task.completedTime || new Date().toISOString()
         };
-        const remaining = (this.settings.completedTasks || []).filter((item) => this.getCompletedTaskCacheKey(item) !== cacheKey);
+        const remaining = this.sanitizeCompletedTaskCacheEntries(this.settings.completedTasks)
+            .filter((item) => this.getCompletedTaskCacheKey(item) !== cacheKey);
         this.settings.completedTasks = mergeCompletedTasks(remaining, [nextTask]);
     }
 
     removeCompletedTaskCache(task: Partial<DidaTask>) {
         const cacheKey = this.getCompletedTaskCacheKey(task);
         if (!cacheKey) return;
-        this.settings.completedTasks = (this.settings.completedTasks || []).filter((item) => this.getCompletedTaskCacheKey(item) !== cacheKey);
+        this.settings.completedTasks = this.sanitizeCompletedTaskCacheEntries(this.settings.completedTasks)
+            .filter((item) => this.getCompletedTaskCacheKey(item) !== cacheKey);
     }
 
     hasCompletedTasksCache(query: CompletedTasksQuery = {}) {
@@ -2727,6 +2735,13 @@ export default class DidaSyncPlugin extends Plugin {
     emitTaskUncompletedEvent(task: DidaTask) {
         const didaId = task.didaId || task.id;
         if (!didaId) return;
+        // 与远端完成对称：取消完成（本地恢复或远端取消）也要从「已完成」缓存移除。
+        // 缓存维护失败绝不能挡住广播（广播是给 mover 等外部插件的契约）。
+        try {
+            this.removeCompletedTaskCache(task);
+        } catch (e) {
+            console.warn("[DidaSync] failed to remove a completed cache entry", e);
+        }
         const payload: DidaTaskUncompletedEvent = { version: 1, didaId };
         this.broadcastEvent(DIDASYNC_TASK_UNCOMPLETED_EVENT, payload);
     }
@@ -2744,10 +2759,32 @@ export default class DidaSyncPlugin extends Plugin {
      */
     notifyRemoteTaskCompleted(task: DidaTask, remoteCompletedTime: string | null) {
         if (this.isNoteSyncTaskLike(task) || (task.kind || "").toUpperCase() === "NOTE") return;
+        // 排查「远端完成后要等很久才同步」：对比完成时间与本地检测时间。
+        // completedTime 很新但检测很晚 = 滴答接口/云端才把数据放出来；completedTime 本身就晚 = 手机端上传延迟。
+        console.info("[DidaSync] remote completion detected", {
+            didaId: task.didaId || task.id,
+            completedTime: remoteCompletedTime,
+            detectedAt: new Date().toISOString()
+        });
+        // 远端完成同样要写进本地「已完成」缓存：已完成视图只读这个缓存，
+        // 而区间覆盖记录会让它不再重新拉取，不补就会缺这条任务（广播只管 mover）。
+        // 写缓存失败绝不能挡住下面的广播：TaskSyncService 的调用点会吞异常，
+        // 这里一旦抛出，mover 会静默收不到完成事件。
+        try {
+            this.upsertCompletedTaskCache(task);
+        } catch (e) {
+            console.warn("[DidaSync] failed to cache a remote completion", e);
+        }
         if (remoteCompletedTime) {
             const time = new Date(remoteCompletedTime).getTime();
-            if (!Number.isFinite(time)) return;
-            if (Date.now() - time > 24 * 60 * 60 * 1000) return;
+            if (!Number.isFinite(time)) {
+                console.warn("[DidaSync] remote completion skipped: unparsable completedTime", remoteCompletedTime);
+                return;
+            }
+            if (Date.now() - time > 24 * 60 * 60 * 1000) {
+                console.debug("[DidaSync] remote completion broadcast skipped (older than 24h)", task.didaId || task.id);
+                return;
+            }
             this.emitTaskCompletedEvent(task, {
                 origin: "remote",
                 completedTime: remoteCompletedTime,
