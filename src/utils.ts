@@ -1,4 +1,4 @@
-import { IconName, Menu, Platform, setIcon } from "obsidian";
+import { addIcon, IconName, Menu, Platform, setIcon } from "obsidian";
 import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translate, weekdayDate } from "./i18n";
 import { INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME } from "./types";
 export { ensureTaskCompletedTime, formatCompletedTime, normalizeRemoteCompletedTime } from "./taskCompletion";
@@ -134,6 +134,13 @@ export interface RepeatRuleDisplay {
 export function setIconElement(element: HTMLElement, icon: IconName) {
     while (element.firstChild) element.removeChild(element.firstChild);
     setIcon(element, icon);
+}
+
+export const DIDASYNC_ICON_DAY_AFTER_TOMORROW = "dida-icon-day-after-tomorrow";
+const DAY_AFTER_TOMORROW_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2"/><path d="m6 4 2-2 2 2"/><path d="M16 10V2"/><path d="m14 4 2-2 2 2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>`;
+
+export function registerDidaSyncIcons(): void {
+    addIcon(DIDASYNC_ICON_DAY_AFTER_TOMORROW, DAY_AFTER_TOMORROW_ICON_SVG);
 }
 
 /**

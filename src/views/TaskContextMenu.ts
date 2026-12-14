@@ -3,6 +3,7 @@ import { getCalendarDateKey } from "../calendarMonth";
 import { addDays, nextMonday, startOfDay } from "../dateUtils";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
+import { DIDASYNC_ICON_DAY_AFTER_TOMORROW } from "../utils";
 import type { MessageKey, MessageParams } from "../i18n";
 import { DIDA_TASK_STATUS_ABANDONED } from "../taskStatus";
 import { DatePickerModal } from "../modals/DatePickerModal";
@@ -224,7 +225,7 @@ export class TaskContextMenu extends TaskMenuBase {
 
         this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === getCalendarDateKey(today), () => this.applyQuickDate("today"));
         this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === getCalendarDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
-        this.addIconButton(row, "sunset", this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
+        this.addIconButton(row, DIDASYNC_ICON_DAY_AFTER_TOMORROW, this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === getCalendarDateKey(monday), () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         if (hasScheduledDate) {

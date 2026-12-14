@@ -4,7 +4,7 @@
 import { setTooltip } from "obsidian";
 import { addDays, nextMonday, startOfDay } from "../dateUtils";
 import { formatWeekdayNarrow, formatYearMonth, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from "../i18n";
-import { setIconElement } from "../utils";
+import { DIDASYNC_ICON_DAY_AFTER_TOMORROW, setIconElement } from "../utils";
 import { createRepeatDayMatcher } from "../repeatDays";
 
 export interface ScheduleCalendarOptions {
@@ -48,7 +48,7 @@ export function renderScheduleCalendar(container: HTMLElement, options: Schedule
         const quickItems = [
             { icon: "sun", label: options.t("schedule.today"), date: today },
             { icon: "sunrise", label: options.t("schedule.tomorrow"), date: addDays(today, 1) },
-            { icon: "sunset", label: options.t("schedule.dayAfterTomorrow"), date: addDays(today, 2) },
+            { icon: DIDASYNC_ICON_DAY_AFTER_TOMORROW, label: options.t("schedule.dayAfterTomorrow"), date: addDays(today, 2) },
             { icon: "calendar-plus", label: options.t("schedule.nextWeek"), date: nextMonday(today) }
         ];
         for (const item of quickItems) {
