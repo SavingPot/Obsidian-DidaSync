@@ -247,3 +247,4 @@
 - 2026-12-14：右键菜单的「标签」入口打开标签浮层时，浮层上沿与右键菜单上沿对齐（原先总是开在菜单下沿 6px 以下）：`TaskTagMenuOptions` 新增 `verticalAlign?: "below" | "top"`（默认 `below`，创建任务输入框等入口不变），`TaskContextMenu` 打开标签浮层时传 `verticalAlign: "top"`；超屏时仍会整体上移并夹在视口内。
 - 2026-12-14：任务详情浮层最大高度改为约屏幕 2/3（原来 `innerHeight - 32px`，长检查项 / 长介绍会把浮层撑到近满屏）：`TaskDetailsPopup` 构造时内联 `max-height` 改为 `max(240, round(innerHeight * 2/3))`，`styles.css` 末尾同步覆盖 `max-height: 66vh`；浮层本身已是滚动容器（`overflow-y: auto`，刷新时保存/恢复 `scrollTop`），超高内容内部滚动，含手机端「⋯」与时间线 / 四象限共用同一实现。
 - 2026-12-14：修复原生菜单在下方空间不足时向上翻转、盖住触发按钮（详情底栏「清单 / 优先级」、多选底栏菜单）：`showToggleMenu` 在菜单挂载后量一次位置，与锚点垂直相交则整体上移（菜单底边停在按钮上方 4px），上方也放不下完整菜单时改为按钮左侧展开；移动端 sheet 跳过；新增 §4 第 24 条。
+- 2026-12-14：任务详情底栏（清单 / 优先级 / 日期）改为常驻：`.dida-task-detail-footer` 在浮层滚动容器内 `position: sticky; bottom: 0` + 不透明底色，长检查项 / 长介绍滚动时底栏吸附在浮层底部不被滚走（完成任务的只读详情浮层没有该底栏，不受影响）。

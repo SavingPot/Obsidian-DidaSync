@@ -9501,3 +9501,12 @@ body:has(.dida-task-details-popup) .menu {
 .dida-task-details.dida-task-details-popup {
     max-height: 66vh;
 }
+
+/* 任务详情底栏（清单 / 优先级 / 日期）常驻：内容再长也只滚动内容，
+   底栏吸附在浮层底部，避免被滚走（浮层自身是滚动容器）。 */
+.dida-task-details.dida-task-details-popup .dida-task-detail-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--background-primary);
+}
