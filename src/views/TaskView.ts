@@ -4839,7 +4839,8 @@ export class TaskView extends ItemView {
             const startY = e.clientY;
             const offsetX = 50; // Label width approx
             const gridLeft = rect.left + offsetX;
-            const colWidth = (rect.right - gridLeft) / 2; // Assuming 2 columns max for simplicity or dynamic?
+            const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
+            const snapY = (clientY: number) => rect.top + Math.round(clampMinutes(clientY - rect.top, 0, height) / stepHeight) * stepHeight;
             // Source logic for columns: `n = e.clientX < i + (g.right - i) / 2 ? 0 : 1`
             // It splits grid into 2 columns for creation?
 
@@ -4847,6 +4848,7 @@ export class TaskView extends ItemView {
             const column = clickX < gridLeft + (rect.width - offsetX) / 2 ? 0 : 1;
 
             let isDragging = false;
+            let draftMode: "range" | "point" | null = null;
             let tempTask: HTMLElement | null = null;
             let timeLabel: HTMLElement | null = null;
             let titleInput: HTMLElement | null = null;
@@ -4856,19 +4858,45 @@ export class TaskView extends ItemView {
             const cleanup = () => {
                 if (tempTask && tempTask.parentElement) tempTask.remove();
                 tempTask = null;
+                draftMode = null;
                 isDragging = false;
             };
 
+            const createDraftElement = (pointTime: boolean) => {
+                tempTask = grid.createDiv("dida-time-block-task dida-time-block-temp");
+                if (pointTime) tempTask.addClass("is-point-time-task");
+                tempTask.setCssStyles({
+                    position: "absolute",
+                    backgroundColor: this.getTaskColor({ priority: 0 })
+                });
+                // Column positioning
+                if (column === 0) {
+                    tempTask.setCssStyles({ left: `${offsetX}px`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` }); // Approx
+                } else {
+                    tempTask.setCssStyles({ left: `calc(50% + ${offsetX / 2}px + 2.5px)`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` });
+                }
+
+                const contentDiv = tempTask.createDiv("dida-time-block-task-content");
+                const cb = contentDiv.createEl("input", { type: "checkbox" });
+                cb.disabled = true;
+
+                timeLabel = contentDiv.createDiv("dida-time-block-task-time");
+                titleInput = tempTask.createDiv("dida-time-block-task-title");
+                titleInput.contentEditable = "true";
+                titleInput.dataset.placeholder = this.t("taskView.timeBlockDraftPlaceholder");
+                titleInput.setCssStyles({ outline: "none" });
+            };
+
             const createTask = async () => {
-                if (isDragging && tempTask && titleInput) {
+                if (draftMode && tempTask && titleInput) {
                     const title = titleInput.textContent?.trim();
                     if (title) {
                         const startMins = draftStartMins;
+                        const sDate = dateAtMinutes(this.selectedDate!, startMins);
+                        const isPointDraft = draftMode === "point";
                         const durationMins = Math.max(TIME_GRID_STEP_MINUTES, snapMinutes(draftEndMins - draftStartMins));
                         const endMins = Math.min(startHour * 60 + 1440, startMins + durationMins);
-
-                        const sDate = dateAtMinutes(this.selectedDate!, startMins);
-                        const eDate = dateAtMinutes(this.selectedDate!, endMins);
+                        const eDate = isPointDraft ? sDate : dateAtMinutes(this.selectedDate!, endMins);
 
                         const newTask: DidaTask = {
                             id: Date.now().toString(),
@@ -4883,7 +4911,7 @@ export class TaskView extends ItemView {
                             createdAt: new Date().toISOString(),
                             updatedAt: new Date().toISOString(),
                             items: [],
-                            startDate: sDate.toISOString(),
+                            startDate: isPointDraft ? null : sDate.toISOString(),
                             dueDate: eDate.toISOString(),
                             isAllDay: false,
                             kind: "TEXT",
@@ -4908,36 +4936,14 @@ export class TaskView extends ItemView {
             };
 
             const onMouseMove = (moveE: MouseEvent) => {
-                const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
-                const snapY = (clientY: number) => rect.top + Math.round((clampMinutes(clientY - rect.top, 0, height)) / stepHeight) * stepHeight;
                 const snappedStartY = snapY(startY);
                 const currentY = snapY(moveE.clientY);
                 const diff = currentY - startY;
 
                 if (!isDragging && Math.abs(diff) > 5) {
                     isDragging = true;
-                    tempTask = grid.createDiv("dida-time-block-task dida-time-block-temp");
-                    tempTask.setCssStyles({
-                        position: "absolute",
-                        backgroundColor: this.getTaskColor({ priority: 0 })
-                    });
-                    // Column positioning
-                    const effectiveWidth = rect.width - offsetX;
-                    if (column === 0) {
-                        tempTask.setCssStyles({ left: `${offsetX}px`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` }); // Approx
-                    } else {
-                        tempTask.setCssStyles({ left: `calc(50% + ${offsetX / 2}px + 2.5px)`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` });
-                    }
-
-                    const contentDiv = tempTask.createDiv("dida-time-block-task-content");
-                    const cb = contentDiv.createEl("input", { type: "checkbox" });
-                    cb.disabled = true;
-
-                    timeLabel = contentDiv.createDiv("dida-time-block-task-time");
-                    titleInput = tempTask.createDiv("dida-time-block-task-title");
-                    titleInput.contentEditable = "true";
-                    titleInput.dataset.placeholder = this.t("taskView.timeBlockDraftPlaceholder");
-                    titleInput.setCssStyles({ outline: "none" });
+                    draftMode = "range";
+                    createDraftElement(false);
                 }
 
                 if (isDragging && tempTask) {
@@ -4960,11 +4966,7 @@ export class TaskView extends ItemView {
                     const rawEndMins = snapMinutes(((topPct + heightPct) / 100) * 1440 + startHour * 60);
                     draftEndMins = Math.max(draftStartMins + TIME_GRID_STEP_MINUTES, Math.min(startHour * 60 + 1440, rawEndMins));
                     if (timeLabel) {
-                        const sH = Math.floor(draftStartMins / 60) % 24;
-                        const sM = draftStartMins % 60;
-                        const eH = Math.floor(draftEndMins / 60) % 24;
-                        const eM = draftEndMins % 60;
-                        timeLabel.textContent = `${String(sH).padStart(2, '0')}:${String(sM).padStart(2, '0')} - ${String(eH).padStart(2, '0')}:${String(eM).padStart(2, '0')}`;
+                        timeLabel.textContent = `${this.formatClockMinutes(draftStartMins)} - ${this.formatClockMinutes(draftEndMins)}`;
                     }
                 }
             };
@@ -4973,13 +4975,28 @@ export class TaskView extends ItemView {
                 document.removeEventListener("mousemove", onMouseMove);
                 document.removeEventListener("mouseup", onMouseUp);
 
-                if (!isDragging || !tempTask || !titleInput) {
+                if (!isDragging) {
+                    // 单击空白网格：按点击位置吸附到一个 15 分钟时间点，创建单点任务草稿。
+                    const rawSlot = Math.round((snapY(startY) - rect.top) / stepHeight);
+                    const maxSlot = 1440 / TIME_GRID_STEP_MINUTES - 1;
+                    const slot = Math.max(0, Math.min(maxSlot, rawSlot));
+                    draftMode = "point";
+                    draftStartMins = gridStartMinutes(slot * TIME_GRID_STEP_MINUTES, startHour);
+                    draftEndMins = draftStartMins;
+                    createDraftElement(true);
+                    if (tempTask && timeLabel) {
+                        tempTask.setCssStyles({
+                            top: `${((slot * stepHeight) / height) * 100}%`,
+                            height: `${(TIME_GRID_STEP_MINUTES / 1440) * 100}%`
+                        });
+                        timeLabel.textContent = this.formatClockMinutes(draftStartMins);
+                    }
+                } else if (!tempTask || !titleInput || tempTask.offsetHeight < 10) {
                     cleanup();
                     return;
                 }
 
-                const taskHeight = tempTask.offsetHeight;
-                if (taskHeight < 10) { // Too small
+                if (!titleInput) {
                     cleanup();
                     return;
                 }

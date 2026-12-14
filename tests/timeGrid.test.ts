@@ -99,6 +99,24 @@ assertEqual(taskBelongsToTimeGridDate(pointTime, new Date(2026, 5, 24), 0), true
 const pointSegment = getTimeGridTaskSegment(pointTime, new Date(2026, 5, 24), 0);
 assertEqual(pointSegment?.start, 13 * 60 + 45, "point-time block starts one minimum block earlier");
 assertEqual(pointSegment?.end, 14 * 60, "point-time block ends at the due time");
+
+// 单点恰好落在逻辑日起始时刻：属于当天网格（顶部），不能跑到前一天底部或消失
+const dayStartPoint = {
+    dueDate: new Date(2026, 5, 24, 6).toISOString(),
+    isAllDay: false
+};
+assertEqual(taskBelongsToTimeGridDate(dayStartPoint, new Date(2026, 5, 24), 6), true, "point at logical day start belongs to that day");
+assertEqual(taskBelongsToTimeGridDate(dayStartPoint, new Date(2026, 5, 23), 6), false, "point at logical day start does not belong to previous day");
+const dayStartSegment = getTimeGridTaskSegment(dayStartPoint, new Date(2026, 5, 24), 6);
+assertEqual(dayStartSegment?.start, 0, "point at logical day start starts at grid top");
+assertEqual(dayStartSegment?.end, 0, "point at logical day start ends at grid top");
+const earlierPoint = {
+    dueDate: new Date(2026, 5, 24, 5, 59).toISOString(),
+    isAllDay: false
+};
+assertEqual(taskBelongsToTimeGridDate(earlierPoint, new Date(2026, 5, 23), 6), true, "point just before logical day start stays in previous day");
+assertEqual(taskBelongsToTimeGridDate(earlierPoint, new Date(2026, 5, 24), 6), false, "point just before logical day start is not in next day");
+assertEqual(getTimeGridTaskSegment(earlierPoint, new Date(2026, 5, 23), 6)?.end, 1439, "point before logical day start stays at previous day bottom");
 const pointRange = getTimeGridTaskRange(pointTime);
 assertEqual(pointRange?.due.getTime(), new Date(2026, 5, 24, 14).getTime(), "point-time range keeps the due time");
 assertEqual(getTimeGridTaskTimeLabel(pointTime, { language: "zh", now: new Date(2026, 5, 24, 12) }), "14:00", "point-time label is a single clock time");

@@ -115,6 +115,16 @@ export function getTimeGridTaskSegment(
     const range = getTimeGridTaskRange(task);
     if (!range) return null;
     const window = getTimeGridRange(gridDate, startHour);
+    if (isPointTimeGridTask(task)) {
+        // 单点按 [start, end) 归属逻辑日：正好落在日起始时刻（如 05:00）的点属于
+        // 当天网格顶部，而不是前一天的底部；落在窗口结束时刻的点归下一天。
+        const dueMs = range.due.getTime();
+        const windowStartMs = window.start.getTime();
+        const windowEndMs = window.end.getTime();
+        if (dueMs < windowStartMs || dueMs >= windowEndMs) return null;
+        const dueOffset = (dueMs - windowStartMs) / 60000;
+        return { start: Math.max(0, dueOffset - MIN_TIME_BLOCK_MINUTES), end: dueOffset };
+    }
     const from = Math.max(range.start.getTime(), window.start.getTime());
     const to = Math.min(range.due.getTime(), window.end.getTime());
     if (to <= from) return null;
