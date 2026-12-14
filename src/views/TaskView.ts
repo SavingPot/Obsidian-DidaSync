@@ -4300,6 +4300,14 @@ export class TaskView extends ItemView {
                 longPressTimer = null;
             }
         };
+        // 手势期间在 window 捕获阶段拦截 contextmenu：Obsidian 核心监听在捕获阶段，
+        // 元素上的 bubble 拦截挡不住它；这里同时 preventDefault + stopImmediatePropagation，
+        // 阻止系统长按弹菜单 / 进入选字流程把手势从拖拽里抢走。桌面右键不受影响。
+        const touchContextMenuBlocker = (event: Event) => {
+            if (!el.isConnected) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
         const activateTouch = () => {
             longPressTimer = null;
             if (!touchTracking) return;
@@ -4308,6 +4316,7 @@ export class TaskView extends ItemView {
             // 长按达标立即给触感反馈，用户不必继续等系统长按（约 500ms 后系统开始选字/弹菜单，
             // 反而会把手势抢走）。不支持 Vibration API 时静默跳过，视觉高亮兜底。
             try { navigator.vibrate?.(8); } catch (e) { }
+            window.addEventListener("contextmenu", touchContextMenuBlocker, true);
             handlers.down({ x: touchStartX, y: touchStartY });
         };
         const resetTouch = () => {
@@ -4315,6 +4324,7 @@ export class TaskView extends ItemView {
             touchTracking = false;
             touchDragging = false;
             el.classList.remove("is-block-drag-armed");
+            window.removeEventListener("contextmenu", touchContextMenuBlocker, true);
         };
 
         // 触摸手势进行中（含刚进入拖拽）吞掉系统 contextmenu：Android 长按约 500ms 弹菜单/
@@ -5233,10 +5243,15 @@ export class TaskView extends ItemView {
             };
 
             this.attachBlockDrag(block, {
-                allow: (target) => {
-                    if (target === cb || target === titleDiv || titleDiv.contains(target)) return false;
-                    if (target === deleteBtn || deleteBtn.contains(target)) return false;
+                allow: (target, event) => {
+                    if (target === cb || target === deleteBtn || deleteBtn.contains(target)) return false;
                     if (target.closest(".dida-time-block-resize-handle")) return false;
+                    if (target === titleDiv || titleDiv.contains(target)) {
+                        // 桌面鼠标：标题区留给光标定位 / 选词；触摸：标题正在编辑时留给系统选字，
+                        // 未编辑时长按标题就是拖任务（手机上图块大部分面积就是标题文字，
+                        // 排除标题会导致「不是每次都能拖起来」）。
+                        if (event.type !== "touchstart" || titleDiv.contains(document.activeElement)) return false;
+                    }
                     return true;
                 },
                 down: (point) => {

@@ -9780,7 +9780,15 @@ body.is-mobile .dida-time-block-resize-handle::before {
     user-select: none;
 }
 
-.dida-time-block-task .dida-time-block-task-title[contenteditable="true"] {
+/* 手机上任务标题未编辑时禁止长按选字：否则系统长按（约 500ms）会选字震动并把
+   手势从拖拽里抢走（表现为偶尔触发不了拖拽、仿佛震了两次）。点进编辑态后
+   恢复可选中，手机改任务名不受影响。 */
+.dida-time-block-task .dida-time-block-task-title {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dida-time-block-task .dida-time-block-task-title:focus {
     -webkit-user-select: text;
     user-select: text;
 }
