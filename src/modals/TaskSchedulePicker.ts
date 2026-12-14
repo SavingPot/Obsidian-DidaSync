@@ -198,9 +198,6 @@ export class TaskSchedulePicker {
     popoverKind: PickerPopoverKind | null = null;
     popoverCleanup: (() => void) | null = null;
     activeFieldButton: HTMLButtonElement | null = null;
-    /** 时间浮层输入框里已键入但未回车的值：关闭浮层 / 直接点确定时也要写回状态。 */
-    pendingTimeInputCommit: (() => boolean) | null = null;
-    pendingTimeInput: HTMLInputElement | null = null;
     /** 时间段模式下，日历点击改的是「开始」还是「结束」。 */
     activeEnd: "start" | "end" = "start";
     repeatButton: HTMLButtonElement | null = null;
@@ -549,18 +546,11 @@ export class TaskSchedulePicker {
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
-            // Esc 视为取消输入，不把键入的时刻写回状态。
-            this.discardPendingTimeInput();
             this.closePopover();
         };
         const onViewportChange = (event?: Event) => {
             const target = event?.target;
             if (target instanceof Node && popover.contains(target)) return;
-            // 移动端软键盘弹出会触发 window resize；输入框还聚焦时不能把浮层关掉，否则没法键入时刻。
-            if (event?.type === "resize" && this.pendingTimeInput && document.activeElement === this.pendingTimeInput) {
-                this.positionPopover(anchor, kind);
-                return;
-            }
             this.closePopover();
         };
         const onVisibilityChange = () => {
@@ -624,23 +614,16 @@ export class TaskSchedulePicker {
             if (cleaned !== input.value) input.value = cleaned;
             input.removeClass("is-invalid");
         });
-        const commitInput = (): boolean => {
-            const minutes = this.parseTimeInput(input.value);
-            if (minutes === null || minutes > limit) {
-                input.addClass("is-invalid");
-                return false;
-            }
-            this.applyTimeSelection(which, minutes);
-            this.updateVisibility();
-            return true;
-        };
-        this.pendingTimeInputCommit = commitInput;
-        this.pendingTimeInput = input;
         input.addEventListener("keydown", event => {
             if (event.key !== "Enter") return;
             event.preventDefault();
-            if (!commitInput()) return;
-            this.discardPendingTimeInput();
+            const minutes = this.parseTimeInput(input.value);
+            if (minutes === null || minutes > limit) {
+                input.addClass("is-invalid");
+                return;
+            }
+            this.applyTimeSelection(which, minutes);
+            this.updateVisibility();
             this.closePopover();
         });
 
@@ -674,24 +657,7 @@ export class TaskSchedulePicker {
         }
     }
 
-    private commitPendingTimeInput(): boolean {
-        const commit = this.pendingTimeInputCommit;
-        if (!commit) return true;
-        return commit();
-    }
-
-    private discardPendingTimeInput(): void {
-        this.pendingTimeInputCommit = null;
-        this.pendingTimeInput = null;
-    }
-
     private closePopover(): void {
-        // 未按回车直接点确定 / 点外面 / 浮层被关闭时，先把输入框里合法的时刻写回状态。
-        if (this.pendingTimeInputCommit) {
-            const commit = this.pendingTimeInputCommit;
-            this.discardPendingTimeInput();
-            commit();
-        }
         this.popoverCleanup?.();
         this.popoverCleanup = null;
         this.popoverEl?.remove();
@@ -761,7 +727,6 @@ export class TaskSchedulePicker {
         primary.onclick = async () => {
             primary.disabled = true;
             try {
-                this.commitPendingTimeInput();
                 const result = await actions.onSubmit(taskScheduleStateToValue(this.state));
                 if (result === false) primary.disabled = false;
             } catch (error) {
