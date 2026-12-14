@@ -10,7 +10,7 @@ import { AddTaskModal } from './AddTaskModal';
 import { DatePickerModal } from './DatePickerModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { TaskScheduleValue } from '../taskSchedule';
-import { getTimeGridTaskSegment } from '../timeGrid';
+import { getTimeGridTaskSegment, isPointTimeGridTask } from '../timeGrid';
 import { TaskDetailsPanel, TaskDetailsPopup } from '../views/TaskDetailsPanel';
 
 export class TimelineViewModal {
@@ -568,11 +568,13 @@ export class TimelineViewModal {
 
             const elementContainer = item.createDiv("dida-timeline-element-container");
             const timeLabel = elementContainer.createDiv("dida-timeline-time-label");
-            // 跨天任务取「当天那一段」的开始时间，中间日期从 00:00 开始。
+            // 跨天任务取「当天那一段」的开始时间，中间日期从 00:00 开始；
+            // 单点时间任务显示时间点本身（区间被补成最小块，起点不是真实时刻）。
             const segment = getTimeGridTaskSegment(task, this.selectedDate, 0);
             const dayStart = new Date(this.selectedDate);
             dayStart.setHours(0, 0, 0, 0);
-            const labelTime = new Date(dayStart.getTime() + (segment ? segment.start : 0) * 60000);
+            const labelMinutes = segment ? (isPointTimeGridTask(task) ? segment.end : segment.start) : 0;
+            const labelTime = new Date(dayStart.getTime() + labelMinutes * 60000);
             const timeStr = labelTime.toLocaleTimeString(resolveUiLocale(this.plugin.getUiLanguage()), {
                 hour: "2-digit",
                 minute: "2-digit",

@@ -22,7 +22,7 @@ import { getTaskDateFilterDate, getTaskDateFilterTabOptions, taskMatchesDateFilt
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -4644,7 +4644,8 @@ export class TaskView extends ItemView {
             const timeLabel = content.createDiv("dida-time-block-task-time");
             const startLabel = `${String(segmentStart.getHours()).padStart(2, "0")}:${String(segmentStart.getMinutes()).padStart(2, "0")}`;
             const endLabel = `${String(segmentEnd.getHours()).padStart(2, "0")}:${String(segmentEnd.getMinutes()).padStart(2, "0")}`;
-            timeLabel.textContent = `${startLabel} - ${endLabel}`;
+            // 单点时间任务的块只是最小可视高度，时间行仍显示单个时刻
+            timeLabel.textContent = isPointTimeGridTask(task) ? endLabel : `${startLabel} - ${endLabel}`;
             timeLabel.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);

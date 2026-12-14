@@ -1,4 +1,4 @@
-import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -87,6 +87,41 @@ assertEqual(taskBelongsToTimeGridDate(multiDayTimed, new Date(2026, 5, 25), 0), 
 const dueOnly = { dueDate: new Date(2026, 5, 24, 18).toISOString(), isAllDay: false };
 assertEqual(taskBelongsToTimeGridDate(dueOnly, new Date(2026, 5, 24), 0), true, "due-only task shows on its due day");
 assertEqual(getTimeGridTaskSegment(dueOnly, new Date(2026, 5, 24), 0)?.end, 18 * 60, "due-only task ends at the due time");
+
+// 单点时间（滴答存成 startDate == dueDate）：补成到期前的最小块，否则长度为 0 从视图里消失
+const pointTime = {
+    startDate: new Date(2026, 5, 24, 14).toISOString(),
+    dueDate: new Date(2026, 5, 24, 14).toISOString(),
+    isAllDay: false
+};
+assertEqual(isPointTimeGridTask(pointTime), true, "equal timestamps are a point time");
+assertEqual(taskBelongsToTimeGridDate(pointTime, new Date(2026, 5, 24), 0), true, "point-time task shows on its day");
+const pointSegment = getTimeGridTaskSegment(pointTime, new Date(2026, 5, 24), 0);
+assertEqual(pointSegment?.start, 13 * 60 + 45, "point-time block starts one minimum block earlier");
+assertEqual(pointSegment?.end, 14 * 60, "point-time block ends at the due time");
+const pointRange = getTimeGridTaskRange(pointTime);
+assertEqual(pointRange?.due.getTime(), new Date(2026, 5, 24, 14).getTime(), "point-time range keeps the due time");
+
+const sameClockDifferentDay = {
+    startDate: new Date(2026, 5, 23, 14).toISOString(),
+    dueDate: new Date(2026, 5, 24, 14).toISOString(),
+    isAllDay: false
+};
+assertEqual(isPointTimeGridTask(sameClockDifferentDay), false, "same clock time on different days is a range");
+assertEqual(taskBelongsToTimeGridDate(sameClockDifferentDay, new Date(2026, 5, 25), 0), false, "day-long range does not leak to the next day");
+
+// 只有开始时间的任务同样要可见（之前和单点时间一样长度为 0）
+const startOnly = { startDate: new Date(2026, 5, 24, 9).toISOString(), isAllDay: false };
+assertEqual(taskBelongsToTimeGridDate(startOnly, new Date(2026, 5, 24), 0), true, "start-only task shows on its day");
+assertEqual(getTimeGridTaskSegment(startOnly, new Date(2026, 5, 24), 0)?.end, 9 * 60, "start-only block ends at its start time");
+
+// 倒置区间（start 晚于 due）按最小块处理，不再整条消失
+const invertedRange = {
+    startDate: new Date(2026, 5, 24, 16).toISOString(),
+    dueDate: new Date(2026, 5, 24, 14).toISOString(),
+    isAllDay: false
+};
+assertEqual(taskBelongsToTimeGridDate(invertedRange, new Date(2026, 5, 24), 0), true, "inverted range still renders on its due day");
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");

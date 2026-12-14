@@ -66,14 +66,31 @@ export function isAllDayTimeGridTask(task: TimeGridTaskLike): boolean {
     return !isNaN(dueDate.getTime()) && dueDate.getHours() === 0 && dueDate.getMinutes() === 0;
 }
 
-/** A task's [start, due] range; a task with only a due date gets a minimum-length block. */
+/**
+ * 单点时间任务：滴答把「只有时间点」的任务存成 startDate 与 dueDate 时刻相等（见 AGENTS 坑 #19），
+ * 按时间戳相等判定；HH:mm 相同但日期不同不算。
+ */
+export function isPointTimeGridTask(task: TimeGridTaskLike): boolean {
+    if (isAllDayTimeGridTask(task)) return false;
+    if (!task.startDate || !task.dueDate) return false;
+    const start = new Date(task.startDate);
+    const due = new Date(task.dueDate);
+    if (isNaN(start.getTime()) || isNaN(due.getTime())) return false;
+    return start.getTime() === due.getTime();
+}
+
+/**
+ * A task's [start, due] range; a task with only a due date gets a minimum-length block.
+ * 单点时间（start == due）与倒置区间同样按最小块处理：区间长度为 0 时
+ * `getTimeGridTaskSegment` 会返回 null，任务在时间段视图里整条不可见。
+ */
 export function getTimeGridTaskRange(task: TimeGridTaskLike): { start: Date; due: Date } | null {
     const dueValue = task.dueDate || task.startDate;
     if (!dueValue) return null;
     const due = new Date(dueValue);
     if (isNaN(due.getTime())) return null;
     const start = task.startDate ? new Date(task.startDate) : null;
-    if (!start || isNaN(start.getTime())) {
+    if (!start || isNaN(start.getTime()) || start.getTime() >= due.getTime()) {
         return { start: new Date(due.getTime() - MIN_TIME_BLOCK_MINUTES * 60 * 1000), due };
     }
     return { start, due };
