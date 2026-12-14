@@ -9947,3 +9947,8 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-task.dida-time-block-temp {
     transition: none;
 }
+
+/* 未命名草稿块的标题区也允许拖动，给出 move 光标提示。 */
+.dida-time-block-task.dida-time-block-temp .dida-time-block-task-title:empty {
+    cursor: move;
+}
