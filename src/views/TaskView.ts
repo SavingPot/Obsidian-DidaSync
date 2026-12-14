@@ -15,7 +15,7 @@ import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } 
 import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarTaskDates, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
 import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
-import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
+import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, orderDidaTaskChildrenUnderParents, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { applyTagHue, getTagColorClass } from '../tagColor';
 import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
@@ -3833,9 +3833,10 @@ export class TaskView extends ItemView {
         };
 
         const taskList = cellEl.createDiv("dida-calendar-cell-tasks");
+        // 子任务紧跟父任务显示（父任务不在当天时保持原位置），避免子任务散落在其他任务之间
         const allTasks = [
-            ...pendingTasks.map((task) => ({ task, completed: false })),
-            ...completedTasks.map((task) => ({ task, completed: true }))
+            ...orderDidaTaskChildrenUnderParents(pendingTasks).map((task) => ({ task, completed: false })),
+            ...orderDidaTaskChildrenUnderParents(completedTasks).map((task) => ({ task, completed: true }))
         ];
         const visibleCount = typeof maxVisibleTasks === "number"
             ? Math.min(allTasks.length, maxVisibleTasks)
