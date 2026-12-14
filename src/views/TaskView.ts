@@ -3847,6 +3847,41 @@ export class TaskView extends ItemView {
         }
     }
 
+    private renderCalendarSpanBars(
+        host: HTMLElement,
+        bars: { task: DidaTask; startCol: number; endCol: number; continuesBefore: boolean; continuesAfter: boolean }[]
+    ) {
+        const BAR_LANE_HEIGHT = 22;
+        const barLayer = host.createDiv("dida-calendar-month-week-bars");
+        bars.forEach((bar, lane) => {
+            const barEl = barLayer.createDiv("dida-calendar-month-span-bar");
+            // 跨周/跨月边界的一段在行边缘贴边且不圆角，接上下一行才像同一条；
+            // 任务真实起止的那一头留 2px 间距并保留圆角。
+            const leftInset = bar.continuesBefore ? 0 : 2;
+            const rightInset = bar.continuesAfter ? 0 : 2;
+            barEl.setCssStyles({
+                left: `calc(${(bar.startCol / 7) * 100}% + ${leftInset}px)`,
+                width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${leftInset + rightInset}px)`,
+                top: `${lane * BAR_LANE_HEIGHT}px`,
+                backgroundColor: this.getTaskColor(bar.task)
+            });
+            if (bar.continuesBefore) barEl.addClass("is-continues-before");
+            if (bar.continuesAfter) barEl.addClass("is-continues-after");
+            if (bar.task.parentId) barEl.addClass("is-subtask");
+            barEl.setAttribute("data-task-id", bar.task.id);
+            barEl.setAttribute("aria-label", this.getTaskPathLabel(bar.task));
+            barEl.textContent = `${bar.task.parentId ? "↳ " : ""}${bar.task.title || this.t("common.untitledTask")}`;
+            barEl.onclick = (event) => {
+                event.stopPropagation();
+                if (this.resolveTaskOriginalIndex(bar.task) !== -1) {
+                    this.toggleTaskDetails(barEl, bar.task);
+                } else {
+                    new Notice(this.t("taskView.completedOnlyInMonth"));
+                }
+            };
+        });
+    }
+
     renderCalendarWeekView(container: HTMLElement) {
         const weekContainer = container.createDiv("dida-calendar-week-view");
         const range = getCalendarWeekRange(this.calendarDisplayDate);
@@ -3895,10 +3930,44 @@ export class TaskView extends ItemView {
         const grouped = this.getCalendarTasksForRange(range);
         const todayKey = getCalendarDateKey(new Date());
         const selectedKey = this.selectedDate ? getCalendarDateKey(this.selectedDate) : "";
-        const grid = weekContainer.createDiv("dida-calendar-week-grid");
+        // 跨天任务在周视图里也画成一条连续长条（与官方滴答一致），单日任务仍按天显示。
+        const singleDayPending: DidaTask[] = [];
+        const multiDayTasks: { task: DidaTask; from: number; to: number }[] = [];
+        grouped.pendingList.forEach((task) => {
+            const dates = getCalendarTaskDates(task);
+            if (dates.length <= 1) {
+                singleDayPending.push(task);
+                return;
+            }
+            multiDayTasks.push({
+                task,
+                from: dates[0].getTime(),
+                to: dates[dates.length - 1].getTime()
+            });
+        });
+        multiDayTasks.sort((a, b) => a.from - b.from || (a.task.title || "").localeCompare(b.task.title || ""));
+        const singleDayGrouped = groupTasksByCalendarDate(singleDayPending);
+
+        const DAY_MS = 86400000;
+        const weekDays: Date[] = [];
         for (let index = 0; index < 7; index++) {
             const date = new Date(range.startDate);
             date.setDate(date.getDate() + index);
+            weekDays.push(date);
+        }
+        const weekStart = weekDays[0].getTime();
+        const weekEnd = weekDays[6].getTime();
+        const bars = multiDayTasks.map((entry) => ({
+            ...entry,
+            startCol: Math.round((Math.max(entry.from, weekStart) - weekStart) / DAY_MS),
+            endCol: Math.round((Math.min(entry.to, weekEnd) - weekStart) / DAY_MS),
+            continuesBefore: entry.from < weekStart,
+            continuesAfter: entry.to > weekEnd
+        }));
+
+        const grid = weekContainer.createDiv("dida-calendar-week-grid dida-calendar-month-week");
+        if (bars.length > 0) grid.style.setProperty("--dida-month-week-bars", String(bars.length));
+        weekDays.forEach((date) => {
             const key = getCalendarDateKey(date);
             const cellEl = grid.createDiv("dida-calendar-month-cell dida-calendar-week-cell");
             if (key === todayKey) cellEl.addClass("is-today");
@@ -3906,10 +3975,11 @@ export class TaskView extends ItemView {
             this.renderCalendarGridDay(
                 cellEl,
                 date,
-                grouped.pending.get(key) || [],
+                singleDayGrouped.get(key) || [],
                 grouped.completed.get(key) || []
             );
-        }
+        });
+        if (bars.length > 0) this.renderCalendarSpanBars(grid, bars);
     }
 
     renderCalendarMonthView(container: HTMLElement) {
@@ -3986,7 +4056,6 @@ export class TaskView extends ItemView {
         const singleDayGrouped = groupTasksByCalendarDate(singleDayPending);
 
         const DAY_MS = 86400000;
-        const BAR_LANE_HEIGHT = 22;
         weekRows.forEach((weekCells) => {
             const weekStart = weekCells[0].date.getTime();
             const weekEnd = weekCells[6].date.getTime();
@@ -4018,34 +4087,7 @@ export class TaskView extends ItemView {
             });
 
             if (bars.length === 0) return;
-            const barLayer = weekEl.createDiv("dida-calendar-month-week-bars");
-            bars.forEach((bar, lane) => {
-                const barEl = barLayer.createDiv("dida-calendar-month-span-bar");
-                // 跨周/跨月边界的一段在行边缘贴边且不圆角，接上下一行才像同一条；
-                // 任务真实起止的那一头留 2px 间距并保留圆角。
-                const leftInset = bar.continuesBefore ? 0 : 2;
-                const rightInset = bar.continuesAfter ? 0 : 2;
-                barEl.setCssStyles({
-                    left: `calc(${(bar.startCol / 7) * 100}% + ${leftInset}px)`,
-                    width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${leftInset + rightInset}px)`,
-                    top: `${lane * BAR_LANE_HEIGHT}px`,
-                    backgroundColor: this.getTaskColor(bar.task)
-                });
-                if (bar.continuesBefore) barEl.addClass("is-continues-before");
-                if (bar.continuesAfter) barEl.addClass("is-continues-after");
-                if (bar.task.parentId) barEl.addClass("is-subtask");
-                barEl.setAttribute("data-task-id", bar.task.id);
-                barEl.setAttribute("aria-label", this.getTaskPathLabel(bar.task));
-                barEl.textContent = `${bar.task.parentId ? "↳ " : ""}${bar.task.title || this.t("common.untitledTask")}`;
-                barEl.onclick = (event) => {
-                    event.stopPropagation();
-                    if (this.resolveTaskOriginalIndex(bar.task) !== -1) {
-                        this.toggleTaskDetails(barEl, bar.task);
-                    } else {
-                        new Notice(this.t("taskView.completedOnlyInMonth"));
-                    }
-                };
-            });
+            this.renderCalendarSpanBars(weekEl, bars);
         });
     }
 

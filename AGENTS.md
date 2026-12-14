@@ -269,3 +269,4 @@
 - 2026-12-14：日视图（时间段视图）的「当前时间」指示线由主题强调色（`--interactive-accent`，通常蓝）改为红色（`var(--color-red, #e5534b)`），规则追加在 `styles.css` 末尾覆盖 `.dida-time-block-now-line`。
 - 2026-12-14：已完成任务的整块透明度由 0.6 调高到 0.45（更淡）：时间段视图 `.dida-time-block-item.is-completed, .dida-time-block-task.is-completed` 与时间线窗口 `.dida-timeline-task-item.is-completed` 两处同步调整。
 - 2026-12-14：已完成任务整块透明度再调到 0.35（时间段视图与时间线窗口两处 `.is-completed` 同步）。
+- 2026-12-14：周视图跨天任务改为「一条连续长条」（同月视图、对齐官方滴答）：`renderCalendarWeekView` 不再把跨天未完成任务按天拆成多个 chip，而是与月视图同口径拆出 `multiDayTasks` 按 `startCol..endCol` 画在整行上（周网格加 `dida-calendar-month-week` 类，复用长条层/车道高度/连续端贴边样式），单日任务仍按天显示；长条渲染抽成 `renderCalendarSpanBars`，月/周共用，月视图行为不变。Playwright mock 实测长条跨列对齐、起止端 2px 内缩、两条车道 22px、格子任务区从 30 + 车道高 起排。
