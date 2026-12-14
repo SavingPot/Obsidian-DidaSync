@@ -278,3 +278,4 @@
 - 2026-12-14：子任务展开按钮改为「无底色」：去掉实心/半透明底块（在彩色任务块上都不协调），只保留蓝色图标 + 计数 + 箭头，悬停时才出现 12% 淡蓝底作反馈；`opacity` 保持 1。Playwright 实测常态背景透明、悬停有淡蓝。
 - 2026-12-14：回退子任务展开按钮的两次改样（不透明浅蓝、无底色），恢复原样式：`color-mix(#0066cc 12%, transparent)` 半透明淡蓝底 + 折叠态 `opacity: 0.72`，删除此前的三段覆盖规则。
 - 2026-12-14：时间段视图（日视图）未安排 / 全天任务行去掉悬停才显示的删除（×）按钮：该按钮默认 `opacity: 0` 仍占 16px + 边距，外加 flex gap 与日期胶囊的 `marginRight: 10px`，导致日期右侧空出一大块（~46px），且悬停时显示也不正常。`renderAllDayBlocks` 不再创建 `.dida-task-delete`（删除任务走右键菜单 / 任务列表），`item.onclick` 同步去掉对 `deleteBtn` 的排除判断；`styles.css` 删除 `.dida-time-block-all-day .dida-task-delete` 的隐藏 / 悬停 / 尺寸三段规则（其余视图的删除按钮不受影响）。
+- 2026-12-14：任务列表行右侧去掉删除（×）按钮（此前悬停才显示，且挤占日期与同步图标的间距）：`renderTaskList` 不再创建 `.dida-task-delete`，删除任务统一走右键菜单 / 多选底栏；同步状态云图标与日期胶囊保留，`.dida-task-right-buttons .dida-task-delete` 间距规则仍被笔记同步记录行使用。i18n 的 `taskView.deleteConfirm` / `taskView.notFoundDelete` 暂无引用但保留（键仍需中英成对）。

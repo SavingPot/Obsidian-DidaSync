@@ -2452,26 +2452,6 @@ export class TaskView extends ItemView {
             };
         }
 
-        const deleteBtn = rightButtons.createEl("button", { cls: "dida-task-delete" });
-        setIconElement(deleteBtn, "x");
-        deleteBtn.onclick = (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            new DeleteConfirmModal(this.containerEl, {
-                message: this.t("taskView.deleteConfirm"),
-                cancelLabel: this.t("common.cancel"),
-                confirmLabel: this.t("common.delete"),
-                onConfirm: () => {
-                    const idx = this.resolveTaskOriginalIndex(task);
-                    if (idx === -1) {
-                        new Notice(this.t("taskView.notFoundDelete"));
-                        return;
-                    }
-                    return this.deleteTask(idx);
-                }
-            }).open();
-        };
-
         const syncStatusSpan = rightButtons.createEl("span", {
             cls: task.didaId ? "dida-sync-status synced" : "dida-sync-status unsynced"
         });
