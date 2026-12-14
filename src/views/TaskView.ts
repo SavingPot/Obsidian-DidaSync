@@ -4212,6 +4212,154 @@ export class TaskView extends ItemView {
 
     }
 
+    /** 拖拽/缩放松手后的合成 click 吞掉，避免顺带触发块的点击行为。 */
+    private suppressNextClickAfterDrag() {
+        const handler = (event: MouseEvent) => {
+            event.preventDefault();
+            event.stopPropagation();
+            document.removeEventListener("click", handler, true);
+        };
+        document.addEventListener("click", handler, true);
+        window.setTimeout(() => document.removeEventListener("click", handler, true), 400);
+    }
+
+    /**
+     * 时间块拖动 / 缩放的统一手势：
+     * - 鼠标：mousedown 立即开始（位移超过 threshold 才视为拖拽）。
+     * - 触摸：长按 longPressMs 后进入拖拽，之后的 touchmove 才 preventDefault 阻止页面滚动；
+     *   长按生效前先滑动视为页面滚动，本次手势取消——手指划在任务块上仍能正常滚动列表。
+     * 回调坐标统一为视口坐标 { x, y }。
+     */
+    private attachBlockDrag(
+        el: HTMLElement,
+        handlers: {
+            allow: (target: HTMLElement, event: Event) => boolean;
+            down: (point: { x: number; y: number }) => void;
+            move: (point: { x: number; y: number }) => void;
+            up: (point: { x: number; y: number }, dragged: boolean) => void;
+            cancel: () => void;
+            threshold?: number;
+            longPressMs?: number;
+            touchSlop?: number;
+        }
+    ): void {
+        const threshold = handlers.threshold ?? 5;
+        const longPressMs = handlers.longPressMs ?? 280;
+        const touchSlop = handlers.touchSlop ?? 10;
+
+        let mouseActive = false;
+        let mouseDragged = false;
+        let mouseStartX = 0;
+        let mouseStartY = 0;
+
+        const onMouseMove = (event: MouseEvent) => {
+            if (!mouseActive) return;
+            if (!mouseDragged) {
+                if (Math.abs(event.clientX - mouseStartX) + Math.abs(event.clientY - mouseStartY) < threshold) return;
+                mouseDragged = true;
+            }
+            handlers.move({ x: event.clientX, y: event.clientY });
+        };
+        const endMouse = () => {
+            mouseActive = false;
+            document.removeEventListener("mousemove", onMouseMove);
+            document.removeEventListener("mouseup", onMouseUp);
+        };
+        const onMouseUp = (event: MouseEvent) => {
+            if (!mouseActive) return;
+            const wasDragged = mouseDragged;
+            endMouse();
+            handlers.up({ x: event.clientX, y: event.clientY }, wasDragged);
+            if (wasDragged) this.suppressNextClickAfterDrag();
+        };
+        el.addEventListener("mousedown", (event) => {
+            if (mouseActive || event.button !== 0) return;
+            const target = event.target as HTMLElement | null;
+            if (!target || !handlers.allow(target, event)) return;
+            event.preventDefault();
+            mouseActive = true;
+            mouseDragged = false;
+            mouseStartX = event.clientX;
+            mouseStartY = event.clientY;
+            handlers.down({ x: event.clientX, y: event.clientY });
+            document.addEventListener("mousemove", onMouseMove);
+            document.addEventListener("mouseup", onMouseUp);
+        });
+
+        let touchTracking = false;
+        let touchDragging = false;
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let longPressTimer: number | null = null;
+
+        const clearLongPress = () => {
+            if (longPressTimer !== null) {
+                window.clearTimeout(longPressTimer);
+                longPressTimer = null;
+            }
+        };
+        const activateTouch = () => {
+            longPressTimer = null;
+            if (!touchTracking) return;
+            touchDragging = true;
+            handlers.down({ x: touchStartX, y: touchStartY });
+        };
+        const resetTouch = () => {
+            clearLongPress();
+            touchTracking = false;
+            touchDragging = false;
+        };
+
+        el.addEventListener("touchstart", (event) => {
+            if (touchTracking || event.touches.length !== 1) return;
+            const target = event.target as HTMLElement | null;
+            if (!target || !handlers.allow(target, event)) return;
+            const touch = event.touches[0];
+            touchTracking = true;
+            touchDragging = false;
+            touchStartX = touch.clientX;
+            touchStartY = touch.clientY;
+            if (longPressMs <= 0) activateTouch();
+            else longPressTimer = window.setTimeout(activateTouch, longPressMs);
+        }, { passive: true });
+
+        el.addEventListener("touchmove", (event) => {
+            if (!touchTracking) return;
+            const touch = event.touches[0];
+            if (!touch) return;
+            if (!touchDragging) {
+                if (Math.abs(touch.clientX - touchStartX) + Math.abs(touch.clientY - touchStartY) > touchSlop) {
+                    // 长按未生效先滑动 = 用户在滚动页面，本次不拖拽。
+                    resetTouch();
+                }
+                return;
+            }
+            event.preventDefault();
+            handlers.move({ x: touch.clientX, y: touch.clientY });
+        }, { passive: false });
+
+        el.addEventListener("touchend", (event) => {
+            if (!touchTracking) return;
+            const wasDragging = touchDragging;
+            const touch = event.changedTouches[0];
+            const point = touch
+                ? { x: touch.clientX, y: touch.clientY }
+                : { x: touchStartX, y: touchStartY };
+            resetTouch();
+            if (!wasDragging) return;
+            event.preventDefault();
+            handlers.up(point, true);
+            this.suppressNextClickAfterDrag();
+        }, { passive: false });
+
+        el.addEventListener("touchcancel", () => {
+            if (!touchTracking) return;
+            const wasDragging = touchDragging;
+            resetTouch();
+            if (wasDragging) handlers.cancel();
+        });
+    }
+
     renderAllDayBlocks(container: HTMLElement, tasks: any[]) {
         const section = container.createDiv("dida-time-block-all-day-section");
         const grid = section.createDiv("dida-time-block-all-day-grid");
@@ -4228,58 +4376,70 @@ export class TaskView extends ItemView {
             }
 
             // 未安排任务拖入时间表改了实现：原生 HTML5 拖放期间浏览器不派发滚轮滚动，
-            // 拖拽中没法用滚轮。改为 mousedown/mousemove 自绘拖拽（同时间块拖动）：
-            // 滚轮照常滚动列表，落点按松手时的光标位置计算。
+            // 拖拽中没法用滚轮。改为自绘拖拽（attachBlockDrag：鼠标直接拖，触摸长按后拖）：
+            // 滚动照常生效，落点按松手时的光标位置计算。
             let suppressDragClickUntil = 0;
-            item.addEventListener("mousedown", (e) => {
-                if (e.button !== 0) return;
-                const target = e.target as HTMLElement;
-                if (!target) return;
-                if (target.closest("input, button, .dida-task-due-date")) return;
-                if (target.closest('[contenteditable="true"]')) return;
+            let lastX = 0;
+            let lastY = 0;
+            let ghost: HTMLElement | null = null;
+            let ghostTime: HTMLElement | null = null;
+            let timeGrid: HTMLElement | null = null;
+            const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
 
-                e.preventDefault();
-                const startX = e.clientX;
-                const startY = e.clientY;
-                const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
-                let dragging = false;
-                let ghost: HTMLElement | null = null;
-                let ghostTime: HTMLElement | null = null;
-                let timeGrid: HTMLElement | null = null;
-                let lastX = startX;
-                let lastY = startY;
-
-                const formatRange = (startMins: number) => {
-                    const fmt = (mins: number) => {
-                        const wrapped = ((mins % 1440) + 1440) % 1440;
-                        return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
-                    };
-                    return `${fmt(startMins)} - ${fmt(startMins + 60)}`;
+            const formatRange = (startMins: number) => {
+                const fmt = (mins: number) => {
+                    const wrapped = ((mins % 1440) + 1440) % 1440;
+                    return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
                 };
+                return `${fmt(startMins)} - ${fmt(startMins + 60)}`;
+            };
 
-                const updateGhost = () => {
-                    if (!ghost) return;
-                    ghost.setCssStyles({ left: `${lastX + 12}px`, top: `${lastY + 14}px` });
-                    const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
-                    const over = !!rect
-                        && lastX >= rect.left && lastX <= rect.right
-                        && lastY >= rect.top && lastY <= rect.bottom;
-                    if (timeGrid) timeGrid.classList.toggle("is-task-drop-active", over);
-                    if (ghostTime) {
-                        ghostTime.classList.toggle("is-hidden", !over);
-                        if (over && rect) {
-                            const startMins = this.calculateMinutesFromY(lastY, rect, this.plugin.settings.timeBlockStartHour || 0);
-                            ghostTime.textContent = formatRange(startMins);
-                        }
+            const updateGhost = () => {
+                if (!ghost) return;
+                ghost.setCssStyles({ left: `${lastX + 12}px`, top: `${lastY + 14}px` });
+                const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
+                const over = !!rect
+                    && lastX >= rect.left && lastX <= rect.right
+                    && lastY >= rect.top && lastY <= rect.bottom;
+                if (timeGrid) timeGrid.classList.toggle("is-task-drop-active", over);
+                if (ghostTime) {
+                    ghostTime.classList.toggle("is-hidden", !over);
+                    if (over && rect) {
+                        const startMins = this.calculateMinutesFromY(lastY, rect, this.plugin.settings.timeBlockStartHour || 0);
+                        ghostTime.textContent = formatRange(startMins);
                     }
-                };
+                }
+            };
 
-                const onMove = (ev: MouseEvent) => {
-                    lastX = ev.clientX;
-                    lastY = ev.clientY;
-                    if (!dragging) {
-                        if (Math.abs(lastX - startX) + Math.abs(lastY - startY) < 5) return;
-                        dragging = true;
+            // 拖拽中滚动会移动网格：按最后一次光标位置重算目标时间与高亮
+            const onDragScroll = () => {
+                if (ghost) updateGhost();
+            };
+
+            const cleanupDrag = () => {
+                if (scrollHost) scrollHost.removeEventListener("scroll", onDragScroll);
+                item.classList.remove("dragging");
+                if (timeGrid) timeGrid.classList.remove("is-task-drop-active");
+                if (ghost && ghost.parentElement) ghost.parentElement.removeChild(ghost);
+                ghost = null;
+                ghostTime = null;
+            };
+
+            this.attachBlockDrag(item, {
+                allow: (target) => {
+                    if (target.closest("input, button, .dida-task-due-date")) return false;
+                    if (target.closest('[contenteditable="true"]')) return false;
+                    return true;
+                },
+                down: (point) => {
+                    lastX = point.x;
+                    lastY = point.y;
+                    if (scrollHost) scrollHost.addEventListener("scroll", onDragScroll, { passive: true });
+                },
+                move: (point) => {
+                    lastX = point.x;
+                    lastY = point.y;
+                    if (!ghost) {
                         item.classList.add("dragging");
                         timeGrid = this.containerEl.querySelector(".dida-time-block-time-grid") as HTMLElement | null;
                         ghost = document.body.createDiv("dida-time-block-drag-ghost");
@@ -4287,44 +4447,23 @@ export class TaskView extends ItemView {
                         ghostTime = ghost.createDiv("dida-time-block-drag-ghost-time");
                     }
                     updateGhost();
-                };
-
-                // 拖拽中滚轮滚动会移动网格：按最后一次光标位置重算目标时间与高亮
-                const onScroll = () => {
-                    if (dragging) updateGhost();
-                };
-
-                const cleanup = () => {
-                    document.removeEventListener("mousemove", onMove);
-                    document.removeEventListener("mouseup", onUp);
-                    if (scrollHost) scrollHost.removeEventListener("scroll", onScroll);
-                    item.classList.remove("dragging");
-                    if (timeGrid) timeGrid.classList.remove("is-task-drop-active");
-                    if (ghost && ghost.parentElement) ghost.parentElement.removeChild(ghost);
-                    ghost = null;
-                    ghostTime = null;
-                };
-
-                const onUp = (ev: MouseEvent) => {
-                    const wasDragging = dragging;
-                    if (wasDragging) suppressDragClickUntil = Date.now() + 400;
+                },
+                up: (point, dragged) => {
+                    if (dragged) suppressDragClickUntil = Date.now() + 400;
                     const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
                     const over = !!rect
-                        && ev.clientX >= rect.left && ev.clientX <= rect.right
-                        && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
-                    cleanup();
-                    if (wasDragging && over && rect) {
-                        const startMins = this.calculateMinutesFromY(ev.clientY, rect, this.plugin.settings.timeBlockStartHour || 0);
+                        && point.x >= rect.left && point.x <= rect.right
+                        && point.y >= rect.top && point.y <= rect.bottom;
+                    cleanupDrag();
+                    if (dragged && over && rect) {
+                        const startMins = this.calculateMinutesFromY(point.y, rect, this.plugin.settings.timeBlockStartHour || 0);
                         const endMins = startMins + 60;
                         const sDate = dateAtMinutes(this.selectedDate!, startMins);
                         const eDate = dateAtMinutes(this.selectedDate!, endMins);
                         void this.handleTaskTimeRescheduling(task.id, sDate, eDate);
                     }
-                };
-
-                document.addEventListener("mousemove", onMove);
-                document.addEventListener("mouseup", onUp);
-                if (scrollHost) scrollHost.addEventListener("scroll", onScroll, { passive: true });
+                },
+                cancel: cleanupDrag
             });
 
             const checkbox = item.createEl("input", { type: "checkbox" });
@@ -4928,90 +5067,112 @@ export class TaskView extends ItemView {
 
             const segmentMinutes = Math.max(TIME_GRID_STEP_MINUTES, segment.end - segment.start);
 
-            block.addEventListener("mousedown", (e) => {
-                const target = e.target as HTMLElement;
-                if (target !== cb && target !== titleDiv && !titleDiv.contains(target) && target !== deleteBtn && !deleteBtn.contains(target)) {
-                    e.preventDefault();
-                    const parent = block.parentElement;
-                    if (parent) {
-                        const height = parent.offsetHeight;
-                        if (height) {
-                            const startY = e.clientY;
-                            const startTop = block.offsetTop;
-                            // 拖拽期间滚轮滚动会改变内容坐标；把滚动增量并入位移，块才会一直跟着光标。
-                            const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
-                            const startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
-                            const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
-                            const startHeight = Math.max(stepHeight, segmentMinutes / 1440 * height);
-                            block.setCssStyles({ height: `${startHeight / height * 100}%` });
-                            let lastClientY: number | null = null;
-                            const applyMove = (clientY: number) => {
-                                const scrollDelta = scrollHost ? scrollHost.scrollTop - startScrollTop : 0;
-                                const diff = clientY - startY + scrollDelta;
-                                let newTop = Math.round((startTop + diff) / stepHeight) * stepHeight;
-                                const maxTop = Math.max(0, height - startHeight);
-                                if (newTop < 0) newTop = 0;
-                                if (newTop > maxTop) newTop = maxTop;
-                                block.setCssStyles({ top: (newTop / height) * 100 + "%" });
-                                if (timeLabel && block.parentElement) {
-                                    const parentHeight = block.parentElement.offsetHeight || 0;
-                                    if (parentHeight > 0) {
-                                        const startPct = block.offsetTop / parentHeight * 100;
-                                        const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                                        const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                                        let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
-                                        let endMin = snapMinutes(endPct + 60 * startHour);
-                                        if (startMin >= 1440) startMin -= 1440;
-                                        if (endMin >= 1440) endMin -= 1440;
-                                        if (startMin < 0) startMin = 0;
-                                        if (endMin < 0) endMin = 0;
-                                        const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
-                                        const sm = (startMin % 60).toString().padStart(2, "0");
-                                        const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
-                                        const em = (endMin % 60).toString().padStart(2, "0");
-                                        timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
-                                    }
-                                }
-                            };
-                            const onMove = (ev: MouseEvent) => {
-                                lastClientY = ev.clientY;
-                                applyMove(ev.clientY);
-                            };
-                            const onScroll = () => {
-                                if (lastClientY === null) return;
-                                applyMove(lastClientY);
-                            };
-                            const onUp = async () => {
-                                document.removeEventListener("mousemove", onMove);
-                                document.removeEventListener("mouseup", onUp);
-                                if (scrollHost) scrollHost.removeEventListener("scroll", onScroll);
-                                const parentHeight = parent.offsetHeight;
-                                if (parentHeight) {
-                                    // 拖动整块：多天任务整体平移，保持时长与跨天关系。
-                                    const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
-                                    const deltaMs = (newSegmentStart - segment.start) * 60000;
-                                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                                    if (idx !== -1) {
-                                        const startDate = new Date(start.getTime() + deltaMs);
-                                        const endDate = new Date(end.getTime() + deltaMs);
-                                        this.plugin.settings.tasks[idx].startDate = startDate.toISOString();
-                                        this.plugin.settings.tasks[idx].dueDate = endDate.toISOString();
-                                        this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
-                                        await this.plugin.saveSettings();
-                                        if (this.plugin.settings.accessToken && task.didaId) {
-                                            try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
-                                        }
-                                        // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
-                                        this.renderTaskList({ preserveScroll: true });
-                                    }
-                                }
-                            };
-                            document.addEventListener("mousemove", onMove);
-                            document.addEventListener("mouseup", onUp);
-                            if (scrollHost) scrollHost.addEventListener("scroll", onScroll, { passive: true });
-                        }
+            // 任务块整块拖动：鼠标直接拖，触摸长按后拖（避免和列表滚动冲突）；
+            // 拖拽期间滚动会改变内容坐标，增量并入位移让块跟手。
+            let dragState: {
+                height: number;
+                startY: number;
+                startTop: number;
+                startScrollTop: number;
+                stepHeight: number;
+                startHeight: number;
+            } | null = null;
+            let dragLastClientY: number | null = null;
+            const dragScrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+
+            const applyBlockMove = (clientY: number) => {
+                if (!dragState) return;
+                const { height, startY, startTop, startScrollTop, stepHeight, startHeight } = dragState;
+                const scrollDelta = dragScrollHost ? dragScrollHost.scrollTop - startScrollTop : 0;
+                const diff = clientY - startY + scrollDelta;
+                let newTop = Math.round((startTop + diff) / stepHeight) * stepHeight;
+                const maxTop = Math.max(0, height - startHeight);
+                if (newTop < 0) newTop = 0;
+                if (newTop > maxTop) newTop = maxTop;
+                block.setCssStyles({ top: (newTop / height) * 100 + "%" });
+                if (timeLabel && block.parentElement) {
+                    const parentHeight = block.parentElement.offsetHeight || 0;
+                    if (parentHeight > 0) {
+                        const startPct = block.offsetTop / parentHeight * 100;
+                        const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
+                        const startHour = this.plugin.settings.timeBlockStartHour || 0;
+                        let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
+                        let endMin = snapMinutes(endPct + 60 * startHour);
+                        if (startMin >= 1440) startMin -= 1440;
+                        if (endMin >= 1440) endMin -= 1440;
+                        if (startMin < 0) startMin = 0;
+                        if (endMin < 0) endMin = 0;
+                        const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
+                        const sm = (startMin % 60).toString().padStart(2, "0");
+                        const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
+                        const em = (endMin % 60).toString().padStart(2, "0");
+                        timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
                     }
                 }
+            };
+            const onDragScroll = () => {
+                if (dragLastClientY === null) return;
+                applyBlockMove(dragLastClientY);
+            };
+            const endBlockDrag = () => {
+                if (dragScrollHost) dragScrollHost.removeEventListener("scroll", onDragScroll);
+                dragLastClientY = null;
+                dragState = null;
+            };
+
+            this.attachBlockDrag(block, {
+                allow: (target) => {
+                    if (target === cb || target === titleDiv || titleDiv.contains(target)) return false;
+                    if (target === deleteBtn || deleteBtn.contains(target)) return false;
+                    if (target.closest(".dida-time-block-resize-handle")) return false;
+                    return true;
+                },
+                down: (point) => {
+                    const parent = block.parentElement;
+                    const height = parent ? parent.offsetHeight : 0;
+                    if (!height) return;
+                    const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
+                    const startTop = block.offsetTop;
+                    const startHeight = Math.max(stepHeight, segmentMinutes / 1440 * height);
+                    dragState = {
+                        height,
+                        startY: point.y,
+                        startTop,
+                        startScrollTop: dragScrollHost ? dragScrollHost.scrollTop : 0,
+                        stepHeight,
+                        startHeight
+                    };
+                    dragLastClientY = point.y;
+                    block.setCssStyles({ height: `${startHeight / height * 100}%` });
+                    if (dragScrollHost) dragScrollHost.addEventListener("scroll", onDragScroll, { passive: true });
+                },
+                move: (point) => {
+                    dragLastClientY = point.y;
+                    applyBlockMove(point.y);
+                },
+                up: async () => {
+                    const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
+                    endBlockDrag();
+                    if (!parentHeight) return;
+                    // 拖动整块：多天任务整体平移，保持时长与跨天关系。
+                    const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                    const deltaMs = (newSegmentStart - segment.start) * 60000;
+                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                    if (idx !== -1) {
+                        const startDate = new Date(start.getTime() + deltaMs);
+                        const endDate = new Date(end.getTime() + deltaMs);
+                        this.plugin.settings.tasks[idx].startDate = startDate.toISOString();
+                        this.plugin.settings.tasks[idx].dueDate = endDate.toISOString();
+                        this.plugin.settings.tasks[idx].updatedAt = new Date().toISOString();
+                        await this.plugin.saveSettings();
+                        if (this.plugin.settings.accessToken && task.didaId) {
+                            try { await this.plugin.updateTaskInDidaList(this.plugin.settings.tasks[idx]); } catch (e) { }
+                        }
+                        // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
+                        this.renderTaskList({ preserveScroll: true });
+                    }
+                },
+                cancel: endBlockDrag
             });
 
             this.makeTaskBlockResizable(block, task, timeLabel, start, end, segment);
@@ -5063,11 +5224,21 @@ export class TaskView extends ItemView {
             }
         };
 
-        const startResize = (e: MouseEvent, handle: "top" | "bottom") => {
+        const stopResize = () => {
+            resizing = false;
+            activeHandle = null;
+            lastClientY = null;
+            if (scrollHost && scrollListener) {
+                scrollHost.removeEventListener("scroll", scrollListener);
+                scrollListener = null;
+            }
+        };
+
+        const startResize = (clientY: number, handle: "top" | "bottom") => {
             resizing = true;
             activeHandle = handle;
-            startY = e.clientY;
-            lastClientY = e.clientY;
+            startY = clientY;
+            lastClientY = clientY;
             startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
             // 缩放期间滚轮滚动同样改变内容坐标，重算一次让把手跟上光标
             if (scrollHost && !scrollListener) {
@@ -5091,12 +5262,7 @@ export class TaskView extends ItemView {
                 startHeight = block.offsetHeight;
                 startTop = block.offsetTop;
             }
-            e.preventDefault();
-            e.stopPropagation();
         };
-
-        if (topHandle) topHandle.onmousedown = (e) => startResize(e, "top");
-        if (bottomHandle) bottomHandle.onmousedown = (e) => startResize(e, "bottom");
 
         const applyResize = (clientY: number) => {
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
@@ -5119,20 +5285,10 @@ export class TaskView extends ItemView {
             }
         };
 
-        document.addEventListener("mousemove", (e) => {
+        const finishResize = async () => {
             if (!resizing) return;
-            lastClientY = e.clientY;
-            applyResize(e.clientY);
-        });
-
-        document.addEventListener("mouseup", async () => {
-            if (!resizing) return;
-            resizing = false;
-            lastClientY = null;
-            if (scrollHost && scrollListener) {
-                scrollHost.removeEventListener("scroll", scrollListener);
-                scrollListener = null;
-            }
+            const handle = activeHandle;
+            stopResize();
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (parentHeight) {
                 const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
@@ -5140,7 +5296,7 @@ export class TaskView extends ItemView {
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
                     // 只改被拖动的那一端，另一端的日期保持不变。
-                    if (activeHandle === "top") {
+                    if (handle === "top") {
                         const nextStart = new Date(rangeStart.getTime() + (newStartOffset - segment.start) * 60000);
                         if (nextStart.getTime() >= rangeEnd.getTime()) nextStart.setTime(rangeEnd.getTime() - TIME_GRID_STEP_MINUTES * 60000);
                         this.plugin.settings.tasks[idx].startDate = nextStart.toISOString();
@@ -5160,7 +5316,26 @@ export class TaskView extends ItemView {
                     this.renderTaskList({ preserveScroll: true });
                 }
             }
-        });
+        };
+
+        // 把手较小且只盖在块的上下边缘，触摸时直接拖（不要求长按），靠 CSS touch-action: none 阻止滚动。
+        const bindHandle = (handleEl: HTMLElement, handle: "top" | "bottom") => {
+            this.attachBlockDrag(handleEl, {
+                allow: () => true,
+                down: (point) => startResize(point.y, handle),
+                move: (point) => {
+                    lastClientY = point.y;
+                    applyResize(point.y);
+                },
+                up: () => { void finishResize(); },
+                cancel: stopResize,
+                longPressMs: 0,
+                threshold: 0
+            });
+        };
+
+        if (topHandle) bindHandle(topHandle, "top");
+        if (bottomHandle) bindHandle(bottomHandle, "bottom");
     }
 
 

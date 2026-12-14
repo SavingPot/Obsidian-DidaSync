@@ -9790,3 +9790,21 @@ body:not(.is-mobile) .dida-task-selection-bar {
 .dida-calendar-month-span-bar.is-task-active {
     background-image: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12));
 }
+
+/* 日视图拖拽改走自绘手势（TaskView.attachBlockDrag）：
+   - 任务块 / 未安排块：鼠标直接拖，触摸长按 280ms 后拖，划动仍可滚动页面；
+   - 缩放把手较小且只盖在块的上下边缘，触摸时直接拖，靠 touch-action: none 阻止滚动。 */
+.dida-time-block-resize-handle {
+    touch-action: none;
+}
+
+/* 手机端没有悬停：缩放把手指示常显，手指能看到可拖的位置 */
+body.is-mobile .dida-time-block-resize-handle::before {
+    opacity: 0.55;
+}
+
+/* 长按任务块进入拖动时，屏蔽系统的长按文本呼出（iOS），避免打断拖拽 */
+.dida-time-block-item.dida-time-block-all-day,
+.dida-time-block-task {
+    -webkit-touch-callout: none;
+}
