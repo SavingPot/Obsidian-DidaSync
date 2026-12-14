@@ -268,3 +268,4 @@
 - 2026-12-14：时间段视图（「滴答时间线视图」，`view.timeBlock.displayText`）里已完成任务整块变淡，含未安排时间的全天任务：`TaskView.renderAllDayBlocks`（`.dida-time-block-item.dida-time-block-all-day`）与 `renderTimeTaskBlock`（`.dida-time-block-task`）在 `status === 2` 时给块加 `is-completed`，`styles.css` 末尾新增 `.dida-time-block-item.is-completed, .dida-time-block-task.is-completed { opacity: 0.6; }`。上一版只改到标题为「日历视图」的时间线窗口（`TimelineViewModal`），用户所指的「时间线视图」其实是时间段视图，因此看起来「没变」。
 - 2026-12-14：日视图（时间段视图）的「当前时间」指示线由主题强调色（`--interactive-accent`，通常蓝）改为红色（`var(--color-red, #e5534b)`），规则追加在 `styles.css` 末尾覆盖 `.dida-time-block-now-line`。
 - 2026-12-14：已完成任务的整块透明度由 0.6 调高到 0.45（更淡）：时间段视图 `.dida-time-block-item.is-completed, .dida-time-block-task.is-completed` 与时间线窗口 `.dida-timeline-task-item.is-completed` 两处同步调整。
+- 2026-12-14：已完成任务整块透明度再调到 0.35（时间段视图与时间线窗口两处 `.is-completed` 同步）。

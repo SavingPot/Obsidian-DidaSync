@@ -9688,14 +9688,14 @@ body:has(.dida-task-details-popup) .menu {
 /* 时间线视图：已完成任务整行变淡（含未安排时间的全天任务）。
    完成状态由条目上的 is-completed 标记，勾选切换时同步更新。 */
 .dida-timeline-task-item.is-completed {
-    opacity: 0.45;
+    opacity: 0.35;
 }
 
 /* 时间段视图（滴答时间线视图）：已完成任务整块变淡，含未安排时间的全天任务。
    完成状态由任务块上的 is-completed 标记，勾选切换后随重绘更新。 */
 .dida-time-block-item.is-completed,
 .dida-time-block-task.is-completed {
-    opacity: 0.45;
+    opacity: 0.35;
 }
 
 /* 日视图（时间段视图）：当前时间指示线改为红色 */
