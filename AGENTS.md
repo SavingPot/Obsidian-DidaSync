@@ -325,3 +325,4 @@
 - 2026-12-14：修复任务列表单任务右键改标签后页面跳回顶部：`TaskContextMenu.editTags` 的 `onClose` 重建列表改为 `renderTaskList({ preserveSearch: true, preserveScroll: true })`（与多选批量改标签一致）。
 - 2026-12-14：任务右键菜单日期快捷行不再根据任务当前日期自动高亮选中「今天/明天/后天/下一周」按钮（`renderDateSection` 的 `addIconButton` 第 4 个参数统一传 `false`，移除仅用于高亮的 `dueKey` 计算与 `getCalendarDateKey` / `addDays` 导入）；优先级行仍保留当前优先级高亮。
 - 2026-12-14：修复日历视图（`TimelineViewModal`）未展开时左右箭头按月切换的问题：`isCalendarExpanded` 为 false（周视图）时左右箭头调用 `shiftSelectedDay(-1/+1)` 按日切换并同步 `displayYear/displayMonth`，展开后仍按月切换。
+- 2026-12-14：将时间线窗口名称由「日历视图」改为「最近事项日历」（英文 `Recent tasks calendar`）：更新 `i18n` 的 `timeline.title`、`cmd.showTimeline`、`taskView.openTimeline` 三处成对文案。
