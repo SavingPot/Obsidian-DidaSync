@@ -49,7 +49,9 @@ export class TaskSyncService {
             runOnce: context => this.runSingleBidirectionalSync(context),
             onStateChange: state => {
                 this.isSyncing = state.isRunning;
-                if (typeof this.plugin.refreshTaskView === "function") this.plugin.refreshTaskView();
+                if (typeof this.plugin.refreshSyncState === "function") this.plugin.refreshSyncState();
+                // 阶段推进不重建列表（会让 hover 过渡反复淡入），同步结束才刷新一次
+                if (!state.isRunning && typeof this.plugin.refreshTaskView === "function") this.plugin.refreshTaskView();
             },
             onTimeout: () => this.plugin.updateStatusBar(this.plugin.t("status.syncTimeout")),
             translate: (key, params) => this.plugin.t(key, params)

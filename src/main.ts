@@ -240,7 +240,9 @@ export default class DidaSyncPlugin extends Plugin {
             scanLocalDeletions: () => this.localDeletionTracker.scan(),
             onStateChange: () => {
                 this.syncManager.isSyncing = this.unifiedSyncEngine.isRunning;
-                this.refreshTaskView();
+                this.refreshSyncState();
+                // 列表只在同步结束时重建一次，阶段推进不打断 hover / 输入
+                if (!this.unifiedSyncEngine.isRunning) this.refreshTaskView();
             },
             onTimeout: () => this.updateStatusBar(this.t("status.syncTimeout")),
             translate: (key, params) => this.t(key, params)
@@ -2481,6 +2483,16 @@ export default class DidaSyncPlugin extends Plugin {
         });
 
         // Also refresh timeline view if open (it's a modal, handled internally or via re-render)
+    }
+
+    /**
+     * 同步阶段推进时只刷新头部同步按钮。
+     * 不要在这里重建列表：每个阶段全量重建会让悬停行的 background-color 过渡反复淡入（hover 闪烁）。
+     */
+    refreshSyncState() {
+        this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE).forEach(leaf => {
+            if (leaf.view instanceof TaskView) leaf.view.updateSyncButtonState();
+        });
     }
 
     updateOptionalEntryVisibility() {

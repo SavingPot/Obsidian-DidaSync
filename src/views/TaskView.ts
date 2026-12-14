@@ -46,6 +46,8 @@ export class TaskView extends ItemView {
     calendarCompletedError: string;
     taskDetailsPopup: TaskDetailsPopup | null = null;
     taskContextMenu: TaskContextMenu | null = null;
+    /** 同步按钮引用：同步阶段变化时只原位更新它，不重建列表。 */
+    private syncButtonEl: HTMLButtonElement | null = null;
     /** 详情浮层当前对应的任务（重建后按它重新挂载，实现「刷新而不是关闭」）。 */
     private taskDetailsTask: DidaTask | null = null;
     private taskDetailsTab = "task-tab";
@@ -2615,15 +2617,8 @@ export class TaskView extends ItemView {
                 cls: "dida-sync-btn"
             });
             setIconElement(syncBtn, "refresh-cw");
-            const syncState = this.plugin.syncManager?.getSyncState?.();
-            const syncing = this.plugin.isManualSyncing || syncState?.isRunning === true || this.plugin.syncManager?.isSyncing === true;
-            syncBtn.classList.toggle("is-syncing", syncing);
-            syncBtn.disabled = this.plugin.isManualSyncing;
-            syncBtn.setAttribute("aria-label", syncState?.queued
-                ? this.t("taskView.queuedAfterSync")
-                : syncing
-                    ? this.t("taskView.syncingClickToQueue", { message: syncState?.message || this.t("taskView.syncing") })
-                    : this.t("taskView.manualSync"));
+            this.syncButtonEl = syncBtn;
+            this.applySyncButtonState(syncBtn);
             syncBtn.onclick = async () => {
                 if (this.plugin.isPluginActivated) {
                     await this.plugin.safeManualSync();
@@ -5570,6 +5565,23 @@ export class TaskView extends ItemView {
     /** 面板自身落盘后同步签名：DOM 已经是最新状态，下一次同步刷新不必再重绘。 */
     private refreshTaskDetailsSignature(fallback: DidaTask) {
         this.taskDetailsSignature = this.buildTaskDetailsSignature(this.taskDetailsTask || fallback);
+    }
+
+    private applySyncButtonState(button: HTMLButtonElement) {
+        const syncState = this.plugin.syncManager?.getSyncState?.();
+        const syncing = this.plugin.isManualSyncing || syncState?.isRunning === true || this.plugin.syncManager?.isSyncing === true;
+        button.classList.toggle("is-syncing", syncing);
+        button.disabled = this.plugin.isManualSyncing;
+        button.setAttribute("aria-label", syncState?.queued
+            ? this.t("taskView.queuedAfterSync")
+            : syncing
+                ? this.t("taskView.syncingClickToQueue", { message: syncState?.message || this.t("taskView.syncing") })
+                : this.t("taskView.manualSync"));
+    }
+
+    /** 同步阶段推进时调用：只刷新头部按钮，不重建任务列表（重建会让 hover 过渡反复淡入）。 */
+    updateSyncButtonState() {
+        if (this.syncButtonEl?.isConnected) this.applySyncButtonState(this.syncButtonEl);
     }
 
     async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
