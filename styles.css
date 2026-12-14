@@ -9952,3 +9952,50 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-task.dida-time-block-temp .dida-time-block-task-title:empty {
     cursor: move;
 }
+
+/* ---- 日程选择器「重复 / 时间」行：有值时右侧箭头换成清除叉 ---- */
+.dida-task-schedule-actions .dida-task-schedule-repeat-row.is-set .dida-task-schedule-repeat-chevron {
+    display: none;
+}
+
+.dida-task-schedule-actions .dida-task-schedule-field-clear {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    margin-right: -4px;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-faint);
+    cursor: pointer;
+    line-height: 1;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dida-task-schedule-actions .dida-task-schedule-field-clear.is-visible {
+    display: inline-flex;
+}
+
+.dida-task-schedule-actions .dida-task-schedule-field-clear:hover,
+.dida-task-schedule-actions .dida-task-schedule-field-clear:focus-visible {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.dida-task-schedule-actions .dida-task-schedule-field-clear:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.dida-task-schedule-actions .dida-task-schedule-field-clear svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}

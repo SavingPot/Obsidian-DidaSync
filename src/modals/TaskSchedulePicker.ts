@@ -1,4 +1,4 @@
-import { App, Platform } from "obsidian";
+import { App, Platform, setTooltip } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { setIconElement, translateRepeatFlag, attachBackdropDismiss, isTaskDateLayerTarget } from "../utils";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
@@ -205,6 +205,8 @@ export class TaskSchedulePicker {
     /** 日期模式下的「时间」行：点开时间浮层选具体时刻；不选即为全天。 */
     dateTimeRow: HTMLButtonElement | null = null;
     dateTimeLabel: HTMLElement | null = null;
+    dateTimeClearButton: HTMLElement | null = null;
+    repeatClearButton: HTMLElement | null = null;
 
     constructor(app: App, options: TaskSchedulePickerOptions) {
         this.app = app;
@@ -367,6 +369,7 @@ export class TaskSchedulePicker {
     private updateRepeatVisuals(): void {
         if (this.repeatLabel) this.repeatLabel.textContent = this.getRepeatLabel();
         this.repeatButton?.toggleClass("is-set", !!this.state.repeatFlag);
+        this.repeatClearButton?.toggleClass("is-visible", !!this.state.repeatFlag);
     }
 
     /** 日期模式「时间」行：只在日期模式出现；选了具体时刻后显示时间并高亮。 */
@@ -377,6 +380,7 @@ export class TaskSchedulePicker {
         const hasTime = visible && this.state.isScheduled && !this.state.isAllDay;
         if (this.dateTimeLabel) this.dateTimeLabel.textContent = hasTime ? this.formatTime(this.state.endMinutes) : this.t("schedule.time");
         this.dateTimeRow.toggleClass("is-set", hasTime);
+        this.dateTimeClearButton?.toggleClass("is-visible", hasTime);
         this.dateTimeRow.disabled = !this.state.isScheduled;
     }
 
@@ -643,20 +647,32 @@ export class TaskSchedulePicker {
                 setIconElement(check, "check");
             }
             item.onclick = () => {
-                if (this.state.mode === "date") {
-                    // 再点一次已选时刻 = 取消时间，回到全天。
-                    if (!this.state.isAllDay && minutes === this.state.endMinutes) {
-                        setTaskScheduleAllDay(this.state, true);
-                    } else {
-                        this.applyTimeSelection(which, minutes);
-                    }
-                } else {
-                    this.applyTimeSelection(which, minutes);
-                }
+                this.applyTimeSelection(which, minutes);
                 this.updateVisibility();
                 this.closePopover();
             };
         }
+    }
+
+    private createScheduleClearButton(row: HTMLButtonElement, labelKey: MessageKey, onClear: () => void): HTMLElement {
+        const label = this.t(labelKey);
+        const clear = row.createSpan({
+            cls: "dida-task-schedule-field-clear",
+            attr: { role: "button", tabindex: "0", "aria-label": label }
+        });
+        setIconElement(clear, "x");
+        setTooltip(clear, label);
+        const activate = (event: Event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onClear();
+        };
+        clear.addEventListener("click", activate);
+        clear.addEventListener("keydown", event => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            activate(event);
+        });
+        return clear;
     }
 
     private closePopover(): void {
@@ -684,6 +700,11 @@ export class TaskSchedulePicker {
         this.dateTimeLabel = timeRow.createSpan({ cls: "dida-task-schedule-repeat-label" });
         const timeChevron = timeRow.createSpan({ cls: "dida-task-schedule-repeat-chevron" });
         setIconElement(timeChevron, "chevron-right");
+        this.dateTimeClearButton = this.createScheduleClearButton(timeRow, "schedule.clearTime", () => {
+            setTaskScheduleAllDay(this.state, true);
+            this.closePopover();
+            this.updateVisibility();
+        });
         this.dateTimeRow = timeRow;
         timeRow.onclick = () => {
             if (this.activeFieldButton === timeRow) this.closePopover();
@@ -698,6 +719,11 @@ export class TaskSchedulePicker {
         this.repeatLabel = repeatRow.createSpan({ cls: "dida-task-schedule-repeat-label" });
         const repeatChevron = repeatRow.createSpan({ cls: "dida-task-schedule-repeat-chevron" });
         setIconElement(repeatChevron, "chevron-right");
+        this.repeatClearButton = this.createScheduleClearButton(repeatRow, "schedule.clearRepeat", () => {
+            this.state.repeatFlag = null;
+            this.updateRepeatVisuals();
+            this.renderCalendar();
+        });
         this.repeatButton = repeatRow;
         repeatRow.onclick = () => new CompactRepeatSettings(this.app, this.plugin, rule => {
             this.state.repeatFlag = rule;

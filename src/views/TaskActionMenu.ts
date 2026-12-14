@@ -578,7 +578,6 @@ export class TaskActionMenu {
         this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.chooseRepeat");
         this.renderBackButton();
         [
-            { label: this.plugin.t("repeat.none"), text: "" },
             { label: this.plugin.t("repeat.daily"), text: "every day" },
             { label: this.plugin.t("repeat.weekly"), text: "every week" },
             { label: this.plugin.t("repeat.monthly"), text: "every month" },

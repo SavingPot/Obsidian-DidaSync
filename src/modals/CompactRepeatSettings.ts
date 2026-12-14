@@ -154,11 +154,6 @@ export class CompactRepeatSettings {
     private renderMain() {
         const list = this.container!.createDiv("dida-repeat-menu-list");
 
-        if (this.initialFlag) {
-            this.addItem(list, this.t("repeat.none"), null, () => this.applyFlag(""));
-            this.addDivider(list);
-        }
-
         const day = this.baseDate.getDate();
         const month = this.baseDate.getMonth() + 1;
         const weekday = formatWeekdayShort(weekdayDate(this.baseDate.getDay()), this.getLanguage());
