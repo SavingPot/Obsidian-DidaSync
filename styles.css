@@ -9702,3 +9702,8 @@ body:has(.dida-task-details-popup) .menu {
 .dida-time-block-now-line {
     background: var(--color-red, #e5534b);
 }
+
+/* 200px 任务区高度上限只作用于月视图；周视图格子更高，不限制任务区高度（任务多时整行自然变高）。 */
+.dida-calendar-month-cell.dida-calendar-week-cell .dida-calendar-cell-tasks {
+    max-height: none;
+}

@@ -270,3 +270,4 @@
 - 2026-12-14：已完成任务的整块透明度由 0.6 调高到 0.45（更淡）：时间段视图 `.dida-time-block-item.is-completed, .dida-time-block-task.is-completed` 与时间线窗口 `.dida-timeline-task-item.is-completed` 两处同步调整。
 - 2026-12-14：已完成任务整块透明度再调到 0.35（时间段视图与时间线窗口两处 `.is-completed` 同步）。
 - 2026-12-14：周视图跨天任务改为「一条连续长条」（同月视图、对齐官方滴答）：`renderCalendarWeekView` 不再把跨天未完成任务按天拆成多个 chip，而是与月视图同口径拆出 `multiDayTasks` 按 `startCol..endCol` 画在整行上（周网格加 `dida-calendar-month-week` 类，复用长条层/车道高度/连续端贴边样式），单日任务仍按天显示；长条渲染抽成 `renderCalendarSpanBars`，月/周共用，月视图行为不变。Playwright mock 实测长条跨列对齐、起止端 2px 内缩、两条车道 22px、格子任务区从 30 + 车道高 起排。
+- 2026-12-14：月视图 200px 任务区高度上限改为只作用于月视图：周视图格子带 `dida-calendar-week-cell`，追加覆盖 `max-height: none`，任务多时整行自然变高（Playwright 实测周格子 14 条任务长到 ~303px，月格子仍 200px）。
