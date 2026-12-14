@@ -9523,3 +9523,12 @@ body:has(.dida-task-details-popup) .menu {
     height: 10px;
     background: inherit;
 }
+
+/* 圆形复选框勾歪：原生 :checked::after 用 top/left:-1px 只补偿 1px 边框，
+   插件的 2px 边框让勾盒（尺寸仍是 --checkbox-size）整体右下偏 1px。按内盒居中
+   重新定位勾盒，任意边框宽度都与原生几何一致（scale(0.8) 后偏 0.8px 肉眼可见）。 */
+.dida-task-item input[type="checkbox"]:checked::after,
+.dida-timeline-task-item input[type="checkbox"]:checked::after {
+    top: calc((100% - var(--checkbox-size)) / 2);
+    inset-inline-start: calc((100% - var(--checkbox-size)) / 2);
+}
