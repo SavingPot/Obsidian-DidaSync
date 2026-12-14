@@ -2,7 +2,7 @@ import { setTooltip } from "obsidian";
 import type DidaSyncPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
 import { bindFloatingDismiss, setIconElement } from "../utils";
-import { getTagColorClass } from "../tagColor";
+import { applyTagHue, getTagColorClass } from "../tagColor";
 
 export interface TaskTagMenuAnchor {
     left: number;
@@ -153,6 +153,7 @@ export class TaskTagMenu {
                 cls: `dida-tag-menu-chip ${getTagColorClass(tag)}`,
                 attr: { type: "button" }
             });
+            applyTagHue(chip, this.options.plugin.getTagHue(tag));
             chip.createSpan({ text: tag });
             const closeIcon = chip.createSpan({ cls: "dida-tag-menu-chip-close" });
             setIconElement(closeIcon, "x");
@@ -207,6 +208,7 @@ export class TaskTagMenu {
             const isSelected = this.selected.includes(tag);
             const item = this.createRow(list, tag, isSelected ? "check" : "tag");
             item.addClass(getTagColorClass(tag));
+            applyTagHue(item, this.options.plugin.getTagHue(tag));
             if (isSelected) item.addClass("is-active");
             item.onclick = (event) => {
                 event.preventDefault();

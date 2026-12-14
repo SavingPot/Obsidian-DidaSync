@@ -17,7 +17,7 @@ import { resolveTaskIndex } from '../taskIndex';
 import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
-import { getTagColorClass } from '../tagColor';
+import { applyTagHue, getTagColorClass } from '../tagColor';
 import { getTaskDateFilterDate, getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
@@ -1279,17 +1279,18 @@ export class TaskView extends ItemView {
 
     /**
      * 任务行下方的彩色标签 pill。
-     * 滴答开放 API 只返回标签名，颜色按名称在本地生成（见 src/tagColor.ts）。
+     * 颜色优先用滴答同步下来的真实颜色，缺失时按名称在本地生成（见 src/tagColor.ts）。
      */
     renderTaskTagChips(container: HTMLElement, task: DidaTask) {
         const tags = (task.tags || []).filter(tag => !!tag && tag.trim().length > 0);
         if (tags.length === 0) return;
         const row = container.createDiv("dida-task-tags-row");
         tags.forEach(tag => {
-            row.createSpan({
+            const chip = row.createSpan({
                 cls: `dida-task-tag-chip ${getTagColorClass(tag)}`,
                 text: tag
             });
+            applyTagHue(chip, this.plugin.getTagHue(tag));
         });
     }
 

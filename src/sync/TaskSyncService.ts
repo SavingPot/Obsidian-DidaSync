@@ -691,6 +691,16 @@ export class TaskSyncService {
             if (!projectListSucceeded) result.failedScopes.push("projects");
 
             try {
+                const tagRes = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/tag"));
+                if (tagRes.ok) {
+                    const tagList = await tagRes.json();
+                    if (Array.isArray(tagList) && this.plugin.mergeRemoteTagsIntoSettings(tagList)) {
+                        await this.plugin.saveSettings();
+                    }
+                }
+            } catch (e) { }
+
+            try {
                 const remoteInboxProjectId = await this.ensureRemoteInboxProjectId().catch(() => "inbox");
                 const inboxSnapshot = await this.remoteSnapshotLoader.fetchInbox(
                     remoteInboxProjectId,

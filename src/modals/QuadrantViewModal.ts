@@ -6,7 +6,7 @@ import { isTaskAbandoned } from "../taskStatus";
 import { getTaskDateFilterTabOptions, TaskDateFilterValue, taskMatchesDateFilter } from "../taskDateFilter";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { setIconElement, setTextWithIcon } from "../utils";
-import { getTagColorClass } from "../tagColor";
+import { applyTagHue, getTagColorClass } from "../tagColor";
 import { TaskScheduleValue } from "../taskSchedule";
 import { TaskDetailsPanel, TaskDetailsPopup } from "../views/TaskDetailsPanel";
 
@@ -260,10 +260,13 @@ export class QuadrantViewModal {
         const tags = (task.tags || []).filter(tag => !!tag && tag.trim().length > 0);
         if (tags.length > 0) {
             const tagsRow = body.createDiv("dida-quadrant-task-tags");
-            tags.forEach(tag => tagsRow.createSpan({
-                cls: `dida-task-tag-chip ${getTagColorClass(tag)}`,
-                text: tag
-            }));
+            tags.forEach(tag => {
+                const chip = tagsRow.createSpan({
+                    cls: `dida-task-tag-chip ${getTagColorClass(tag)}`,
+                    text: tag
+                });
+                applyTagHue(chip, this.plugin.getTagHue(tag));
+            });
         }
     }
 

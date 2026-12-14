@@ -25,7 +25,7 @@ import { SyncFailureModal } from './modals/SyncFailureModal';
 import { SyncDeletionReviewModal } from './modals/SyncDeletionReviewModal';
 import { DidaSyncSettingTab } from './settings/DidaSyncSettingTab';
 import { buildCompletedTaskCacheSegment, fetchCompletedTasksByRange, filterCompletedTasksByQuery, getMonthlyCompletedTaskRanges, isCompletedTaskRangeCovered, mergeCompletedTaskCacheSegments, mergeCompletedTasks, normalizeCompletedTaskCacheSegments } from './completedTaskCache';
-import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TaskScheduleInput } from './types';
+import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TagCatalogEntry, TaskScheduleInput } from './types';
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
@@ -33,6 +33,8 @@ import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_ST
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
 import { getProjectFallbackColor, normalizeProjectColor } from './projectColor';
+import { normalizeHexColor } from './colorUtils';
+import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
@@ -418,6 +420,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!Array.isArray(this.settings.pendingSyncProjections)) this.settings.pendingSyncProjections = [];
         if (!Array.isArray(this.settings.syncDeletionCandidates)) this.settings.syncDeletionCandidates = [];
         if (!Array.isArray(this.settings.detachedSyncEntities)) this.settings.detachedSyncEntities = [];
+        if (!Array.isArray(this.settings.tagCatalog)) this.settings.tagCatalog = [];
         if (!this.settings.nativeTaskLinkIndex || typeof this.settings.nativeTaskLinkIndex !== "object") this.settings.nativeTaskLinkIndex = {};
         this.settings.pendingSyncOperations = this.settings.pendingSyncOperations.filter((operation) => {
             if (!operation) return false;
@@ -673,6 +676,37 @@ export default class DidaSyncPlugin extends Plugin {
             normalized.push(normalizedEntry);
         });
         return normalized;
+    }
+
+    normalizeTagCatalogEntry(entry: any): TagCatalogEntry | null {
+        if (!entry || typeof entry !== "object") return null;
+        const name = typeof entry.name === "string" ? entry.name.trim().toLowerCase() : "";
+        if (!name) return null;
+        const label = typeof entry.label === "string" ? entry.label.trim() : "";
+        const parent = typeof entry.parent === "string" ? entry.parent.trim().toLowerCase() : "";
+        return {
+            name,
+            label: label || undefined,
+            color: normalizeHexColor(entry.color) || undefined,
+            parent: parent || undefined,
+            sortOrder: Number.isFinite(entry.sortOrder) ? Number(entry.sortOrder) : undefined,
+            type: Number.isFinite(entry.type) ? Number(entry.type) : undefined
+        };
+    }
+
+    normalizeTagCatalog(catalog: any[]): TagCatalogEntry[] {
+        const normalized: TagCatalogEntry[] = [];
+        const seen = new Set<string>();
+        (Array.isArray(catalog) ? catalog : []).forEach((entry) => {
+            const normalizedEntry = this.normalizeTagCatalogEntry(entry);
+            if (!normalizedEntry) return;
+            if (seen.has(normalizedEntry.name)) return;
+            seen.add(normalizedEntry.name);
+            normalized.push(normalizedEntry);
+        });
+        return normalized.sort((a, b) =>
+            ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)) || a.name.localeCompare(b.name)
+        );
     }
 
     isNoteProjectLike(project: any) {
@@ -939,6 +973,14 @@ export default class DidaSyncPlugin extends Plugin {
             || (!!name && entry.name === name)
         );
         return normalizeProjectColor(matched?.color) || getProjectFallbackColor(name || id || INBOX_PROJECT_NAME);
+    }
+
+    /**
+     * 标签真实颜色（`GET /open/v1/tag` 同步到 `tagCatalog`）换算出的色相；
+     * 没有颜色（旧缓存 / 新建标签）时返回 null，界面回落按名称哈希的色板。
+     */
+    getTagHue(tag: string): number | null {
+        return findTagHueInCatalog(tag, this.settings.tagCatalog || []);
     }
 
     // [Deprecated] 项目图标功能已移除，保留方法以保持向后兼容
@@ -1219,6 +1261,17 @@ export default class DidaSyncPlugin extends Plugin {
             return true;
         }
         this.settings.projectCatalog = normalizedCurrent;
+        return false;
+    }
+
+    mergeRemoteTagsIntoSettings(remoteTags: any[]): boolean {
+        const current = this.normalizeTagCatalog(this.settings.tagCatalog);
+        const next = this.normalizeTagCatalog(Array.isArray(remoteTags) ? remoteTags : []);
+        if (JSON.stringify(current) !== JSON.stringify(next)) {
+            this.settings.tagCatalog = next;
+            return true;
+        }
+        this.settings.tagCatalog = current;
         return false;
     }
 

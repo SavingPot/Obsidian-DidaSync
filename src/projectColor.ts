@@ -1,3 +1,4 @@
+import { normalizeHexColor } from "./colorUtils";
 import { getTagColorKey, TAG_COLOR_HUES } from "./tagColor";
 
 /**
@@ -10,11 +11,7 @@ import { getTagColorKey, TAG_COLOR_HUES } from "./tagColor";
 
 /** 校验并标准化 API 返回的清单颜色；非法值返回 null。 */
 export function normalizeProjectColor(value: unknown): string | null {
-    const raw = typeof value === "string" ? value.trim() : "";
-    if (!raw) return null;
-    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw)) return raw;
-    if (/^[0-9a-f]{6}$/i.test(raw)) return `#${raw}`;
-    return null;
+    return normalizeHexColor(value);
 }
 
 /** 没有远端颜色时的兜底：与标签同一套哈希色相（hsl 70% 50%，贴近标签主色）。 */

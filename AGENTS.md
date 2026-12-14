@@ -51,7 +51,7 @@
 | `src/managers/McpServerManager.ts` | MCP 服务（**桌面专用**） |
 | `src/api/DidaApiClient.ts` | Dida/TickTick HTTP API |
 | `src/taskLineFormat.ts` | `- [ ]` 行解析/生成（emoji 元数据 + `[🔗Dida](obsidian://…)` 链接） |
-| `src/tagColor.ts` | 标签颜色：按名称稳定哈希到固定色板（官方开放 API 不返回标签颜色） |
+| `src/tagColor.ts` | 标签颜色：优先用 `GET /open/v1/tag` 同步的真实颜色（`tagCatalog`），缺失时按名称稳定哈希兜底；`colorUtils.ts` 共用十六进制校验/色相换算 |
 | `src/taskDateFilter.ts` | 「按日期筛选」唯一实现（不限/今天/明天/三天内/一周内/已过期 + 标签文案），任务列表与四象限共用 |
 | `src/dateUtils.ts` `src/taskTree.ts` `taskIndex.ts` `taskNoteBlock.ts` `taskNoteContext.ts` `taskNotePath.ts` `taskSchedule*.ts` `timeGrid.ts` `calendar*.ts` `completedTaskCache.ts` | 纯函数工具（有单测；`dateUtils` 零依赖：`startOfDay` / `addDays` / `nextMonday`） |
 | `src/i18n.ts` | en + zh 文案字典（**必须成对**） |
@@ -241,3 +241,4 @@
 
 - 2026-12-14：去掉清单组头悬停时的拖拽手柄（grip-vertical 点阵，`.dida-project-header::before` 的 `background-image` 置 none；拖拽排序仍可用，`.drag-over::before` 落点指示线不受影响）。
 - 2026-12-14：任务行左侧加清单颜色条：开放 API `/project` 返回的 `color`（如 `#F18181`）此前在目录层被丢弃，现经 `mergeRemoteProjectsIntoCatalog` → `normalizeProjectCatalogEntry` 持久化到 `projectCatalog`（`ProjectCatalogEntry.color`）；新增 `src/projectColor.ts`（`normalizeProjectColor` 校验标准化、`getProjectFallbackColor` 复用标签同色板 `hsl(hue 70% 50%)`）与 `tests/projectColor.test.ts`；`main.getProjectColor(projectId, projectName)` 优先用 API 颜色、缺失（旧缓存 / 本地清单 / 收集箱）时按清单名哈希兜底；任务列表行与已完成行渲染 `.dida-task-project-strip`（绝对定位 3px 圆条，颜色走 `--dida-task-project-color`，`pointer-events: none`），每次同步刷新目录后真实颜色自动替换兜底色。
+- 2026-12-14：标签改用滴答真实颜色：开放 API 现已提供 `GET /open/v1/tag`（`OpenTag`：`name` 小写、`label`、`color`、`parent`、`type`），此前「只返回标签名」的说法作废。`TaskSyncService.syncFromDidaList` 每次同步顺带拉取并 `mergeRemoteTagsIntoSettings` 缓存到 `settings.tagCatalog`（`TagCatalogEntry[]`，失败静默保留旧缓存）；`main.getTagHue(tag)` 经 `findTagHueInCatalog`（按 `name`/`label` 小写匹配）把十六进制颜色换算成色相，渲染时 `applyTagHue` 以内联 `--dida-tag-hue` 覆盖哈希色相（任务行 chip、标签浮层已选 chip / 列表图标、四象限 chip 四处），没有颜色的标签仍回落 `getTagColorClass` 哈希色。十六进制校验 / 色相换算抽到 `src/colorUtils.ts`（`normalizeHexColor` / `getHueFromHexColor`），`projectColor.ts` 复用同一实现；`tests/tagColor.test.ts` 补色相与目录匹配用例；README 中英文同步更新说明。

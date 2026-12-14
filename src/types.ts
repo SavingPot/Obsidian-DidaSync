@@ -138,6 +138,19 @@ export interface ProjectCatalogEntry {
     viewMode?: string;
 }
 
+export interface TagCatalogEntry {
+    /** 标签名（小写，任务 `tags` 里存的就是它）。 */
+    name: string;
+    /** 显示名（官方客户端里的大小写形式）。 */
+    label?: string;
+    /** 滴答标签颜色（`#RRGGBB`）；缺失时界面按标签名哈希取色。 */
+    color?: string;
+    parent?: string;
+    sortOrder?: number;
+    /** 1 个人标签 / 2 团队标签。 */
+    type?: number;
+}
+
 export interface PomodoroSettings {
     focusMinutes: number;
     shortBreakMinutes: number;
@@ -340,6 +353,7 @@ export interface DidaSyncSettings {
     projectCatalog: ProjectCatalogEntry[];
     projectIcons: { [key: string]: string };
     hiddenProjectKeys: string[];
+    tagCatalog: TagCatalogEntry[];
 
     autoSync: boolean;
     syncInterval: number; // in minutes
@@ -451,6 +465,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     projectCatalog: [],
     projectIcons: {},
     hiddenProjectKeys: [],
+    tagCatalog: [],
     autoSync: true,
     syncInterval: 5,
     serverPort: 8080,
