@@ -38,6 +38,46 @@ export function getDidaTaskTreeKeys(task: DidaTask | null | undefined): string[]
     return Array.from(new Set(keys));
 }
 
+/**
+ * 扁平列表（如日历格子）：把同一列表内的子任务紧跟在父任务之后，
+ * 父任务不在列表里时子任务保持在原位置；其余任务沿用原数组顺序。
+ */
+export function orderDidaTaskChildrenUnderParents(tasks: DidaTask[]): DidaTask[] {
+    if (tasks.length <= 1) return tasks;
+    const keyToTask = new Map<string, DidaTask>();
+    for (const task of tasks) {
+        for (const key of getDidaTaskTreeKeys(task)) {
+            if (!keyToTask.has(key)) keyToTask.set(key, task);
+        }
+    }
+    const childrenByParent = new Map<DidaTask, DidaTask[]>();
+    const roots: DidaTask[] = [];
+    for (const task of tasks) {
+        const parent = task.parentId ? keyToTask.get(task.parentId) : null;
+        if (parent && parent !== task) {
+            const children = childrenByParent.get(parent) || [];
+            children.push(task);
+            childrenByParent.set(parent, children);
+        } else {
+            roots.push(task);
+        }
+    }
+    if (childrenByParent.size === 0) return tasks;
+
+    const ordered: DidaTask[] = [];
+    const emitted = new Set<DidaTask>();
+    const emit = (task: DidaTask, depth: number) => {
+        if (emitted.has(task) || depth > 8) return;
+        emitted.add(task);
+        ordered.push(task);
+        for (const child of childrenByParent.get(task) || []) emit(child, depth + 1);
+    };
+    roots.forEach((task) => emit(task, 0));
+    // 父子关系成环时没有根任务，兜底把剩余任务按原顺序补上
+    tasks.forEach((task) => emit(task, 0));
+    return ordered;
+}
+
 export function resolveDidaTaskCollapsedState(
     task: DidaTask | null | undefined,
     childCount: number,

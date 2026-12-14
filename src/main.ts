@@ -25,13 +25,16 @@ import { SyncFailureModal } from './modals/SyncFailureModal';
 import { SyncDeletionReviewModal } from './modals/SyncDeletionReviewModal';
 import { DidaSyncSettingTab } from './settings/DidaSyncSettingTab';
 import { buildCompletedTaskCacheSegment, fetchCompletedTasksByRange, filterCompletedTasksByQuery, getMonthlyCompletedTaskRanges, isCompletedTaskRangeCovered, mergeCompletedTaskCacheSegments, mergeCompletedTasks, normalizeCompletedTaskCacheSegments } from './completedTaskCache';
-import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TaskScheduleInput } from './types';
+import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TagCatalogEntry, TaskScheduleInput } from './types';
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
+import { isDefaultProjectColor, normalizeProjectColor } from './projectColor';
+import { normalizeHexColor } from './colorUtils';
+import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
@@ -240,7 +243,9 @@ export default class DidaSyncPlugin extends Plugin {
             scanLocalDeletions: () => this.localDeletionTracker.scan(),
             onStateChange: () => {
                 this.syncManager.isSyncing = this.unifiedSyncEngine.isRunning;
-                this.refreshTaskView();
+                this.refreshSyncState();
+                // 列表只在同步结束时重建一次，阶段推进不打断 hover / 输入
+                if (!this.unifiedSyncEngine.isRunning) this.refreshTaskView();
             },
             onTimeout: () => this.updateStatusBar(this.t("status.syncTimeout")),
             translate: (key, params) => this.t(key, params)
@@ -415,6 +420,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!Array.isArray(this.settings.pendingSyncProjections)) this.settings.pendingSyncProjections = [];
         if (!Array.isArray(this.settings.syncDeletionCandidates)) this.settings.syncDeletionCandidates = [];
         if (!Array.isArray(this.settings.detachedSyncEntities)) this.settings.detachedSyncEntities = [];
+        if (!Array.isArray(this.settings.tagCatalog)) this.settings.tagCatalog = [];
         if (!this.settings.nativeTaskLinkIndex || typeof this.settings.nativeTaskLinkIndex !== "object") this.settings.nativeTaskLinkIndex = {};
         this.settings.pendingSyncOperations = this.settings.pendingSyncOperations.filter((operation) => {
             if (!operation) return false;
@@ -650,6 +656,7 @@ export default class DidaSyncPlugin extends Plugin {
             name,
             isArchived: entry.isArchived === true,
             isLocalOnly: entry.isLocalOnly === true || (!id && entry.isLocalOnly !== false),
+            color: normalizeProjectColor(entry.color) || undefined,
             kind: typeof entry.kind === "string" ? entry.kind : undefined,
             viewMode: typeof entry.viewMode === "string" ? entry.viewMode : undefined
         };
@@ -669,6 +676,37 @@ export default class DidaSyncPlugin extends Plugin {
             normalized.push(normalizedEntry);
         });
         return normalized;
+    }
+
+    normalizeTagCatalogEntry(entry: any): TagCatalogEntry | null {
+        if (!entry || typeof entry !== "object") return null;
+        const name = typeof entry.name === "string" ? entry.name.trim().toLowerCase() : "";
+        if (!name) return null;
+        const label = typeof entry.label === "string" ? entry.label.trim() : "";
+        const parent = typeof entry.parent === "string" ? entry.parent.trim().toLowerCase() : "";
+        return {
+            name,
+            label: label || undefined,
+            color: normalizeHexColor(entry.color) || undefined,
+            parent: parent || undefined,
+            sortOrder: Number.isFinite(entry.sortOrder) ? Number(entry.sortOrder) : undefined,
+            type: Number.isFinite(entry.type) ? Number(entry.type) : undefined
+        };
+    }
+
+    normalizeTagCatalog(catalog: any[]): TagCatalogEntry[] {
+        const normalized: TagCatalogEntry[] = [];
+        const seen = new Set<string>();
+        (Array.isArray(catalog) ? catalog : []).forEach((entry) => {
+            const normalizedEntry = this.normalizeTagCatalogEntry(entry);
+            if (!normalizedEntry) return;
+            if (seen.has(normalizedEntry.name)) return;
+            seen.add(normalizedEntry.name);
+            normalized.push(normalizedEntry);
+        });
+        return normalized.sort((a, b) =>
+            ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)) || a.name.localeCompare(b.name)
+        );
     }
 
     isNoteProjectLike(project: any) {
@@ -919,6 +957,31 @@ export default class DidaSyncPlugin extends Plugin {
             isArchived: task.projectClosed === true,
             isLocalOnly: !projectId || projectId === "local"
         };
+    }
+
+    /**
+     * 任务所属清单的自定义颜色。
+     * 收集箱和未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
+     * 界面不画颜色条；只有用户真正设置过颜色的清单才返回 `#RRGGBB`。
+     */
+    getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string | null {
+        const id = this.normalizeProjectDisplayId(projectId);
+        if (id === "inbox") return null;
+        const name = typeof projectName === "string" ? projectName.trim() : "";
+        const catalog = this.getProjectCatalog();
+        const matched = catalog.find((entry) => !!id && this.areSameDidaProject(entry.id, id))
+            || catalog.find((entry) => !!name && entry.name === name);
+        const color = normalizeProjectColor(matched?.color);
+        if (!color || isDefaultProjectColor(color)) return null;
+        return color;
+    }
+
+    /**
+     * 标签真实颜色（`GET /open/v1/tag` 同步到 `tagCatalog`）换算出的色相；
+     * 没有颜色（旧缓存 / 新建标签）时返回 null，界面回落按名称哈希的色板。
+     */
+    getTagHue(tag: string): number | null {
+        return findTagHueInCatalog(tag, this.settings.tagCatalog || []);
     }
 
     // [Deprecated] 项目图标功能已移除，保留方法以保持向后兼容
@@ -1181,6 +1244,7 @@ export default class DidaSyncPlugin extends Plugin {
                     name: value?.name || "",
                     isArchived: value?.closed === true,
                     isLocalOnly: false,
+                    color: value?.color,
                     viewMode: value?.viewMode,
                     kind: value?.kind
                 });
@@ -1198,6 +1262,17 @@ export default class DidaSyncPlugin extends Plugin {
             return true;
         }
         this.settings.projectCatalog = normalizedCurrent;
+        return false;
+    }
+
+    mergeRemoteTagsIntoSettings(remoteTags: any[]): boolean {
+        const current = this.normalizeTagCatalog(this.settings.tagCatalog);
+        const next = this.normalizeTagCatalog(Array.isArray(remoteTags) ? remoteTags : []);
+        if (JSON.stringify(current) !== JSON.stringify(next)) {
+            this.settings.tagCatalog = next;
+            return true;
+        }
+        this.settings.tagCatalog = current;
         return false;
     }
 
@@ -2481,6 +2556,16 @@ export default class DidaSyncPlugin extends Plugin {
         });
 
         // Also refresh timeline view if open (it's a modal, handled internally or via re-render)
+    }
+
+    /**
+     * 同步阶段推进时只刷新头部同步按钮。
+     * 不要在这里重建列表：每个阶段全量重建会让悬停行的 background-color 过渡反复淡入（hover 闪烁）。
+     */
+    refreshSyncState() {
+        this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE).forEach(leaf => {
+            if (leaf.view instanceof TaskView) leaf.view.updateSyncButtonState();
+        });
     }
 
     updateOptionalEntryVisibility() {

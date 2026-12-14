@@ -1,10 +1,12 @@
+import { getHueFromHexColor } from "./colorUtils";
+
 /**
  * 标签颜色。
  *
- * 滴答清单官方开放 API（`/open/v1`）的任务 `tags` 只有标签名称，
- * 不返回标签颜色；颜色只存在于官方客户端内部数据里。
- * 因此这里按标签名做稳定哈希，映射到一组固定色相，仅用于界面区分，
- * 不会写回滴答账号，也不代表滴答里的真实颜色。
+ * 滴答开放 API 的 `GET /open/v1/tag` 会返回标签颜色（`OpenTag.color`），
+ * 同步后按标签名缓存（`settings.tagCatalog`），界面优先使用真实颜色；
+ * 任务上的 `tags` 仍只有标签名，没有颜色的标签（旧缓存 / 新建标签）
+ * 按名称做稳定哈希，映射到一组固定色相兜底，仅用于界面区分，不写回账号。
  */
 
 export const TAG_COLOR_KEYS = [
@@ -39,4 +41,33 @@ export function getTagColorKey(tag: string): TagColorKey {
 /** 返回样式类名，例如 `dida-tag-color-blue`。 */
 export function getTagColorClass(tag: string): string {
     return `dida-tag-color-${getTagColorKey(tag)}`;
+}
+
+export interface TagColorLookupEntry {
+    name?: string;
+    label?: string;
+    color?: string;
+}
+
+/**
+ * 从同步下来的标签目录里找真实颜色对应的色相。
+ * 任务 `tags` 存的是标签 `name`（小写），同时兼容用 `label` 匹配；
+ * 目录里没有该标签或标签没有颜色时返回 null，界面回落到哈希色。
+ */
+export function findTagHueInCatalog(tag: string, catalog: TagColorLookupEntry[]): number | null {
+    const normalized = String(tag || "").trim().toLowerCase();
+    if (!normalized) return null;
+    const entries = Array.isArray(catalog) ? catalog : [];
+    const entry = entries.find((item) => {
+        const name = typeof item?.name === "string" ? item.name.trim().toLowerCase() : "";
+        const label = typeof item?.label === "string" ? item.label.trim().toLowerCase() : "";
+        return name === normalized || label === normalized;
+    });
+    return getHueFromHexColor(entry?.color);
+}
+
+/** 把真实颜色色相写到元素上，覆盖 `getTagColorClass` 给出的哈希色相。 */
+export function applyTagHue(el: HTMLElement, hue: number | null): void {
+    if (hue === null || hue === undefined) return;
+    el.style.setProperty("--dida-tag-hue", String(hue));
 }

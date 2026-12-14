@@ -3,6 +3,7 @@ import DidaSyncPlugin from "../main";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
+import { formatRelativeDayLabel } from "../relativeDate";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { isTaskDateLayerTarget, setIconElement, setTextWithIcon, showToggleMenu } from "../utils";
 
@@ -35,7 +36,8 @@ export class TaskDetailsPopup {
         const viewportWidth = Math.max(200, window.innerWidth - 16);
         const width = Math.min(Math.max(anchorRect.width, 280), 460, viewportWidth);
         popup.style.width = `${Math.round(width)}px`;
-        popup.style.maxHeight = `${Math.max(240, window.innerHeight - 32)}px`;
+        // 长检查项 / 长介绍不把浮层撑到近满屏：最多约屏幕 2/3 高，超出在浮层内滚动。
+        popup.style.maxHeight = `${Math.max(240, Math.round(window.innerHeight * 2 / 3))}px`;
         this.el = popup;
 
         const win = doc.defaultView || window;
@@ -264,6 +266,18 @@ export class TaskDetailsPanel {
         currentTask.desc = typeof currentTask.desc === "string" ? currentTask.desc : (currentTask.desc || "");
         currentTask.items = currentTask.items || [];
 
+        // ---- 检查项进度条（吸附在浮层顶部；只统计检查项，不含子任务） ----
+        const progressBar = container.createDiv("dida-task-detail-progress");
+        const progressFill = progressBar.createDiv("dida-task-detail-progress-fill");
+        const updateCheckProgress = () => {
+            const items = currentTask.items || [];
+            progressBar.toggleClass("is-empty", items.length === 0);
+            if (items.length === 0) return;
+            const done = items.filter(item => item && item.status === 1).length;
+            progressFill.setCssStyles({ width: `${(done / items.length) * 100}%` });
+            progressBar.setAttribute("aria-label", plugin.t("taskView.checkItemsProgress", { done, total: items.length }));
+        };
+
         // ---- 标题 ----
         const titleRow = container.createDiv("dida-task-detail-header");
         const titleInput = titleRow.createEl("textarea", { cls: "dida-task-detail-title-input" });
@@ -315,6 +329,7 @@ export class TaskDetailsPanel {
         const renderCheckItems = () => {
             checkList.empty();
             checkSection.toggleClass("is-empty", !(currentTask.items && currentTask.items.length > 0));
+            updateCheckProgress();
             if (!currentTask.items || currentTask.items.length === 0) return;
 
             currentTask.items.forEach((item: any, idx: number) => {
@@ -337,6 +352,7 @@ export class TaskDetailsPanel {
                         item.completedTime = null;
                         input.classList.remove("dida-task-completed");
                     }
+                    updateCheckProgress();
                     void persistCheckItems(false);
                 };
 
@@ -424,7 +440,11 @@ export class TaskDetailsPanel {
                 return;
             }
             const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
-            const dayLabel = formatRelativeDayLabel(plugin, dueValue);
+            const dayLabel = formatRelativeDayLabel(dueValue, {
+                language: plugin.getUiLanguage(),
+                translate: (key, params) => plugin.t(key, params),
+                style: plugin.settings.relativeDateStyle === "days" ? "days" : "weekday"
+            });
             const startDate = currentTask.startDate ? new Date(currentTask.startDate) : null;
             const isCrossDay = !!startDate
                 && !Number.isNaN(startDate.getTime())
@@ -616,17 +636,3 @@ export class TaskDetailsPanel {
     }
 }
 
-function formatRelativeDayLabel(plugin: DidaSyncPlugin, value: string | null | undefined): string {
-    if (!value) return "";
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return "";
-    const target = new Date(parsed);
-    target.setHours(0, 0, 0, 0);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-    if (diffDays === 0) return plugin.t("taskView.dueToday");
-    if (diffDays === 1) return plugin.t("taskView.dueTomorrow");
-    if (diffDays === -1) return plugin.t("taskView.dueYesterday");
-    return `${target.getMonth() + 1}/${target.getDate()}`;
-}

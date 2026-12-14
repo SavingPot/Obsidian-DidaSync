@@ -3,6 +3,7 @@ import DidaSyncPlugin from "../../main";
 import { DEFAULT_SETTINGS } from "../../types";
 import { normalizePomodoroPresetMinutes } from "../../utils";
 import { MessageKey, MessageParams } from "../../i18n";
+import { TASK_DATE_FILTER_LABEL_KEYS, TASK_DATE_FILTER_TAB_VALUES, TaskDateFilterTabValue } from "../../taskDateFilter";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class UISettingsView extends AbstractSettingsView {
@@ -74,6 +75,14 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+        new Setting(containerEl).setName(t("settings.views.defaultDateFilter.name")).setDesc(t("settings.views.defaultDateFilter.desc")).addDropdown(dropdown => {
+            TASK_DATE_FILTER_TAB_VALUES.forEach(value => dropdown.addOption(value, t(TASK_DATE_FILTER_LABEL_KEYS[value])));
+            const current = this.plugin.settings.defaultDateFilter;
+            dropdown.setValue(current && TASK_DATE_FILTER_TAB_VALUES.includes(current) ? current : "").onChange(async value => {
+                this.plugin.settings.defaultDateFilter = value as TaskDateFilterTabValue;
+                await this.plugin.saveSettings();
+            });
+        });
         new Setting(containerEl).setName(t("settings.views.includeOverdueInToday.name")).setDesc(t("settings.views.includeOverdueInToday.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.includeOverdueInTodayFilter !== false).onChange(async value => {
             this.plugin.settings.includeOverdueInTodayFilter = value;
             await this.plugin.saveSettings();
@@ -94,6 +103,17 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+
+        containerEl.createEl("h3", { text: t("settings.views.dateDisplayHeading") });
+        new Setting(containerEl).setName(t("settings.views.relativeDateStyle.name")).setDesc(t("settings.views.relativeDateStyle.desc")).addDropdown(dropdown => dropdown
+            .addOption("weekday", t("settings.views.relativeDateStyle.weekday"))
+            .addOption("days", t("settings.views.relativeDateStyle.days"))
+            .setValue(this.plugin.settings.relativeDateStyle === "days" ? "days" : "weekday")
+            .onChange(async value => {
+                this.plugin.settings.relativeDateStyle = value === "days" ? "days" : "weekday";
+                await this.plugin.saveSettings();
+                this.plugin.refreshTaskView();
+            }));
 
         containerEl.createEl("h3", { text: t("settings.views.calendarHeading") });
         const defaultCalendarMode = this.plugin.settings.defaultCalendarMode === "month" || this.plugin.settings.defaultCalendarMode === "year" ? this.plugin.settings.defaultCalendarMode : "day";

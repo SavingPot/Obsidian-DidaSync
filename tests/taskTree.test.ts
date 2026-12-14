@@ -1,5 +1,5 @@
 import { strict as assert } from "assert";
-import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeNodes, buildDidaTaskVisibleTaskKeys, getDidaTaskPath, normalizeDidaTaskCollapsedStates, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from "../src/taskTree";
+import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeNodes, buildDidaTaskVisibleTaskKeys, getDidaTaskPath, normalizeDidaTaskCollapsedStates, orderDidaTaskChildrenUnderParents, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from "../src/taskTree";
 import { DidaTask } from "../src/types";
 
 function task(id: string, title: string, parentId: string | null = null): DidaTask {
@@ -208,6 +208,33 @@ function task(id: string, title: string, parentId: string | null = null): DidaTa
     span.dueDate = "2026-12-17";
     span.isAllDay = true;
     assert.deepEqual(sortDidaTasksForTree([span, single]).map(t => t.title), ["Single", "Span"]);
+}
+
+{
+    // 子任务紧跟父任务：父任务按它在原数组里的根位置提前，子任务跟随（含多层）
+    const root = task("root", "Root");
+    const childA = task("child-a", "Child A", "root");
+    const grand = task("grand", "Grand", "child-a");
+    const other = task("other", "Other");
+    const ordered = orderDidaTaskChildrenUnderParents([childA, root, grand, other]);
+    assert.deepEqual(ordered.map(t => t.title), ["Root", "Child A", "Grand", "Other"]);
+
+    // 父任务不在列表里时子任务保持原位
+    const lonely = task("lonely", "Lonely", "missing-parent");
+    const after = task("after", "After");
+    assert.deepEqual(orderDidaTaskChildrenUnderParents([lonely, after]).map(t => t.title), ["Lonely", "After"]);
+
+    // 兄弟子任务保持原顺序；无父子关系时直接返回原数组
+    const siblingB = task("sibling-b", "Sibling B", "root");
+    const orderedSiblings = orderDidaTaskChildrenUnderParents([root, siblingB, childA]);
+    assert.deepEqual(orderedSiblings.map(t => t.title), ["Root", "Sibling B", "Child A"]);
+    const plain = [task("x1", "X1"), task("x2", "X2")];
+    assert.equal(orderDidaTaskChildrenUnderParents(plain), plain);
+
+    // 父子关系成环时按原顺序兜底，不丢任务
+    const cycleA = task("cycle-a", "Cycle A", "cycle-b");
+    const cycleB = task("cycle-b", "Cycle B", "cycle-a");
+    assert.deepEqual(orderDidaTaskChildrenUnderParents([cycleA, cycleB]).map(t => t.title), ["Cycle A", "Cycle B"]);
 }
 
 console.log("taskTree tests passed");

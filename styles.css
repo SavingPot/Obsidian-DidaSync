@@ -4598,13 +4598,6 @@ label+.dida-project-select {
     border-left-color: rgb(255 255 255 / 22%);
 }
 
-.dida-time-block-all-day .dida-task-delete {
-    margin-right: 2px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
-}
-
 .dida-time-block-all-day .dida-task-due-date {
     margin-left: auto;
     margin-right: 6px;
@@ -4614,11 +4607,6 @@ label+.dida-project-select {
     border-radius: 5px;
     background: rgb(255 255 255 / 28%);
     backdrop-filter: blur(6px);
-}
-
-.dida-time-block-all-day:hover .dida-task-delete {
-    opacity: 1;
-    pointer-events: auto;
 }
 
 .dida-timeline-task-item {
@@ -5998,19 +5986,6 @@ label+.dida-project-select {
     opacity: 0.6;
     text-decoration: line-through;
     font-size: 10px;
-}
-
-.dida-time-block-all-day .dida-task-delete {
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    margin-left: 2px;
-    flex-shrink: 0;
-}
-
-.dida-time-block-all-day .dida-task-delete svg {
-    width: 12px;
-    height: 12px;
 }
 
 /* 时间网格 */
@@ -9311,9 +9286,7 @@ body:has(.dida-task-context-menu) .tooltip {
     flex: 0 0 auto;
 }
 
-body.is-mobile .dida-task-selection-bar {
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-}
+
 
 /* 手机端右键菜单：覆盖新建任务输入条的全宽面板（二级菜单同宽叠放在下方） */
 .dida-task-context-menu.is-mobile-sheet {
@@ -9386,23 +9359,6 @@ body.is-mobile .dida-task-selection-bar {
 }
 
 /* 顶部多选栏右侧的「取消」 */
-.dida-task-selection-header .dida-task-selection-cancel {
-    margin-left: auto;
-    padding: 4px 10px;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-accent);
-    font-size: 14px;
-    min-height: 32px;
-    border-radius: 6px;
-    cursor: pointer;
-}
-
-.dida-task-selection-header .dida-task-selection-cancel:hover {
-    background: var(--background-modifier-hover);
-}
-
 /* 手机端右键面板的黑色遮罩：点按遮罩关闭（attachBackdropDismiss：touchstart preventDefault + close） */
 .dida-task-menu-backdrop {
     position: fixed;
@@ -9439,4 +9395,560 @@ body {
    会被 z-index: 900 的详情浮层盖住；浮层存在期间把 Obsidian 菜单提到浮层之上 */
 body:has(.dida-task-details-popup) .menu {
     z-index: 901;
+}
+
+/* 按日期筛选：按日分组（仿滴答，组头可折叠）。间距代替清单组之间的分隔线 */
+.dida-date-group-header {
+    margin-top: 8px;
+}
+
+/* 日期组头不可拖动，不显示清单组头的拖拽手柄 */
+.dida-date-group-header:hover::before {
+    opacity: 0;
+}
+
+.dida-date-group-count {
+    color: var(--text-faint);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+/* 清单组头不再显示悬停拖拽手柄（拖拽排序仍可用；拖拽落点指示线由 .drag-over 自己绘制） */
+.dida-project-header::before {
+    background-image: none;
+}
+
+/* 任务行左侧的清单颜色条：只画用户在滴答里自定义过颜色的清单（收集箱 / 默认色不画） */
+.dida-task-item {
+    position: relative;
+}
+
+.dida-task-item > .dida-task-project-strip {
+    position: absolute;
+    left: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: calc(100% - 10px);
+    min-height: 12px;
+    border-radius: 999px;
+    background: var(--dida-task-project-color, transparent);
+    pointer-events: none;
+}
+
+/* 清单颜色条连续显示：贴行左缘、上下不内缩、无圆角，相邻任务行首尾相接成一条；
+   有颜色条的行内容右移（--dida-task-project-inset），避免复选框压住颜色条。 */
+.dida-task-item > .dida-task-project-strip {
+    left: 0;
+    top: 0;
+    bottom: 0;
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+    transform: none;
+}
+
+.dida-completed-task-item {
+    padding-left: var(--dida-task-project-inset, 0px);
+}
+
+/* 任务详情浮层高度上限约屏幕 2/3，长检查项 / 长介绍在浮层内部滚动，
+   不再把浮层撑到近满屏（内联 max-height 由 TaskDetailsPopup 同步设置）。 */
+.dida-task-details.dida-task-details-popup {
+    max-height: 66vh;
+}
+
+/* 任务详情底栏（清单 / 优先级 / 日期）常驻：内容再长也只滚动内容，
+   底栏吸附在浮层底部，避免被滚走（浮层自身是滚动容器）。 */
+.dida-task-details.dida-task-details-popup .dida-task-detail-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--background-primary);
+}
+
+/* sticky 只能停在滚动容器的内容盒底部，浮层那 10px 底部内边距露在底栏下方，
+   滚动中的检查项 / 任务行会从这条缝里透出来（底栏下方「露出元素」）。
+   用伪元素把底栏底色向下补满这条内边距带；高度 = .dida-task-details 的 padding-bottom。 */
+.dida-task-details.dida-task-details-popup .dida-task-detail-footer::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 10px;
+    background: inherit;
+}
+
+/* 圆形复选框勾歪：原生 :checked::after 用 top/left:-1px 只补偿 1px 边框，
+   插件的 2px 边框让勾盒（尺寸仍是 --checkbox-size）整体右下偏 1px。按内盒居中
+   重新定位勾盒，任意边框宽度都与原生几何一致（scale(0.8) 后偏 0.8px 肉眼可见）。 */
+.dida-task-item input[type="checkbox"]:checked::after,
+.dida-timeline-task-item input[type="checkbox"]:checked::after {
+    top: calc((100% - var(--checkbox-size)) / 2);
+    inset-inline-start: calc((100% - var(--checkbox-size)) / 2);
+}
+
+/* 任务详情：检查项进度条。吸附在浮层最顶上（sticky top: 0），左右出血到浮层边缘；
+   轨道用主题边框色，填充为设计稿的蓝色（#6085f9），只统计检查项（items），不含子任务。
+   sticky 会被钳在滚动容器的内容盒内（同坑 #26）。sticky 元素未滚动时停在文档流原位，
+   只有滚动后才吸附到 top —— 若用 margin-top 垫出间距，默认状态看起来就没吸在顶部，
+   一滚动又跳到最上面（差值的跳变）。所以顶部内边距归零、进度条自身 margin-top 也归零，
+   默认状态就与浮层上缘齐平；条隐藏（无检查项）时由标题行的相邻兄弟规则补上间距。 */
+.dida-task-details.dida-task-details-popup {
+    padding-top: 0;
+}
+
+.dida-task-detail-progress {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 3px;
+    margin: 0 -14px 8px;
+    border-radius: 999px;
+    background: var(--background-modifier-border);
+    overflow: hidden;
+}
+
+.dida-task-detail-progress.is-empty + .dida-task-detail-header {
+    margin-top: 12px;
+}
+
+.dida-task-detail-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: #6085f9;
+    transition: width 120ms ease-out;
+}
+
+.dida-task-detail-progress.is-empty {
+    display: none;
+}
+
+/* ---- 未安排任务拖入时间表：跟手预览（任务块克隆）+ 落点时间提示 + 网格落点高亮 ---- */
+.dida-time-block-time-grid.is-task-drop-active {
+    box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+/* 月视图：跨天任务按周行合并成连续长条（官方滴答的显示方式）。
+   周行改为独立容器，长条绝对定位在格子上方，各格子为长条预留等高空间。 */
+.dida-calendar-month-grid {
+    display: flex;
+    flex-direction: column;
+}
+
+.dida-calendar-month-week {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-height: 96px;
+}
+
+.dida-calendar-month-week .dida-calendar-cell-tasks {
+    margin-top: calc(4px + var(--dida-month-week-bars, 0) * 22px);
+}
+
+.dida-calendar-month-week-bars {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 30px;
+    height: calc(var(--dida-month-week-bars, 0) * 22px);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.dida-calendar-month-span-bar {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    height: 20px;
+    box-sizing: border-box;
+    padding: 1px 6px;
+    border-radius: 6px;
+    color: rgb(49 51 58);
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.dida-calendar-month-span-bar.is-subtask {
+    padding-left: 10px;
+}
+
+.dida-calendar-month-span-bar.is-continues-before {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.dida-calendar-month-span-bar.is-continues-after {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.theme-dark .dida-calendar-month-span-bar {
+    color: rgb(38 38 38);
+}
+
+@media (max-width: 640px) {
+    .dida-calendar-month-week {
+        min-height: 72px;
+    }
+
+    .dida-calendar-month-week-bars {
+        top: 29px;
+    }
+
+    .dida-calendar-month-span-bar {
+        font-size: 10px;
+    }
+}
+
+/* 时间线视图：已完成任务整行变淡（含未安排时间的全天任务）。
+   完成状态由条目上的 is-completed 标记，勾选切换时同步更新。 */
+.dida-timeline-task-item.is-completed {
+    opacity: 0.35;
+}
+
+/* 时间段视图（滴答时间线视图）：已完成任务整块变淡，含未安排时间的全天任务。
+   完成状态由任务块上的 is-completed 标记，勾选切换后随重绘更新。 */
+.dida-time-block-item.is-completed,
+.dida-time-block-task.is-completed {
+    opacity: 0.35;
+}
+
+/* 日视图（时间段视图）：当前时间指示线改为红色 */
+.dida-time-block-now-line {
+    background: var(--color-red, #e5534b);
+}
+
+/* 200px 任务区高度上限只作用于月视图；周视图格子更高，不限制任务区高度（任务多时整行自然变高）。 */
+.dida-calendar-month-cell.dida-calendar-week-cell .dida-calendar-cell-tasks {
+    max-height: none;
+}
+
+/* 日历（周/月）任务 chip 与跨天长条：文字放不下时直接截断，不显示省略号（对齐官方滴答） */
+.dida-calendar-task-chip,
+.dida-calendar-month-span-bar {
+    text-overflow: clip;
+}
+
+/* 日历（周/月）任务 chip：圆角更方、文字距 chip 左边界更小、chip 整体略微加宽 */
+.dida-calendar-cell-tasks {
+    margin-left: -2px;
+    margin-right: -2px;
+}
+
+.dida-calendar-task-chip {
+    padding-left: 3px;
+    border-radius: 3px;
+}
+
+.dida-calendar-task-chip.is-subtask {
+    padding-left: 6px;
+}
+
+@media (max-width: 640px) {
+    .dida-calendar-cell-tasks {
+        margin-left: -1px;
+        margin-right: -1px;
+    }
+}
+
+/* 颜色条断口的根因是标签行：.dida-task-tags-row 的 margin-bottom 塌陷穿过
+   .dida-task-item 的底边（行盒无 padding-bottom / border），只有带标签的行会
+   多出 4px 行外间距，行背景和 top:0/bottom:0 的色条被切断。让任务行自建 BFC
+   把标签行的外边距收进行内：行距消失、色条连续，标签下方的 4px 呼吸感保留。 */
+.dida-task-item {
+    display: flow-root;
+}
+
+/* 手机端没有桌面侧边栏的灰色抽屉底：视图（含侧栏里的视图）始终在白底上，
+   吸顶标题栏 / 创建任务条及其下方 6px 遮挡阴影都必须用 primary，
+   否则默认的 --background-secondary 会在输入框下露出一条灰边。 */
+body.is-mobile .dida-task-view {
+    --dida-task-surface: var(--background-primary);
+}
+
+/* 底栏下方的补缝不再用 ::after（绝对定位的伪元素会把滚动容器的 scrollHeight
+   撑大，滚到底时底栏反而悬起一截），改由多选规则里的实心 box-shadow 完成。 */
+
+/* 多选底栏的「高度」问题：sticky 只钳上不推下——列表很短时底栏停在列表末尾悬在
+   半空；即使贴底，它也被钳在滚动容器内容盒内（下方多出 32px padding-bottom 带），
+   手机端规则又叠了一层 env(safe-area-inset-bottom) 内边距，按钮行下方一大截空白
+   让底栏显得特别高。改为多选期间把滚动容器变成纵向 flex：列表 flex:1 撑满剩余
+   空间，底栏自然落在面板底边（短列表也贴底，长列表滚动时仍由 sticky 钳住）；
+   容器下内边距只留安全区（无安全区时 6px），底栏自身底内边距固定 6px、去掉负
+   底边距，可见高度就是按钮行 + 12px；安全区那条仍由 ::after 用底色补满。 */
+.dida-task-view.is-task-selecting {
+    --dida-task-selection-bottom-gap: max(var(--safe-area-inset-bottom, 0px), 6px);
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--dida-task-selection-bottom-gap);
+}
+
+.dida-task-view.is-task-selecting > .dida-task-list {
+    flex: 1 0 auto;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar {
+    flex: 0 0 auto;
+    margin: 0 -16px;
+    padding-bottom: 6px;
+    /* 底栏被 sticky 钳在内容盒底、与面板底之间隔着容器下内边距带；用与内边距
+       等高的向下实心投影补满（不参与布局，任何滚动位置都跟着底栏移动）。 */
+    box-shadow: 0 var(--dida-task-selection-bottom-gap) 0 var(--dida-task-surface, var(--background-secondary));
+}
+
+/* 多选底栏「取消」按钮：放在「全选」右侧、红色。原先靠「全选」的
+   margin-right: auto 把图标组推到最右，现在改由取消按钮承担这个分隔。 */
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-text {
+    margin-right: 0;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-cancel {
+    margin-right: auto;
+    padding: 4px 10px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-error);
+    font-size: 14px;
+    min-height: 32px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-cancel:hover {
+    background: color-mix(in srgb, var(--text-error) 12%, transparent);
+}
+
+/* 桌面端多选不显示底栏：批量操作改走右键菜单（菜单对整组选中任务生效）。
+   顶部选择头部（返回 + 计数）保留，Esc / 返回箭头照常退出多选。 */
+body:not(.is-mobile) .dida-task-selection-bar {
+    display: none;
+}
+
+/* 左键打开任务详情 / 右键打开任务菜单时，目标任务底色加深（行、日历 chip、跨天长条）。
+   选中态行再叠加时用更深的强调色，避免右键目标被普通的灰色盖住。 */
+.dida-task-item.is-task-active {
+    background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+}
+
+.dida-task-item.is-task-active:hover {
+    background-color: color-mix(in srgb, var(--text-normal) 14%, transparent);
+}
+
+.dida-task-item.is-task-selected.is-task-active {
+    background-color: color-mix(in srgb, var(--text-accent) 20%, transparent);
+}
+
+.dida-task-item.is-task-selected.is-task-active:hover {
+    background-color: color-mix(in srgb, var(--text-accent) 26%, transparent);
+}
+
+/* chip / 长条用内联 backgroundColor 铺任务颜色，改用不透明的深色渐变叠层加深
+   （background-image 叠在 inline background-color 之上，不动文字颜色）。 */
+.dida-calendar-task-chip.is-task-active,
+.dida-calendar-month-span-bar.is-task-active {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12));
+}
+
+/* 日视图拖拽改走自绘手势（TaskView.attachBlockDrag）：
+   - 任务块 / 未安排块：鼠标直接拖，触摸长按 280ms 后拖，划动仍可滚动页面；
+   - 缩放把手较小且只盖在块的上下边缘，触摸时直接拖，靠 touch-action: none 阻止滚动。 */
+.dida-time-block-resize-handle {
+    touch-action: none;
+}
+
+/* 手机端没有悬停：缩放把手指示常显，手指能看到可拖的位置 */
+body.is-mobile .dida-time-block-resize-handle::before {
+    opacity: 0.55;
+}
+
+/* 长按任务块进入拖动时，屏蔽系统的长按文本选择/呼出（Android 会震动并打断拖拽，
+   iOS 是 callout）。contenteditable 标题保留可选中，否则手机上无法编辑任务名。 */
+.dida-time-block-item.dida-time-block-all-day,
+.dida-time-block-task {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* 手机上任务标题未编辑时禁止长按选字：否则系统长按（约 500ms）会选字震动并把
+   手势从拖拽里抢走（表现为偶尔触发不了拖拽、仿佛震了两次）。点进编辑态后
+   恢复可选中，手机改任务名不受影响。 */
+.dida-time-block-task .dida-time-block-task-title {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dida-time-block-task .dida-time-block-task-title:focus {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* 触摸长按达到拖拽阈值时的即时视觉反馈（配合一次轻微震动），
+   用户看到高亮就知道「现在可以拖了」，不必继续等到系统长按抢走手势 */
+.dida-time-block-item.is-block-drag-armed,
+.dida-time-block-task.is-block-drag-armed {
+    z-index: 6;
+    box-shadow: 0 0 0 2px var(--interactive-accent), 0 6px 18px rgb(0 0 0 / 22%);
+}
+
+/* 个别 WebView 不看父级 user-select，标题节点再显式声明一次不可选字；
+   时间块标题进入编辑态（:focus）后上面的规则会恢复可选 */
+.dida-time-block-task .dida-time-block-task-title:not(:focus) {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
+.dida-time-block-all-day .dida-time-block-task-text,
+.dida-time-block-all-day .dida-task-title,
+.dida-time-block-all-day .dida-task-completed,
+.dida-time-block-all-day .dida-time-block-parent-label {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
+/* 未安排任务拖入时间表的跟手预览：任务块克隆（同色同宽高，看起来就是任务本身被拎起）。
+   .dida-time-block-item 自带 transition: all，克隆跟手必须关掉，否则 left/top 有 0.2s 滞后；
+   子任务克隆会带着内联 marginLeft，用 !important 复位；子元素全部禁用指针事件。 */
+.dida-time-block-item.dida-time-block-all-day.dida-time-block-drag-clone {
+    position: fixed;
+    z-index: 1000;
+    margin: 0 !important;
+    pointer-events: none;
+    opacity: 0.95;
+    transition: none !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+    transform: scale(1.02);
+}
+
+.dida-time-block-drag-clone * {
+    pointer-events: none !important;
+}
+
+/* 落点时间提示条：跟随手指，仅当手指在时间网格上方时显示 */
+.dida-time-block-drag-time {
+    position: fixed;
+    z-index: 1000;
+    pointer-events: none;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+    color: var(--text-normal);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.dida-time-block-drag-time.is-hidden {
+    display: none;
+}
+
+/* 拖动 / 缩放任务时的上下对齐辅助线（体感对齐官方 App）：标出起点与终点会被设成的时间。
+   线本身为 body 级 fixed、跨越整个时间网格宽度；标签芯片贴在线的内侧（起点线下方、终点线上方）。
+   z-index 压在任务详情浮层（900）之下，避免拖动时压在打开着的浮层上。 */
+.dida-time-block-drop-guide {
+    position: fixed;
+    z-index: 899;
+    height: 0;
+    border-top: 2px solid var(--interactive-accent);
+    pointer-events: none;
+    opacity: 0.9;
+}
+
+.dida-time-block-drop-guide.is-hidden {
+    display: none;
+}
+
+.dida-time-block-drop-guide-label {
+    position: absolute;
+    right: 6px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--interactive-accent);
+    color: var(--text-on-accent, #fff);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.dida-time-block-drop-guide-label.is-above {
+    bottom: 2px;
+}
+
+.dida-time-block-drop-guide-label.is-below {
+    top: 2px;
+}
+
+/* 缩放时间块期间禁用高度过渡：.dida-time-block-task 的 height 有 0.2s ease 动画
+   （z-index 0s, height 0.2s ease, box-shadow 0.2s ease）。拖动下把手时底边滞后于手指
+   （把手不跟手）；拖动上把手时 top 立即生效而 height 仍在动画中，底边先跳一下再慢慢
+   回弹（下把手乱跳）。缩放开始加 is-time-block-resizing、结束移除。 */
+.dida-time-block-task.is-time-block-resizing {
+    transition: none;
+}
+
+/* 整块拖动期间禁用高度过渡：跨逻辑日被裁剪的任务拖动时高度需要随真实区间重新裁剪
+   （顶部贴住网格顶、底边随位移伸缩），保留 0.2s height 过渡会让底边滞后于手指。 */
+.dida-time-block-task.is-time-block-dragging {
+    transition: none;
+}
+
+/* 单点时间块（只有时刻，没有区间）：top 已在 renderTimeTaskBlock 中设到时刻线，
+   用 translateY(-50%) 让块的中心对准该时刻，而不是以块顶边对齐（长标题/content
+   高度变化也不会把中心带偏）。单点任务不生成缩放把手。 */
+.dida-time-block-task.is-point-time-task {
+    transform: translateY(-50%);
+}
+
+/* 时间块标题最多显示 3 行（含 hover 态；hover 规则原本把 overflow 设成 visible，
+   必须用同等优先级的后置规则压过）。 */
+.dida-time-block-task .dida-time-block-task-title,
+.dida-time-block-task:hover .dida-time-block-task-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    white-space: normal;
+    word-break: break-all;
+}
+
+/* 15/30/45 分钟小刻度线：原本 opacity 0.28 叠加浅色主题的 border 变量几乎不可见，
+   提高到 0.65 让桌面端也能看清。 */
+.dida-time-block-quarter-line {
+    background: var(--background-modifier-border);
+    opacity: 0.65;
+}
+
+/* 时间网格拖动新建任务的草稿块：标题为空且聚焦时显示占位提示，
+   否则空白块看起来像渲染错误。 */
+.dida-time-block-task.dida-time-block-temp .dida-time-block-task-title:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-muted);
+    font-weight: 500;
+    pointer-events: none;
+}
+
+/* 拖动新建任务草稿块时 top/height 随每次 mousemove 更新，
+   .dida-time-block-task 的 height 0.2s 过渡会让边界滞后于光标。 */
+.dida-time-block-task.dida-time-block-temp {
+    transition: none;
+}
+
+/* 未命名草稿块的标题区也允许拖动，给出 move 光标提示。 */
+.dida-time-block-task.dida-time-block-temp .dida-time-block-task-title:empty {
+    cursor: move;
 }

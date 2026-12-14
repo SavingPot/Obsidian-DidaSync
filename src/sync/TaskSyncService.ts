@@ -31,6 +31,8 @@ export class TaskSyncService {
     private projectionQueue: PersistentProjectionQueue;
     private remoteSnapshotLoader: TaskRemoteSnapshotLoader;
     private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
+    /** 颜色接口失败提示每次会话只弹一次，避免自动同步反复打扰。 */
+    private colorFetchWarned = false;
 
     constructor(plugin: DidaSyncPlugin) {
         this.plugin = plugin;
@@ -49,7 +51,9 @@ export class TaskSyncService {
             runOnce: context => this.runSingleBidirectionalSync(context),
             onStateChange: state => {
                 this.isSyncing = state.isRunning;
-                if (typeof this.plugin.refreshTaskView === "function") this.plugin.refreshTaskView();
+                if (typeof this.plugin.refreshSyncState === "function") this.plugin.refreshSyncState();
+                // 阶段推进不重建列表（会让 hover 过渡反复淡入），同步结束才刷新一次
+                if (!state.isRunning && typeof this.plugin.refreshTaskView === "function") this.plugin.refreshTaskView();
             },
             onTimeout: () => this.plugin.updateStatusBar(this.plugin.t("status.syncTimeout")),
             translate: (key, params) => this.plugin.t(key, params)
@@ -620,6 +624,13 @@ export class TaskSyncService {
         }
     }
 
+    /** 清单 / 标签颜色接口失败时提示一次（右上角 Notice），颜色标记可能缺失。 */
+    private notifyColorFetchFailed(): void {
+        if (this.colorFetchWarned) return;
+        this.colorFetchWarned = true;
+        new Notice(this.plugin.t("notice.colorFetchFailed"));
+    }
+
     async syncFromDidaList(lockHeld: boolean = false): Promise<SyncResult> {
         const result: SyncResult = { outcome: "success", uploaded: 0, downloaded: 0, failedScopes: [], failedOperations: [], cleanupPerformed: false };
         if (!this.plugin.settings.accessToken) {
@@ -663,7 +674,6 @@ export class TaskSyncService {
                             projectMap.set("inbox", {
                                 id: "inbox",
                                 name: INBOX_PROJECT_NAME,
-                                color: "#F18181",
                                 closed: false,
                                 groupId: null,
                                 viewMode: "list",
@@ -686,7 +696,24 @@ export class TaskSyncService {
                     }
                 }
             } catch (e) { }
-            if (!projectListSucceeded) result.failedScopes.push("projects");
+            if (!projectListSucceeded) {
+                result.failedScopes.push("projects");
+                this.notifyColorFetchFailed();
+            }
+
+            try {
+                const tagRes = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/tag"));
+                if (tagRes.ok) {
+                    const tagList = await tagRes.json();
+                    if (Array.isArray(tagList) && this.plugin.mergeRemoteTagsIntoSettings(tagList)) {
+                        await this.plugin.saveSettings();
+                    }
+                } else {
+                    this.notifyColorFetchFailed();
+                }
+            } catch (e) {
+                this.notifyColorFetchFailed();
+            }
 
             try {
                 const remoteInboxProjectId = await this.ensureRemoteInboxProjectId().catch(() => "inbox");

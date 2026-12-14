@@ -132,8 +132,23 @@ export interface ProjectCatalogEntry {
     name: string;
     isArchived: boolean;
     isLocalOnly: boolean;
+    /** 滴答清单颜色（`#RRGGBB`）；缺失时界面按清单名哈希取色。 */
+    color?: string;
     kind?: string;
     viewMode?: string;
+}
+
+export interface TagCatalogEntry {
+    /** 标签名（小写，任务 `tags` 里存的就是它）。 */
+    name: string;
+    /** 显示名（官方客户端里的大小写形式）。 */
+    label?: string;
+    /** 滴答标签颜色（`#RRGGBB`）；缺失时界面按标签名哈希取色。 */
+    color?: string;
+    parent?: string;
+    sortOrder?: number;
+    /** 1 个人标签 / 2 团队标签。 */
+    type?: number;
 }
 
 export interface PomodoroSettings {
@@ -338,6 +353,7 @@ export interface DidaSyncSettings {
     projectCatalog: ProjectCatalogEntry[];
     projectIcons: { [key: string]: string };
     hiddenProjectKeys: string[];
+    tagCatalog: TagCatalogEntry[];
 
     autoSync: boolean;
     syncInterval: number; // in minutes
@@ -401,8 +417,12 @@ export interface DidaSyncSettings {
     hideAllDayTimeRange?: boolean;
     showQuickDateFilters?: boolean;
     includeOverdueInTodayFilter?: boolean;
+    /** 任务列表打开时默认选中的日期筛选（"" = 不限） */
+    defaultDateFilter?: "" | "today" | "tomorrow" | "next3days" | "next7days";
     timeBlockHourHeight: number;
     timeBlockStartHour: number;
+    /** 较近日期的显示方式：周几，或距今天数（几天前/后） */
+    relativeDateStyle?: "weekday" | "days";
 
     // Pomodoro settings
     pomodoroSettings: PomodoroSettings;
@@ -449,6 +469,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     projectCatalog: [],
     projectIcons: {},
     hiddenProjectKeys: [],
+    tagCatalog: [],
     autoSync: true,
     syncInterval: 5,
     serverPort: 8080,
@@ -500,8 +521,10 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     showPomodoroEntry: true,
     showQuickDateFilters: true,
     includeOverdueInTodayFilter: true,
+    defaultDateFilter: "",
     timeBlockHourHeight: 80,
     timeBlockStartHour: 5,
+    relativeDateStyle: "weekday",
     pomodoroSettings: {
         focusMinutes: 25,
         shortBreakMinutes: 5,

@@ -2,7 +2,7 @@ import { setTooltip } from "obsidian";
 import type DidaSyncPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
 import { bindFloatingDismiss, setIconElement } from "../utils";
-import { getTagColorClass } from "../tagColor";
+import { applyTagHue, getTagColorClass } from "../tagColor";
 
 export interface TaskTagMenuAnchor {
     left: number;
@@ -17,6 +17,8 @@ export interface TaskTagMenuOptions {
     anchorRect: TaskTagMenuAnchor;
     /** "right" 时浮层右边对齐锚点，便于挂在输入框右侧按钮下方。 */
     align?: "left" | "right";
+    /** "top" 时浮层上沿与锚点上沿重叠（右键菜单里的标签入口），默认开在锚点下方。 */
+    verticalAlign?: "below" | "top";
     /** 该按钮在浮层打开时点它仍然是"开关"，不会先被外部点击关掉。 */
     anchorEl?: HTMLElement | null;
     initialTags: string[];
@@ -153,6 +155,7 @@ export class TaskTagMenu {
                 cls: `dida-tag-menu-chip ${getTagColorClass(tag)}`,
                 attr: { type: "button" }
             });
+            applyTagHue(chip, this.options.plugin.getTagHue(tag));
             chip.createSpan({ text: tag });
             const closeIcon = chip.createSpan({ cls: "dida-tag-menu-chip-close" });
             setIconElement(closeIcon, "x");
@@ -207,6 +210,7 @@ export class TaskTagMenu {
             const isSelected = this.selected.includes(tag);
             const item = this.createRow(list, tag, isSelected ? "check" : "tag");
             item.addClass(getTagColorClass(tag));
+            applyTagHue(item, this.options.plugin.getTagHue(tag));
             if (isSelected) item.addClass("is-active");
             item.onclick = (event) => {
                 event.preventDefault();
@@ -289,9 +293,17 @@ export class TaskTagMenu {
             left = window.innerWidth - rect.width - margin;
         }
         if (left < margin) left = margin;
-        let top = anchor.bottom + 6;
-        if (top + rect.height > window.innerHeight - margin) {
-            top = Math.max(margin, anchor.top - rect.height - 6);
+        let top: number;
+        if (this.options.verticalAlign === "top") {
+            top = Math.max(margin, anchor.top);
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, window.innerHeight - rect.height - margin);
+            }
+        } else {
+            top = anchor.bottom + 6;
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, anchor.top - rect.height - 6);
+            }
         }
         root.style.left = `${Math.max(margin, left)}px`;
         root.style.top = `${Math.max(margin, top)}px`;

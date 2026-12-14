@@ -1,4 +1,4 @@
-import { IconName, Menu, setIcon } from "obsidian";
+import { IconName, Menu, Platform, setIcon } from "obsidian";
 import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translate, weekdayDate } from "./i18n";
 import { INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME } from "./types";
 export { ensureTaskCompletedTime, formatCompletedTime, normalizeRemoteCompletedTime } from "./taskCompletion";
@@ -175,6 +175,34 @@ export function isTaskDateLayerTarget(target: Element | null | undefined): boole
 const MENU_REOPEN_WINDOW_MS = 400;
 const lastToggleMenuClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
 
+const MENU_ANCHOR_GAP = 4;
+const MENU_VIEWPORT_MARGIN = 8;
+
+/**
+ * Obsidian 原生菜单在下方放不下时会向上翻转，并把菜单底边停到传入坐标处，
+ * 正好盖住触发按钮（详情底栏的清单 / 优先级、多选底栏等）。
+ * 菜单挂载后量一次位置：与锚点垂直相交就整体上移，让菜单底边停在按钮上方；
+ * 上方也放不下完整菜单时改为在按钮左侧展开，至少不遮住按钮本身。
+ */
+function keepMenuOffAnchor(menu: Menu, anchorRect: DOMRect): void {
+    const menuEl = (menu as unknown as { dom?: HTMLElement }).dom;
+    if (!menuEl) return;
+    const menuRect = menuEl.getBoundingClientRect();
+    if (menuRect.height <= 0) return;
+    if (menuRect.bottom <= anchorRect.top || menuRect.top >= anchorRect.bottom) return;
+
+    const desiredTop = anchorRect.top - MENU_ANCHOR_GAP - menuRect.height;
+    if (desiredTop >= MENU_VIEWPORT_MARGIN) {
+        menuEl.style.top = `${Math.round(desiredTop)}px`;
+        return;
+    }
+    const left = anchorRect.left - MENU_ANCHOR_GAP - menuRect.width;
+    if (left >= MENU_VIEWPORT_MARGIN) {
+        menuEl.style.left = `${Math.round(left)}px`;
+        menuEl.style.top = `${MENU_VIEWPORT_MARGIN}px`;
+    }
+}
+
 /**
  * 打开带「开关」语义的原生菜单：同一个锚点连点两下只关闭菜单，不再重开
  * （Obsidian 点击外部会先自行关闭，随后同一次点按的 click 会再次触发打开）。
@@ -202,7 +230,8 @@ export function showToggleMenu(
     const rect = anchor.getBoundingClientRect();
     onVisibilityChange?.(true);
     try {
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + MENU_ANCHOR_GAP });
+        if (!Platform.isMobile) keepMenuOffAnchor(menu, rect);
     } catch (error) {
         onVisibilityChange?.(false);
         throw error;

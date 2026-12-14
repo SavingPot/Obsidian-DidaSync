@@ -24,7 +24,8 @@ export class TaskContextMenu extends TaskMenuBase {
     constructor(
         private view: TaskView,
         private task: DidaTask,
-        private taskItem: HTMLElement
+        private taskItem: HTMLElement,
+        private onClosed?: () => void
     ) {
         super();
     }
@@ -44,6 +45,7 @@ export class TaskContextMenu extends TaskMenuBase {
         if (this.releasedOverlay) return;
         this.releasedOverlay = true;
         this.view.endSecondaryOverlay();
+        this.onClosed?.();
     }
 
     /** 菜单对应的任务（宿主在重建后据此判断任务是否还在列表里）。 */
@@ -61,6 +63,73 @@ export class TaskContextMenu extends TaskMenuBase {
     openAt(event: MouseEvent): void {
         const root = this.createRoot("dida-task-context-menu");
 
+        if (this.view.isTaskSelectionActive()) {
+            this.renderSelectionMenu(root);
+        } else {
+            this.renderSingleTaskMenu(root);
+        }
+
+        // 手机端：作为覆盖输入框（新建任务条）的全宽面板展开，并压一层黑色遮罩；
+        // 桌面端仍贴着点击位置。
+        if (Platform.isMobile) {
+            this.placeOverComposer(root);
+            this.enableMobileBackdrop();
+        } else {
+            this.placeAtPoint(root, event.clientX, event.clientY);
+        }
+        this.activateRoot(root);
+    }
+
+    /** 多选期间：整组操作（日期 / 优先级 / 完成 / 关联主任务 / 放弃 / 移动 / 标签 / 删除），桌面上替代底部操作条。 */
+    private renderSelectionMenu(root: HTMLElement): void {
+        this.renderDateSection(root);
+        this.renderPrioritySection(root);
+
+        const tasks = this.view.getSelectedTasksInRowOrder();
+        const allCompleted = tasks.length > 0 && tasks.every((task) => task.status === 2);
+
+        this.addSeparator(root);
+        this.addMenuItem(root, {
+            icon: allCompleted ? "circle" : "check-circle",
+            label: allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"),
+            onClick: () => {
+                this.close();
+                void this.view.toggleSelectedTasksCompletion();
+            }
+        });
+        this.addMenuItem(root, {
+            icon: "link",
+            label: this.t("taskContextMenu.linkParent"),
+            onClick: () => this.linkParent()
+        });
+        this.addMenuItem(root, {
+            icon: "circle-x",
+            label: this.t("taskContextMenu.abandon"),
+            onClick: () => this.abandon()
+        });
+        this.addMenuItem(root, {
+            icon: "folder-input",
+            label: this.t("taskContextMenu.moveTo"),
+            submenu: "move"
+        });
+        this.addMenuItem(root, {
+            icon: "tag",
+            label: this.t("taskContextMenu.tags"),
+            onClick: () => this.editTags()
+        });
+        this.addSeparator(root);
+        this.addMenuItem(root, {
+            icon: "trash-2",
+            label: this.t("taskContextMenu.delete"),
+            danger: true,
+            onClick: () => {
+                this.close();
+                this.view.deleteSelectedTasks();
+            }
+        });
+    }
+
+    private renderSingleTaskMenu(root: HTMLElement): void {
         this.renderDateSection(root);
         this.renderPrioritySection(root);
 
@@ -115,16 +184,6 @@ export class TaskContextMenu extends TaskMenuBase {
             danger: true,
             onClick: () => this.deleteTask()
         });
-
-        // 手机端：作为覆盖输入框（新建任务条）的全宽面板展开，并压一层黑色遮罩；
-        // 桌面端仍贴着点击位置。
-        if (Platform.isMobile) {
-            this.placeOverComposer(root);
-            this.enableMobileBackdrop();
-        } else {
-            this.placeAtPoint(root, event.clientX, event.clientY);
-        }
-        this.activateRoot(root);
     }
 
     /** 手机端面板：顶部对齐新建任务输入条并覆盖它，宽度铺满内容区。 */
@@ -200,6 +259,11 @@ export class TaskContextMenu extends TaskMenuBase {
             getLabel: (project) => this.view.plugin.getProjectDisplayName(project.name),
             getIcon: (project) => this.view.plugin.getProjectIconName(project.id, project.name),
             onSelect: async (project) => {
+                if (this.view.isTaskSelectionActive()) {
+                    this.close();
+                    await this.view.moveSelectedTasksToProject(project);
+                    return;
+                }
                 const index = this.resolveIndexOrNotify();
                 if (index === -1) return;
                 const liveTask = this.view.plugin.settings.tasks[index];
@@ -249,6 +313,24 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyQuickDate(kind: QuickDateKind): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            if (kind === "clear") {
+                await this.view.applyScheduleToSelectedTasks(() => null);
+                return;
+            }
+            const date = startOfDay(new Date());
+            if (kind === "tomorrow") date.setDate(date.getDate() + 1);
+            if (kind === "nextWeek") date.setTime(nextMonday(date).getTime());
+            await this.view.applyScheduleToSelectedTasks((task) => ({
+                startDate: null,
+                dueDate: new Date(date),
+                isAllDay: true,
+                repeatFlag: task.repeatFlag || null
+            }));
+            return;
+        }
+
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
@@ -268,6 +350,12 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private openCustomDate(): void {
+        if (this.view.isTaskSelectionActive()) {
+            const anchor = this.resolveTaskItem();
+            this.close();
+            this.view.setSelectedTasksSchedule(anchor);
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
@@ -288,6 +376,11 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyPriority(priority: number): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            await this.view.applyPriorityToSelectedTasks(priority);
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
@@ -315,6 +408,14 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private linkParent(): void {
+        if (this.view.isTaskSelectionActive()) {
+            const targets = this.view.getSelectedTasksInRowOrder();
+            this.close();
+            if (!targets.length) return;
+            this.view.exitTaskSelection();
+            new TaskParentPickerModal(this.view.app, this.view.plugin, targets).open();
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         const liveTask = this.view.plugin.settings.tasks[index];
@@ -324,6 +425,10 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async abandon(): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.abandonSelectedTasks();
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         if (!window.confirm(this.t("taskContextMenu.abandonConfirm"))) return;
@@ -356,7 +461,55 @@ export class TaskContextMenu extends TaskMenuBase {
         new Notice(this.t("taskContextMenu.abandonedLocal"));
     }
 
+    private abandonSelectedTasks(): void {
+        const targets = this.view.getSelectedTasksInRowOrder();
+        this.close();
+        if (!targets.length) return;
+        new DeleteConfirmModal(this.view.containerEl, {
+            message: this.t("taskView.selectionAbandonConfirm", { count: targets.length }),
+            cancelLabel: this.t("common.cancel"),
+            confirmLabel: this.t("taskContextMenu.abandon"),
+            onConfirm: async () => {
+                this.view.exitTaskSelection();
+                const updated: DidaTask[] = [];
+                for (const task of targets) {
+                    const index = this.view.resolveTaskOriginalIndex(task);
+                    if (index === -1) continue;
+                    const current = this.view.plugin.settings.tasks[index];
+                    if (!current) continue;
+                    current.status = DIDA_TASK_STATUS_ABANDONED;
+                    current.abandoned = true;
+                    current.completedTime = null;
+                    current.updatedAt = new Date().toISOString();
+                    updated.push(current);
+                }
+                if (!updated.length) return;
+                await this.view.plugin.saveSettings();
+                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+
+                const hasRemote = !!this.view.plugin.settings.accessToken;
+                for (const task of updated) {
+                    if (!task.didaId) continue;
+                    if (hasRemote) {
+                        try {
+                            await this.view.plugin.updateTaskInDidaList(task);
+                        } catch (error: any) {
+                            // updateTaskInDidaList 已把操作放进待同步队列，后续同步会重试。
+                        }
+                    } else {
+                        await this.view.plugin.syncManager.queueOperation(task, "upsert");
+                    }
+                }
+                new Notice(this.t(hasRemote ? "taskContextMenu.abandoned" : "taskContextMenu.abandonedLocal"));
+            }
+        }).open();
+    }
+
     private editTags(): void {
+        if (this.view.isTaskSelectionActive()) {
+            this.editSelectedTasksTags();
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         const task = this.view.plugin.settings.tasks[index];
@@ -380,6 +533,7 @@ export class TaskContextMenu extends TaskMenuBase {
         new TaskTagMenu({
             plugin: this.view.plugin,
             anchorRect: anchorRect || { left: 0, right: 0, top: 0, bottom: 0 },
+            verticalAlign: "top",
             initialTags: task.tags || [],
             existingTags: collectExistingTags(this.view.plugin),
             onChange: (tags) => void applyTags(tags),
@@ -393,6 +547,59 @@ export class TaskContextMenu extends TaskMenuBase {
                 void this.view.plugin.updateTaskInDidaList(liveTask).catch((error: any) => {
                     new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
                 });
+            }
+        }).open();
+    }
+
+    /**
+     * 多选批量改标签：勾选状态为「所有选中任务共有标签」，确认后整组替换。
+     */
+    private editSelectedTasksTags(): void {
+        const targets = this.view.getSelectedTasksInRowOrder();
+        const anchorRect = this.rootEl?.getBoundingClientRect();
+        this.close();
+        if (!targets.length) return;
+        this.view.exitTaskSelection();
+
+        let initial = (targets[0].tags || []).slice();
+        for (const task of targets.slice(1)) {
+            const tagSet = new Set(task.tags || []);
+            initial = initial.filter((tag) => tagSet.has(tag));
+        }
+
+        let changed = false;
+        const applyTags = async (tags: string[]) => {
+            changed = true;
+            for (const task of targets) {
+                const liveIndex = this.view.resolveTaskOriginalIndex(task);
+                if (liveIndex === -1) continue;
+                const liveTask = this.view.plugin.settings.tasks[liveIndex];
+                if (!liveTask) continue;
+                liveTask.tags = tags.slice();
+                liveTask.updatedAt = new Date().toISOString();
+            }
+            await this.view.plugin.saveSettings();
+        };
+
+        new TaskTagMenu({
+            plugin: this.view.plugin,
+            anchorRect: anchorRect || { left: 0, right: 0, top: 0, bottom: 0 },
+            verticalAlign: "top",
+            initialTags: initial,
+            existingTags: collectExistingTags(this.view.plugin),
+            onChange: (tags) => void applyTags(tags),
+            onClose: () => {
+                if (!changed) return;
+                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                for (const task of targets) {
+                    const liveIndex = this.view.resolveTaskOriginalIndex(task);
+                    if (liveIndex === -1) continue;
+                    const liveTask = this.view.plugin.settings.tasks[liveIndex];
+                    if (!liveTask?.didaId || !this.view.plugin.settings.accessToken) continue;
+                    void this.view.plugin.updateTaskInDidaList(liveTask).catch((error: any) => {
+                        new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
+                    });
+                }
             }
         }).open();
     }
