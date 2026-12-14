@@ -6,13 +6,14 @@ import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
 import { DIDA_TASK_STATUS_ABANDONED } from "../taskStatus";
 import { DatePickerModal } from "../modals/DatePickerModal";
+import { hasExplicitSchedule } from "../modals/datePickerSchedule";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
 import type { TaskView } from "./TaskView";
 
-type QuickDateKind = "today" | "tomorrow" | "nextWeek" | "clear";
+type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "clear";
 
 /**
  * 任务列表右键浮层菜单。
@@ -215,13 +216,20 @@ export class TaskContextMenu extends TaskMenuBase {
         const dueKey = due ? getCalendarDateKey(new Date(due)) : "";
         const today = startOfDay(new Date());
         const tomorrow = addDays(today, 1);
+        const dayAfterTomorrow = addDays(today, 2);
         const monday = nextMonday(today);
+        const hasScheduledDate = this.view.isTaskSelectionActive()
+            ? this.view.getSelectedTasksInRowOrder().some((task) => hasExplicitSchedule(task))
+            : hasExplicitSchedule(this.task);
 
         this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === getCalendarDateKey(today), () => this.applyQuickDate("today"));
         this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === getCalendarDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
+        this.addIconButton(row, "sunset", this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === getCalendarDateKey(monday), () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
-        this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+        if (hasScheduledDate) {
+            this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+        }
     }
 
     private renderPrioritySection(root: HTMLElement): void {
@@ -312,6 +320,14 @@ export class TaskContextMenu extends TaskMenuBase {
         return index;
     }
 
+    private resolveQuickDate(kind: Exclude<QuickDateKind, "clear">): Date {
+        const date = startOfDay(new Date());
+        if (kind === "tomorrow") date.setDate(date.getDate() + 1);
+        if (kind === "dayAfterTomorrow") date.setDate(date.getDate() + 2);
+        if (kind === "nextWeek") date.setTime(nextMonday(date).getTime());
+        return date;
+    }
+
     private async applyQuickDate(kind: QuickDateKind): Promise<void> {
         if (this.view.isTaskSelectionActive()) {
             this.close();
@@ -319,9 +335,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 await this.view.applyScheduleToSelectedTasks(() => null);
                 return;
             }
-            const date = startOfDay(new Date());
-            if (kind === "tomorrow") date.setDate(date.getDate() + 1);
-            if (kind === "nextWeek") date.setTime(nextMonday(date).getTime());
+            const date = this.resolveQuickDate(kind);
             await this.view.applyScheduleToSelectedTasks((task) => ({
                 startDate: null,
                 dueDate: new Date(date),
@@ -340,12 +354,7 @@ export class TaskContextMenu extends TaskMenuBase {
             return;
         }
 
-        const date = startOfDay(new Date());
-        if (kind === "tomorrow") date.setDate(date.getDate() + 1);
-        if (kind === "nextWeek") {
-            const target = nextMonday(date);
-            date.setTime(target.getTime());
-        }
+        const date = this.resolveQuickDate(kind);
         await this.view.updateTaskSchedule(index, { startDate: null, dueDate: date, isAllDay: true, repeatFlag: this.task.repeatFlag || null });
     }
 
