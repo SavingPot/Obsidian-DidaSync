@@ -22,6 +22,20 @@ export const TAG_COLOR_KEYS = [
 
 export type TagColorKey = typeof TAG_COLOR_KEYS[number];
 
+/** 与 styles.css 里 `.dida-tag-color-*` 的 `--dida-tag-hue` 保持一致。 */
+export const TAG_COLOR_HUES: Record<TagColorKey, number> = {
+    red: 0,
+    orange: 24,
+    amber: 42,
+    green: 100,
+    teal: 168,
+    cyan: 192,
+    blue: 212,
+    indigo: 245,
+    purple: 275,
+    pink: 330
+};
+
 /**
  * 同一个标签名永远得到同一个颜色（FNV-1a 32 位哈希）。
  * 名称先 trim + 小写，避免 `" Work "` 与 `"work"` 颜色不同。

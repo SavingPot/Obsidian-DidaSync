@@ -2019,6 +2019,7 @@ export class TaskView extends ItemView {
         tasks.forEach((task) => {
             const item = list.createDiv("dida-task-item dida-completed-task-item");
             item.setAttribute("data-task-id", task.id);
+            this.appendTaskProjectColorStrip(item, task);
             const mainRow = item.createDiv("dida-task-main-row");
             const leftContent = mainRow.createDiv("dida-task-left-content");
             const checkbox = leftContent.createEl("input", { type: "checkbox" });
@@ -2043,6 +2044,14 @@ export class TaskView extends ItemView {
             titleEl.onclick = () => this.toggleCompletedTaskDetails(item, task);
             this.renderTaskTagChips(item, task);
         });
+    }
+
+    /** 任务行左侧的清单颜色条：颜色来自滴答 project.color，缺失时按清单名哈希取色。 */
+    private appendTaskProjectColorStrip(item: HTMLElement, task: DidaTask) {
+        const info = this.plugin.resolveTaskProjectInfo(task);
+        item.style.setProperty("--dida-task-project-color", this.plugin.getProjectColor(info.id, info.name));
+        const strip = item.createSpan({ cls: "dida-task-project-strip" });
+        strip.setAttribute("aria-hidden", "true");
     }
 
     private getAbandonedTasksForArchive(): DidaTask[] {
@@ -2241,6 +2250,7 @@ export class TaskView extends ItemView {
 
         const taskItem = container.createDiv("dida-task-item");
         taskItem.addClass("dida-task-tree-item");
+        this.appendTaskProjectColorStrip(taskItem, task);
         if (depth > 0) taskItem.addClass("dida-task-tree-child");
         taskItem.setAttribute("data-task-id", task.id);
         taskItem.setAttribute("data-task-depth", String(depth));

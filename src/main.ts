@@ -32,6 +32,7 @@ import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } f
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
+import { getProjectFallbackColor, normalizeProjectColor } from './projectColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
@@ -652,6 +653,7 @@ export default class DidaSyncPlugin extends Plugin {
             name,
             isArchived: entry.isArchived === true,
             isLocalOnly: entry.isLocalOnly === true || (!id && entry.isLocalOnly !== false),
+            color: normalizeProjectColor(entry.color) || undefined,
             kind: typeof entry.kind === "string" ? entry.kind : undefined,
             viewMode: typeof entry.viewMode === "string" ? entry.viewMode : undefined
         };
@@ -923,6 +925,22 @@ export default class DidaSyncPlugin extends Plugin {
         };
     }
 
+    /**
+     * 任务所属清单的颜色：优先用滴答 `/project` 同步下来的 `color`（跨设备一致），
+     * 没有颜色（旧目录 / 本地清单）时按清单名哈希取色，与标签颜色同一套色板。
+     */
+    getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string {
+        const id = this.normalizeProjectDisplayId(projectId);
+        const name = typeof projectName === "string" ? projectName.trim() : "";
+        const catalog = this.getProjectCatalog();
+        const candidates = catalog.filter((entry) => !!normalizeProjectColor(entry.color));
+        const matched = candidates.find((entry) =>
+            (!!id && this.areSameDidaProject(entry.id, id))
+            || (!!name && entry.name === name)
+        );
+        return normalizeProjectColor(matched?.color) || getProjectFallbackColor(name || id || INBOX_PROJECT_NAME);
+    }
+
     // [Deprecated] 项目图标功能已移除，保留方法以保持向后兼容
     getProjectDefaultIconName(projectName: string) {
         return projectName === INBOX_PROJECT_NAME ? "inbox" : "list-checks";
@@ -1183,6 +1201,7 @@ export default class DidaSyncPlugin extends Plugin {
                     name: value?.name || "",
                     isArchived: value?.closed === true,
                     isLocalOnly: false,
+                    color: value?.color,
                     viewMode: value?.viewMode,
                     kind: value?.kind
                 });

@@ -132,6 +132,8 @@ export interface ProjectCatalogEntry {
     name: string;
     isArchived: boolean;
     isLocalOnly: boolean;
+    /** 滴答清单颜色（`#RRGGBB`）；缺失时界面按清单名哈希取色。 */
+    color?: string;
     kind?: string;
     viewMode?: string;
 }

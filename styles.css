@@ -9461,3 +9461,21 @@ body:has(.dida-task-details-popup) .menu {
 .dida-project-header::before {
     background-image: none;
 }
+
+/* 任务行左侧的清单颜色条：优先用滴答 project.color，缺失时按清单名哈希取色 */
+.dida-task-item {
+    position: relative;
+}
+
+.dida-task-item > .dida-task-project-strip {
+    position: absolute;
+    left: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: calc(100% - 10px);
+    min-height: 12px;
+    border-radius: 999px;
+    background: var(--dida-task-project-color, transparent);
+    pointer-events: none;
+}
