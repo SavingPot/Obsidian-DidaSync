@@ -4193,6 +4193,16 @@ export class TaskView extends ItemView {
         return isAllDayTimeGridTask(task);
     }
 
+    private bindTimeBlockContextMenu(el: HTMLElement, task: DidaTask) {
+        el.addEventListener("contextmenu", (event) => {
+            if (Platform.isMobile) return;
+            if (event.target instanceof Element && event.target.closest("input, textarea, button")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.openTaskContextMenu(task, el, event);
+        });
+    }
+
     renderTimeBlocks(container: HTMLElement) {
         const blockContainer = container.createDiv("dida-time-block-container");
         const tasks = this.getTasksForTimeBlockDate(this.selectedDate!);
@@ -4418,6 +4428,7 @@ export class TaskView extends ItemView {
         tasks.forEach(task => {
             const item = grid.createDiv("dida-time-block-item dida-time-block-all-day");
             item.setAttribute("data-task-id", task.id);
+            this.bindTimeBlockContextMenu(item, task);
             item.setCssStyles({ backgroundColor: this.getTaskColor(task) });
             if (task.status === 2) item.addClass("is-completed");
             const depth = this.getTimeBlockDepth(task);
@@ -5205,6 +5216,7 @@ export class TaskView extends ItemView {
             const block = container.createDiv("dida-time-block-task");
             if (pointTimeTask) block.addClass("is-point-time-task");
             block.setAttribute("data-task-id", task.id);
+            this.bindTimeBlockContextMenu(block, task);
             block.setAttribute("data-column", column.toString());
             if (task.status === 2) block.addClass("is-completed");
             const subtaskDepth = this.getTimeBlockDepth(task);

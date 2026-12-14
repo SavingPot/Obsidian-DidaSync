@@ -321,3 +321,4 @@
 - 2026-12-14：修复自定义「后天」图标显示过小：Obsidian `addIcon` 会包在 `viewBox="0 0 100 100"` 的 svg 里并填充传入内容，直接传 24×24 的完整 `<svg>` 会嵌套缩放成约 1/4；改为只传内部 `<g>` 片段并用 `scale(4.1666667)` 把 24 坐标系映射到 100，显示尺寸与其他快捷图标一致。
 - 2026-12-14：移除自绘「后天」图标及注册代码（`utils.ts` 的 `DIDASYNC_ICON_DAY_AFTER_TOMORROW` / SVG 片段 / `registerDidaSyncIcons()`，`main.ts` 的导入与 `onload` 调用），日期选择器快捷行与任务右键菜单的「后天」按钮统一改用内置 `calendar` 图标。
 - 2026-12-14：「后天」快捷按钮改用内置 `fast-forward` 图标（双箭头前移，与「今天」sun、「明天」sunrise、「下一周」calendar-plus 区分开）。
+- 2026-12-14：修复时间段视图无法右键任务：时间网格任务块（`renderTimeTaskBlock`）与全天任务块（`renderAllDayBlocks`）此前未绑定 `contextmenu`，新增 `bindTimeBlockContextMenu` 在桌面端忽略 input/textarea/button 后阻止默认事件并调用 `openTaskContextMenu`（与任务列表行右键共用菜单与锚点重定位）。
