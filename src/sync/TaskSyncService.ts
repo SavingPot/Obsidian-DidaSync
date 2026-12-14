@@ -31,6 +31,8 @@ export class TaskSyncService {
     private projectionQueue: PersistentProjectionQueue;
     private remoteSnapshotLoader: TaskRemoteSnapshotLoader;
     private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
+    /** 颜色接口失败提示每次会话只弹一次，避免自动同步反复打扰。 */
+    private colorFetchWarned = false;
 
     constructor(plugin: DidaSyncPlugin) {
         this.plugin = plugin;
@@ -622,6 +624,13 @@ export class TaskSyncService {
         }
     }
 
+    /** 清单 / 标签颜色接口失败时提示一次（右上角 Notice），颜色标记可能缺失。 */
+    private notifyColorFetchFailed(): void {
+        if (this.colorFetchWarned) return;
+        this.colorFetchWarned = true;
+        new Notice(this.plugin.t("notice.colorFetchFailed"));
+    }
+
     async syncFromDidaList(lockHeld: boolean = false): Promise<SyncResult> {
         const result: SyncResult = { outcome: "success", uploaded: 0, downloaded: 0, failedScopes: [], failedOperations: [], cleanupPerformed: false };
         if (!this.plugin.settings.accessToken) {
@@ -665,7 +674,6 @@ export class TaskSyncService {
                             projectMap.set("inbox", {
                                 id: "inbox",
                                 name: INBOX_PROJECT_NAME,
-                                color: "#F18181",
                                 closed: false,
                                 groupId: null,
                                 viewMode: "list",
@@ -688,7 +696,10 @@ export class TaskSyncService {
                     }
                 }
             } catch (e) { }
-            if (!projectListSucceeded) result.failedScopes.push("projects");
+            if (!projectListSucceeded) {
+                result.failedScopes.push("projects");
+                this.notifyColorFetchFailed();
+            }
 
             try {
                 const tagRes = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/tag"));
@@ -697,8 +708,12 @@ export class TaskSyncService {
                     if (Array.isArray(tagList) && this.plugin.mergeRemoteTagsIntoSettings(tagList)) {
                         await this.plugin.saveSettings();
                     }
+                } else {
+                    this.notifyColorFetchFailed();
                 }
-            } catch (e) { }
+            } catch (e) {
+                this.notifyColorFetchFailed();
+            }
 
             try {
                 const remoteInboxProjectId = await this.ensureRemoteInboxProjectId().catch(() => "inbox");

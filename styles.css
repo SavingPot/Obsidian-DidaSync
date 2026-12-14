@@ -9462,7 +9462,7 @@ body:has(.dida-task-details-popup) .menu {
     background-image: none;
 }
 
-/* 任务行左侧的清单颜色条：优先用滴答 project.color，缺失时按清单名哈希取色 */
+/* 任务行左侧的清单颜色条：只画用户在滴答里自定义过颜色的清单（收集箱 / 默认色不画） */
 .dida-task-item {
     position: relative;
 }
@@ -9478,4 +9478,20 @@ body:has(.dida-task-details-popup) .menu {
     border-radius: 999px;
     background: var(--dida-task-project-color, transparent);
     pointer-events: none;
+}
+
+/* 清单颜色条连续显示：贴行左缘、上下不内缩、无圆角，相邻任务行首尾相接成一条；
+   有颜色条的行内容右移（--dida-task-project-inset），避免复选框压住颜色条。 */
+.dida-task-item > .dida-task-project-strip {
+    left: 0;
+    top: 0;
+    bottom: 0;
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+    transform: none;
+}
+
+.dida-completed-task-item {
+    padding-left: var(--dida-task-project-inset, 0px);
 }

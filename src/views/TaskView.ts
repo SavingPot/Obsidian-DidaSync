@@ -2020,6 +2020,7 @@ export class TaskView extends ItemView {
         tasks.forEach((task) => {
             const item = list.createDiv("dida-task-item dida-completed-task-item");
             item.setAttribute("data-task-id", task.id);
+            item.style.setProperty("--dida-task-project-inset", "8px");
             this.appendTaskProjectColorStrip(item, task);
             const mainRow = item.createDiv("dida-task-main-row");
             const leftContent = mainRow.createDiv("dida-task-left-content");
@@ -2047,10 +2048,12 @@ export class TaskView extends ItemView {
         });
     }
 
-    /** 任务行左侧的清单颜色条：颜色来自滴答 project.color，缺失时按清单名哈希取色。 */
+    /** 任务行左侧的清单颜色条：只画滴答里用户真正设置过颜色的清单，收集箱 / 默认色清单不画。 */
     private appendTaskProjectColorStrip(item: HTMLElement, task: DidaTask) {
         const info = this.plugin.resolveTaskProjectInfo(task);
-        item.style.setProperty("--dida-task-project-color", this.plugin.getProjectColor(info.id, info.name));
+        const color = this.plugin.getProjectColor(info.id, info.name);
+        if (!color) return;
+        item.style.setProperty("--dida-task-project-color", color);
         const strip = item.createSpan({ cls: "dida-task-project-strip" });
         strip.setAttribute("aria-hidden", "true");
     }
@@ -2262,7 +2265,9 @@ export class TaskView extends ItemView {
         }
         const visualDepth = Math.min(depth, 8);
         taskItem.style.setProperty("--dida-task-depth", String(visualDepth));
-        taskItem.style.paddingLeft = `${visualDepth * 18}px`;
+        // 顶层行统一留出左侧颜色条槽位，复选框不再压住颜色条；子任务缩进已足够。
+        if (visualDepth === 0) taskItem.style.setProperty("--dida-task-project-inset", "8px");
+        taskItem.style.paddingLeft = `calc(${visualDepth * 18}px + var(--dida-task-project-inset, 0px))`;
         // 手机端行不可拖动（长按改为进入多选），桌面端保留拖拽排序 / 拖入编辑器。
         if (!Platform.isMobile) taskItem.setAttribute("draggable", "true");
         taskItem.addEventListener("contextmenu", (event) => {

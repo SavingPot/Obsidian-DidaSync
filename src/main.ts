@@ -32,7 +32,7 @@ import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } f
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
-import { getProjectFallbackColor, normalizeProjectColor } from './projectColor';
+import { isDefaultProjectColor, normalizeProjectColor } from './projectColor';
 import { normalizeHexColor } from './colorUtils';
 import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
@@ -960,19 +960,20 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     /**
-     * 任务所属清单的颜色：优先用滴答 `/project` 同步下来的 `color`（跨设备一致），
-     * 没有颜色（旧目录 / 本地清单）时按清单名哈希取色，与标签颜色同一套色板。
+     * 任务所属清单的自定义颜色。
+     * 收集箱和未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
+     * 界面不画颜色条；只有用户真正设置过颜色的清单才返回 `#RRGGBB`。
      */
-    getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string {
+    getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string | null {
         const id = this.normalizeProjectDisplayId(projectId);
+        if (id === "inbox") return null;
         const name = typeof projectName === "string" ? projectName.trim() : "";
         const catalog = this.getProjectCatalog();
-        const candidates = catalog.filter((entry) => !!normalizeProjectColor(entry.color));
-        const matched = candidates.find((entry) =>
-            (!!id && this.areSameDidaProject(entry.id, id))
-            || (!!name && entry.name === name)
-        );
-        return normalizeProjectColor(matched?.color) || getProjectFallbackColor(name || id || INBOX_PROJECT_NAME);
+        const matched = catalog.find((entry) => !!id && this.areSameDidaProject(entry.id, id))
+            || catalog.find((entry) => !!name && entry.name === name);
+        const color = normalizeProjectColor(matched?.color);
+        if (!color || isDefaultProjectColor(color)) return null;
+        return color;
     }
 
     /**

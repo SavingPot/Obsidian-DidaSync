@@ -1,7 +1,10 @@
 import { strict as assert } from "assert";
 
-const { normalizeProjectColor, getProjectFallbackColor } = require("../src/projectColor");
-const { getTagColorKey, TAG_COLOR_HUES } = require("../src/tagColor");
+const {
+    DEFAULT_PROJECT_COLOR,
+    normalizeProjectColor,
+    isDefaultProjectColor
+} = require("../src/projectColor");
 
 // 合法颜色：标准化去空白，六位无 # 自动补 #
 assert.equal(normalizeProjectColor("#F18181"), "#F18181");
@@ -14,14 +17,12 @@ assert.equal(normalizeProjectColor(""), null);
 assert.equal(normalizeProjectColor(null), null);
 assert.equal(normalizeProjectColor({}), null);
 
-// 兜底颜色：同一清单名稳定（trim + 大小写归一），不同清单名大概率不同
-assert.equal(getProjectFallbackColor(" 生活 "), getProjectFallbackColor("生活"));
-assert.notEqual(getProjectFallbackColor("生活"), getProjectFallbackColor("工作"));
-
-// 与标签颜色使用同一套哈希色相
-assert.equal(
-    getProjectFallbackColor("生活"),
-    `hsl(${TAG_COLOR_HUES[getTagColorKey("生活")]} 70% 50%)`
-);
+// 默认色：收集箱 / 未自定义颜色的清单返回它，界面视为“没有颜色”
+assert.equal(DEFAULT_PROJECT_COLOR, "#F18181");
+assert.equal(isDefaultProjectColor("#F18181"), true);
+assert.equal(isDefaultProjectColor(" f18181 "), true);
+assert.equal(isDefaultProjectColor("#4D8CF5"), false);
+assert.equal(isDefaultProjectColor("rgb(1,2,3)"), false);
+assert.equal(isDefaultProjectColor(null), false);
 
 console.log("project color tests passed");
