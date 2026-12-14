@@ -9932,3 +9932,12 @@ body.is-mobile .dida-time-block-resize-handle::before {
     background: var(--background-modifier-border);
     opacity: 0.65;
 }
+
+/* 时间网格拖动新建任务的草稿块：标题为空且聚焦时显示占位提示，
+   否则空白块看起来像渲染错误。 */
+.dida-time-block-task.dida-time-block-temp .dida-time-block-task-title:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-muted);
+    font-weight: 500;
+    pointer-events: none;
+}

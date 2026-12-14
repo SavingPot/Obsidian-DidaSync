@@ -23,7 +23,7 @@ import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -4850,6 +4850,8 @@ export class TaskView extends ItemView {
             let tempTask: HTMLElement | null = null;
             let timeLabel: HTMLElement | null = null;
             let titleInput: HTMLElement | null = null;
+            let draftStartMins = 0;
+            let draftEndMins = TIME_GRID_STEP_MINUTES;
 
             const cleanup = () => {
                 if (tempTask && tempTask.parentElement) tempTask.remove();
@@ -4861,10 +4863,8 @@ export class TaskView extends ItemView {
                 if (isDragging && tempTask && titleInput) {
                     const title = titleInput.textContent?.trim();
                     if (title) {
-                        const topPct = (tempTask.offsetTop / height) * 100;
-                        const heightPct = (tempTask.offsetHeight / height) * 100;
-                        const startMins = gridStartMinutes((topPct / 100) * 1440, startHour);
-                        const durationMins = snapDuration((heightPct / 100) * 1440);
+                        const startMins = draftStartMins;
+                        const durationMins = Math.max(TIME_GRID_STEP_MINUTES, snapMinutes(draftEndMins - draftStartMins));
                         const endMins = Math.min(startHour * 60 + 1440, startMins + durationMins);
 
                         const sDate = dateAtMinutes(this.selectedDate!, startMins);
@@ -4917,7 +4917,10 @@ export class TaskView extends ItemView {
                 if (!isDragging && Math.abs(diff) > 5) {
                     isDragging = true;
                     tempTask = grid.createDiv("dida-time-block-task dida-time-block-temp");
-                    tempTask.setCssStyles({ position: "absolute" });
+                    tempTask.setCssStyles({
+                        position: "absolute",
+                        backgroundColor: this.getTaskColor({ priority: 0 })
+                    });
                     // Column positioning
                     const effectiveWidth = rect.width - offsetX;
                     if (column === 0) {
@@ -4931,8 +4934,9 @@ export class TaskView extends ItemView {
                     cb.disabled = true;
 
                     timeLabel = contentDiv.createDiv("dida-time-block-task-time");
-                    titleInput = contentDiv.createDiv("dida-time-block-task-title");
+                    titleInput = tempTask.createDiv("dida-time-block-task-title");
                     titleInput.contentEditable = "true";
+                    titleInput.dataset.placeholder = this.t("taskView.timeBlockDraftPlaceholder");
                     titleInput.setCssStyles({ outline: "none" });
                 }
 
@@ -4950,15 +4954,16 @@ export class TaskView extends ItemView {
                         height: heightPct + "%"
                     });
 
-                    // Update time label
-                    // ... calculation ...
+                    // 用拖动过程中的吸附范围作为落定值：草稿块有 min-height 内容兜底，
+                    // 不能靠 offsetHeight 反推（短时间段会被标题高度撑大）。
+                    draftStartMins = gridStartMinutes((topPct / 100) * 1440, startHour);
+                    const rawEndMins = snapMinutes(((topPct + heightPct) / 100) * 1440 + startHour * 60);
+                    draftEndMins = Math.max(draftStartMins + TIME_GRID_STEP_MINUTES, Math.min(startHour * 60 + 1440, rawEndMins));
                     if (timeLabel) {
-                        const startMins = snapMinutes((topPct / 100) * 1440 + (startHour * 60));
-                        const endMins = snapMinutes(((topPct + heightPct) / 100) * 1440 + (startHour * 60));
-                        const sH = Math.floor(startMins / 60) % 24;
-                        const sM = startMins % 60;
-                        const eH = Math.floor(endMins / 60) % 24;
-                        const eM = endMins % 60;
+                        const sH = Math.floor(draftStartMins / 60) % 24;
+                        const sM = draftStartMins % 60;
+                        const eH = Math.floor(draftEndMins / 60) % 24;
+                        const eM = draftEndMins % 60;
                         timeLabel.textContent = `${String(sH).padStart(2, '0')}:${String(sM).padStart(2, '0')} - ${String(eH).padStart(2, '0')}:${String(eM).padStart(2, '0')}`;
                     }
                 }
@@ -4982,6 +4987,7 @@ export class TaskView extends ItemView {
                 titleInput.focus();
 
                 const onEnter = (kE: KeyboardEvent) => {
+                    if (kE.isComposing) return;
                     if (kE.key === "Enter") {
                         kE.preventDefault();
                         titleInput!.removeEventListener("keydown", onEnter);
