@@ -9735,28 +9735,3 @@ body:has(.dida-task-details-popup) .menu {
         margin-right: -1px;
     }
 }
-
-/* 时间段视图的子任务展开按钮：去掉半透明底色（叠在彩色任务块上会发灰发透），
-   改为在主题底色上混合蓝色，保持色相一致但不再透出任务块的底色。 */
-.dida-time-block-child-count {
-    background: color-mix(in srgb, #0066cc 10%, var(--background-primary));
-}
-
-.dida-time-block-child-count:hover {
-    background: color-mix(in srgb, #0066cc 16%, var(--background-primary));
-}
-
-/* 折叠状态由箭头方向表达，按钮不再整体降透明度（否则在彩色任务块上显得发灰、像禁用） */
-.dida-time-block-child-count.is-collapsed {
-    opacity: 1;
-}
-
-/* 子任务展开按钮改为无底色（仅图标 + 计数 + 箭头，蓝色文字），悬停时才出现淡蓝提示；
-   避免在彩色任务块上出现一块与底色冲突的实心/半透明方块。 */
-.dida-time-block-child-count {
-    background: transparent;
-}
-
-.dida-time-block-child-count:hover {
-    background: color-mix(in srgb, #0066cc 12%, transparent);
-}
