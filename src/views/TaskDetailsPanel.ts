@@ -35,7 +35,8 @@ export class TaskDetailsPopup {
         const viewportWidth = Math.max(200, window.innerWidth - 16);
         const width = Math.min(Math.max(anchorRect.width, 280), 460, viewportWidth);
         popup.style.width = `${Math.round(width)}px`;
-        popup.style.maxHeight = `${Math.max(240, window.innerHeight - 32)}px`;
+        // 长检查项 / 长介绍不把浮层撑到近满屏：最多约屏幕 2/3 高，超出在浮层内滚动。
+        popup.style.maxHeight = `${Math.max(240, Math.round(window.innerHeight * 2 / 3))}px`;
         this.el = popup;
 
         const win = doc.defaultView || window;

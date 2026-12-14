@@ -9495,3 +9495,9 @@ body:has(.dida-task-details-popup) .menu {
 .dida-completed-task-item {
     padding-left: var(--dida-task-project-inset, 0px);
 }
+
+/* 任务详情浮层高度上限约屏幕 2/3，长检查项 / 长介绍在浮层内部滚动，
+   不再把浮层撑到近满屏（内联 max-height 由 TaskDetailsPopup 同步设置）。 */
+.dida-task-details.dida-task-details-popup {
+    max-height: 66vh;
+}
