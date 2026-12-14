@@ -23,7 +23,7 @@ import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -5006,25 +5006,18 @@ export class TaskView extends ItemView {
     }
 
     assignColumnsToTasks(tasks: any[]): { task: any, column: number }[] {
-        const sorted = tasks.slice().sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+        const sorted = tasks.slice().sort((a, b) => {
+            const aStart = getTimeGridTaskRange(a)?.start.getTime() ?? Number.MAX_SAFE_INTEGER;
+            const bStart = getTimeGridTaskRange(b)?.start.getTime() ?? Number.MAX_SAFE_INTEGER;
+            return aStart - bStart;
+        });
         const result: { task: any, column: number }[] = [];
         const columns: any[][] = [[], []]; // 2 columns max
 
         sorted.forEach(task => {
-            const start = new Date(task.startDate).getTime();
-            const end = new Date(task.dueDate).getTime();
-
             let assigned = -1;
             for (let i = 0; i < 2; i++) {
-                let collision = false;
-                for (const t of columns[i]) {
-                    const tStart = new Date(t.startDate).getTime();
-                    const tEnd = new Date(t.dueDate).getTime();
-                    if (start < tEnd && tStart < end) {
-                        collision = true;
-                        break;
-                    }
-                }
+                const collision = columns[i].some(t => doTimeGridTasksOverlap(task, t));
                 if (!collision) {
                     assigned = i;
                     break;

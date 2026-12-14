@@ -122,6 +122,33 @@ export function getTimeGridTaskSegment(
 }
 
 /**
+ * 两个定时任务在时间块视图里是否会冲突（需要分列）。常规任务按有效区间
+ * （只有截止时间/倒置区间走最小块）严格相交判断；单点时间任务（start == due）
+ * 的渲染块是 [due - 15min, due]，其内容高度还可能向下溢出，因此还要与
+ * 「起点正好等于该时刻」的非单点区间冲突，否则 22:30 的单点任务会和
+ * 22:30–01:45 的跨日任务叠在同一列。
+ */
+export function doTimeGridTasksOverlap(a: TimeGridTaskLike, b: TimeGridTaskLike): boolean {
+    const aRange = getTimeGridTaskRange(a);
+    const bRange = getTimeGridTaskRange(b);
+    if (!aRange || !bRange) return false;
+    const aStart = aRange.start.getTime();
+    const aEnd = aRange.due.getTime();
+    const bStart = bRange.start.getTime();
+    const bEnd = bRange.due.getTime();
+    if (aStart < bEnd && bStart < aEnd) return true;
+    const aIsPoint = isPointTimeGridTask(a);
+    const bIsPoint = isPointTimeGridTask(b);
+    if (aIsPoint && !bIsPoint) {
+        return aEnd >= bStart && aEnd <= bEnd;
+    }
+    if (bIsPoint && !aIsPoint) {
+        return bEnd >= aStart && bEnd <= aEnd;
+    }
+    return false;
+}
+
+/**
  * 时间块标签上显示的起止时刻：取任务真实的起止时间，不要用按网格窗口裁剪后的
  * 时间段（日起始 05:00 时，04:15~05:50 在当天网格顶部会被裁成 05:00 起，但标签
  * 仍应显示真实的 04:15 - 05:50）。点时间任务只显示结束时刻。

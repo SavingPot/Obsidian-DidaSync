@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -272,5 +272,47 @@ const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");
 assertEqual(yearEndRange.end.getMonth(), 0, "year boundary month");
 assertEqual(yearEndRange.end.getDate(), 1, "year boundary date");
+
+// 单点时间任务与起点相同的跨日时间段任务必须判为冲突（分两列），不能叠在同一列
+const pointAt2230 = {
+    startDate: new Date(2026, 5, 24, 22, 30).toISOString(),
+    dueDate: new Date(2026, 5, 24, 22, 30).toISOString(),
+    isAllDay: false
+};
+const crossDayStarting2230 = {
+    startDate: new Date(2026, 5, 24, 22, 30).toISOString(),
+    dueDate: new Date(2026, 5, 25, 1, 45).toISOString(),
+    isAllDay: false
+};
+assertEqual(doTimeGridTasksOverlap(pointAt2230, crossDayStarting2230), true, "point time collides with range starting at the same time");
+assertEqual(doTimeGridTasksOverlap(crossDayStarting2230, pointAt2230), true, "collision is symmetric");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 21, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 22, 30).toISOString(),
+    isAllDay: false
+}), true, "point time collides with range ending at the same time");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 22, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 22, 20).toISOString(),
+    isAllDay: false
+}), true, "point time collides with range overlapping its minimum block");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 23, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 23, 30).toISOString(),
+    isAllDay: false
+}), false, "point time does not collide with later range");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    ...pointAt2230
+}), true, "two point times at the same instant collide");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 22, 45).toISOString(),
+    dueDate: new Date(2026, 5, 24, 22, 45).toISOString(),
+    isAllDay: false
+}), false, "back-to-back point times 15 minutes apart do not collide");
+assertEqual(doTimeGridTasksOverlap(crossDayStarting2230, {
+    startDate: new Date(2026, 5, 24, 20, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 22, 30).toISOString(),
+    isAllDay: false
+}), false, "back-to-back ranges do not collide");
 
 console.log("timeGrid tests passed");
