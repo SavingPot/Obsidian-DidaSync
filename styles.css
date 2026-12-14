@@ -9750,3 +9750,13 @@ body:has(.dida-task-details-popup) .menu {
 .dida-time-block-child-count.is-collapsed {
     opacity: 1;
 }
+
+/* 子任务展开按钮改为无底色（仅图标 + 计数 + 箭头，蓝色文字），悬停时才出现淡蓝提示；
+   避免在彩色任务块上出现一块与底色冲突的实心/半透明方块。 */
+.dida-time-block-child-count {
+    background: transparent;
+}
+
+.dida-time-block-child-count:hover {
+    background: color-mix(in srgb, #0066cc 12%, transparent);
+}

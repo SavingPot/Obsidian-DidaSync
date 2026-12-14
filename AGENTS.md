@@ -275,3 +275,4 @@
 - 2026-12-14：日历（周/月）任务 chip 与跨天长条的文字溢出改为直接截断（`text-overflow: clip`），不再显示省略号，对齐官方滴答；单行与隐藏溢出保持不变。Playwright 实测 chip / span-bar 计算样式 textOverflow 均为 clip。
 - 2026-12-14：日历（周/月）任务 chip 外形调整：圆角 5px → 3px（更方）、左内边距 5px → 3px（子任务 8px → 6px，文字更贴左边）、任务列 `margin-left/right: -2px` 让 chip 左右各外扩 2px（宽度 +4px，手机端外扩 1px）；Playwright 实测圆角 3px、左内边距 3px、chip 左缘距格子边 2px。
 - 2026-12-14：时间段视图的子任务展开按钮（`.dida-time-block-child-count`）不再「透明」：底色由 `color-mix(#0066cc 12%, transparent)` 改为在 `--background-primary` 上混合（不透明浅蓝，悬停 16%），并去掉折叠态整体 `opacity: 0.72`（折叠由箭头方向表达），否则叠在彩色任务块上发灰像禁用。Playwright 实测计算背景为不透明浅蓝、opacity 1。
+- 2026-12-14：子任务展开按钮改为「无底色」：去掉实心/半透明底块（在彩色任务块上都不协调），只保留蓝色图标 + 计数 + 箭头，悬停时才出现 12% 淡蓝底作反馈；`opacity` 保持 1。Playwright 实测常态背景透明、悬停有淡蓝。
