@@ -2054,16 +2054,6 @@ export class TaskView extends ItemView {
         item.style.setProperty("--dida-task-project-color", color);
         const strip = item.createSpan({ cls: "dida-task-project-strip" });
         strip.setAttribute("aria-hidden", "true");
-
-        // 相邻同色行首尾衔接：上下各延伸一段跨过行间距，颜色条连成一条（官方滴答的清单色标注效果）。
-        const previous = item.previousElementSibling as HTMLElement | null;
-        const previousColor = previous && previous.classList.contains("dida-task-item")
-            ? previous.style.getPropertyValue("--dida-task-project-color").trim().toLowerCase()
-            : "";
-        if (previousColor && previousColor === color.trim().toLowerCase()) {
-            strip.classList.add("is-project-continues-before");
-            previous.querySelector(":scope > .dida-task-project-strip")?.classList.add("is-project-continues-after");
-        }
     }
 
     private getAbandonedTasksForArchive(): DidaTask[] {
