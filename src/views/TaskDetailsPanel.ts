@@ -4,7 +4,7 @@ import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
-import { setIconElement, setTextWithIcon } from "../utils";
+import { isTaskDateLayerTarget, setIconElement, setTextWithIcon, showToggleMenu } from "../utils";
 
 /**
  * 任务详情浮层（外壳）。
@@ -45,11 +45,11 @@ export class TaskDetailsPopup {
             if (!target) return;
             if (popup.contains(target) || anchor === target || anchor.contains(target)) return;
             const targetEl = target instanceof Element ? target : target.parentElement;
-            // 日期选择器的整层（主窗口、黑色遮罩、内部日历/时刻浮层、重复设置遮罩）、
+            // 日期选择器的整层（isTaskDateLayerTarget，与日期选择器自身的关闭逻辑共用）、
             // Obsidian 菜单、弹窗、时间线窗口里的点击不应关闭详情面板；
             // 宿主视图顶栏（同步 / 视图切换按钮）也不算「点外部」：否则点同步会先关掉浮层，
             // 看起来就像同步把详情关了（真正该做的是刷新后保留）。
-            if (targetEl?.closest(".dida-calendar-popup, .dida-calendar-overlay, .dida-schedule-calendar-popover, .dida-schedule-time-popover, .dida-compact-repeat-overlay, .menu, .modal-container, .dida-timeline-custom-window, .dida-task-header")) return;
+            if (isTaskDateLayerTarget(targetEl) || targetEl?.closest(".menu, .modal-container, .dida-timeline-custom-window, .dida-task-header")) return;
             this.close();
         };
         const onKeyDown = (event: KeyboardEvent) => {
@@ -166,39 +166,6 @@ export type TaskDetailsPanelOptions = {
     onMenuOpen?: () => void;
     onMenuClose?: () => void;
 };
-
-const MENU_REOPEN_WINDOW_MS = 400;
-const lastToggleMenuClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
-
-/** 同一个锚点连点两下只关闭菜单，不再重开（Obsidian 点击外部会先自行关闭）。 */
-function showToggleMenu(
-    anchor: HTMLElement,
-    build: (menu: Menu) => void,
-    onVisibilityChange?: (open: boolean) => void
-) {
-    const now = Date.now();
-    const reopenTooSoon =
-        lastToggleMenuClose.anchor === anchor && now - lastToggleMenuClose.at < MENU_REOPEN_WINDOW_MS;
-    lastToggleMenuClose.anchor = null;
-    lastToggleMenuClose.at = 0;
-    if (reopenTooSoon) return;
-
-    const menu = new Menu();
-    build(menu);
-    menu.onHide(() => {
-        lastToggleMenuClose.anchor = anchor;
-        lastToggleMenuClose.at = Date.now();
-        onVisibilityChange?.(false);
-    });
-    const rect = anchor.getBoundingClientRect();
-    onVisibilityChange?.(true);
-    try {
-        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
-    } catch (error) {
-        onVisibilityChange?.(false);
-        throw error;
-    }
-}
 
 function priorityLabel(plugin: DidaSyncPlugin, priority: number): string {
     if (priority === 5) return plugin.t("taskView.priorityHigh");

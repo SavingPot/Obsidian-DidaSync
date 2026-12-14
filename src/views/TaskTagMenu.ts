@@ -1,7 +1,7 @@
 import { setTooltip } from "obsidian";
 import type DidaSyncPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
-import { setIconElement } from "../utils";
+import { bindFloatingDismiss, setIconElement } from "../utils";
 import { getTagColorClass } from "../tagColor";
 
 export interface TaskTagMenuAnchor {
@@ -50,10 +50,8 @@ export class TaskTagMenu {
     private listEl: HTMLElement | null = null;
     private query = "";
     private selected: string[];
-    private pointerHandler: ((event: PointerEvent) => void) | null = null;
     private keyHandler: ((event: KeyboardEvent) => void) | null = null;
-    private scrollHandler: ((event: Event) => void) | null = null;
-    private resizeHandler: (() => void) | null = null;
+    private dismissUnbind: (() => void) | null = null;
 
     constructor(private options: TaskTagMenuOptions) {
         this.selected = this.normalize(options.initialTags);
@@ -302,40 +300,23 @@ export class TaskTagMenu {
     // ---------------------------------------------------------------- events
 
     private bindGlobalEvents(root: HTMLElement): void {
-        this.pointerHandler = (event) => {
-            const target = event.target as Node | null;
-            if (!target) return;
-            if (this.options.anchorEl?.contains(target)) return;
-            if (root.contains(target)) return;
-            this.close();
-        };
+        this.dismissUnbind = bindFloatingDismiss({
+            isInside: (target) => !!(this.options.anchorEl?.contains(target) || root.contains(target)),
+            onDismiss: () => this.close()
+        });
         this.keyHandler = (event) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
             this.close();
         };
-        this.scrollHandler = (event) => {
-            const target = event.target as Node | null;
-            if (target && root.contains(target)) return;
-            this.close();
-        };
-        this.resizeHandler = () => this.close();
-
-        document.addEventListener("pointerdown", this.pointerHandler, true);
         document.addEventListener("keydown", this.keyHandler, true);
-        window.addEventListener("scroll", this.scrollHandler, true);
-        window.addEventListener("resize", this.resizeHandler);
     }
 
     private unbindGlobalEvents(): void {
-        if (this.pointerHandler) document.removeEventListener("pointerdown", this.pointerHandler, true);
         if (this.keyHandler) document.removeEventListener("keydown", this.keyHandler, true);
-        if (this.scrollHandler) window.removeEventListener("scroll", this.scrollHandler, true);
-        if (this.resizeHandler) window.removeEventListener("resize", this.resizeHandler);
-        this.pointerHandler = null;
         this.keyHandler = null;
-        this.scrollHandler = null;
-        this.resizeHandler = null;
+        this.dismissUnbind?.();
+        this.dismissUnbind = null;
     }
 }

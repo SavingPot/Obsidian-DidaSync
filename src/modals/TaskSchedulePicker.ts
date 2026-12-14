@@ -1,6 +1,6 @@
 import { App, Platform } from "obsidian";
 import DidaSyncPlugin from "../main";
-import { setIconElement, translateRepeatFlag, attachBackdropDismiss } from "../utils";
+import { setIconElement, translateRepeatFlag, attachBackdropDismiss, isTaskDateLayerTarget } from "../utils";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
 import { renderScheduleCalendar } from "./ScheduleCalendar";
 import {
@@ -86,9 +86,8 @@ export class ScopedPopup {
                 // 遮罩上的点按交给 attachBackdropDismiss（防止 pointerdown 提前关层导致点击穿透）。
                 if (this.overlay && this.overlay.contains(target)) return;
                 const targetElement = target instanceof Element ? target : target.parentElement;
-                if (targetElement?.closest(".dida-compact-repeat-overlay")) return;
-                if (targetElement?.closest(".dida-schedule-calendar-popover")) return;
-                if (targetElement?.closest(".dida-schedule-time-popover")) return;
+                // 选择器内部的日历/时刻浮层、重复设置遮罩，以及嵌套的日期选择器都不算点外部。
+                if (isTaskDateLayerTarget(targetElement)) return;
                 this.close();
             };
             this.windowBlurHandler = () => this.close();

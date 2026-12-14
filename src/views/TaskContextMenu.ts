@@ -1,4 +1,6 @@
 import { Notice, Platform } from "obsidian";
+import { getCalendarDateKey } from "../calendarMonth";
+import { addDays, nextMonday, startOfDay } from "../dateUtils";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
@@ -151,14 +153,14 @@ export class TaskContextMenu extends TaskMenuBase {
         row.addEventListener("pointerenter", () => this.closeSubmenu());
 
         const due = this.task.startDate || this.task.dueDate;
-        const dueKey = due ? this.localDateKey(new Date(due)) : "";
-        const today = this.startOfDay(new Date());
-        const tomorrow = this.addDays(today, 1);
-        const nextMonday = this.nextMonday(today);
+        const dueKey = due ? getCalendarDateKey(new Date(due)) : "";
+        const today = startOfDay(new Date());
+        const tomorrow = addDays(today, 1);
+        const monday = nextMonday(today);
 
-        this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === this.localDateKey(today), () => this.applyQuickDate("today"));
-        this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === this.localDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
-        this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === this.localDateKey(nextMonday), () => this.applyQuickDate("nextWeek"));
+        this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === getCalendarDateKey(today), () => this.applyQuickDate("today"));
+        this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === getCalendarDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
+        this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === getCalendarDateKey(monday), () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
     }
@@ -256,10 +258,10 @@ export class TaskContextMenu extends TaskMenuBase {
             return;
         }
 
-        const date = this.startOfDay(new Date());
+        const date = startOfDay(new Date());
         if (kind === "tomorrow") date.setDate(date.getDate() + 1);
         if (kind === "nextWeek") {
-            const target = this.nextMonday(date);
+            const target = nextMonday(date);
             date.setTime(target.getTime());
         }
         await this.view.updateTaskSchedule(index, { startDate: null, dueDate: date, isAllDay: true, repeatFlag: this.task.repeatFlag || null });
@@ -440,32 +442,5 @@ export class TaskContextMenu extends TaskMenuBase {
                 await this.view.deleteTask(index);
             }
         }).open();
-    }
-
-    // ---------------------------------------------------------------- dates
-
-    private startOfDay(date: Date): Date {
-        const next = new Date(date);
-        next.setHours(0, 0, 0, 0);
-        return next;
-    }
-
-    private addDays(date: Date, days: number): Date {
-        const next = new Date(date);
-        next.setDate(next.getDate() + days);
-        return next;
-    }
-
-    private nextMonday(date: Date): Date {
-        const next = new Date(date);
-        const day = next.getDay();
-        const delta = ((8 - day) % 7) || 7;
-        next.setDate(next.getDate() + delta);
-        return next;
-    }
-
-    private localDateKey(date: Date): string {
-        if (Number.isNaN(date.getTime())) return "";
-        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     }
 }

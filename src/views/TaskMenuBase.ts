@@ -1,5 +1,5 @@
 import { setTooltip } from "obsidian";
-import { attachBackdropDismiss, setIconElement } from "../utils";
+import { attachBackdropDismiss, bindFloatingDismiss, setIconElement } from "../utils";
 
 export type TaskMenuItemOptions = {
     icon?: string;
@@ -38,10 +38,8 @@ export abstract class TaskMenuBase {
     protected submenuEl: HTMLElement | null = null;
     /** 触发菜单的按钮：在它上面按下指针不自动关闭，交给按钮自己的 click 做开关。 */
     private anchorEl: HTMLElement | null = null;
-    private pointerHandler: ((event: PointerEvent) => void) | null = null;
     private keyHandler: ((event: KeyboardEvent) => void) | null = null;
-    private scrollHandler: ((event: Event) => void) | null = null;
-    private resizeHandler: (() => void) | null = null;
+    private dismissUnbind: (() => void) | null = null;
     private backdropEl: HTMLElement | null = null;
 
     /** 菜单关闭后回调（子类覆盖）。 */
@@ -271,17 +269,19 @@ export abstract class TaskMenuBase {
     // ---------------------------------------------------------------- events
 
     private bindGlobalEvents(root: HTMLElement): void {
-        this.pointerHandler = (event) => {
-            const target = event.target as Node | null;
-            if (!target) return;
-            // 点触发按钮时交给它的 click 处理开关，否则会“关掉又立刻打开”。
-            if (this.anchorEl?.contains(target)) return;
-            if (root.contains(target) || this.submenuEl?.contains(target)) return;
-            // 遮罩上的点按交给遮罩自己的通用关闭逻辑（`attachBackdropDismiss`：
-            // 先 preventDefault 再关闭，防止菜单被移除后 click 穿透到下层元素）。
-            if (this.backdropEl && this.backdropEl.contains(target)) return;
-            this.close();
-        };
+        // 点触发按钮时交给它的 click 处理开关，否则会“关掉又立刻打开”。
+        // 遮罩上的点按交给遮罩自己的通用关闭逻辑（`attachBackdropDismiss`：
+        // 先 preventDefault 再关闭，防止菜单被移除后 click 穿透到下层元素）。
+        this.dismissUnbind = bindFloatingDismiss({
+            isInside: (target) => !!(
+                this.anchorEl?.contains(target)
+                || root.contains(target)
+                || this.submenuEl?.contains(target)
+                || this.backdropEl?.contains(target)
+            ),
+            onDismiss: () => this.close(),
+            ignoreScroll: () => this.shouldIgnoreScrollEvent()
+        });
         this.keyHandler = (event) => {
             if (event.key === "Escape") {
                 event.preventDefault();
@@ -319,29 +319,14 @@ export abstract class TaskMenuBase {
                 }
             }
         };
-        this.scrollHandler = (event) => {
-            const target = event.target as Node | null;
-            if (target && (root.contains(target) || this.submenuEl?.contains(target))) return;
-            if (this.shouldIgnoreScrollEvent()) return;
-            this.close();
-        };
-        this.resizeHandler = () => this.close();
-
-        document.addEventListener("pointerdown", this.pointerHandler, true);
         document.addEventListener("keydown", this.keyHandler, true);
-        window.addEventListener("scroll", this.scrollHandler, true);
-        window.addEventListener("resize", this.resizeHandler);
     }
 
     private unbindGlobalEvents(): void {
-        if (this.pointerHandler) document.removeEventListener("pointerdown", this.pointerHandler, true);
         if (this.keyHandler) document.removeEventListener("keydown", this.keyHandler, true);
-        if (this.scrollHandler) window.removeEventListener("scroll", this.scrollHandler, true);
-        if (this.resizeHandler) window.removeEventListener("resize", this.resizeHandler);
-        this.pointerHandler = null;
         this.keyHandler = null;
-        this.scrollHandler = null;
-        this.resizeHandler = null;
+        this.dismissUnbind?.();
+        this.dismissUnbind = null;
     }
 
     private moveFocus(delta: number): void {

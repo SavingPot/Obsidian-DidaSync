@@ -2,6 +2,7 @@
 // 只负责画界面，日期/月份的取值与落盘都由调用方（host）决定。
 
 import { setTooltip } from "obsidian";
+import { addDays, nextMonday, startOfDay } from "../dateUtils";
 import { formatWeekdayNarrow, formatYearMonth, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from "../i18n";
 import { setIconElement } from "../utils";
 import { createRepeatDayMatcher } from "../repeatDays";
@@ -32,24 +33,6 @@ export interface ScheduleCalendarOptions {
     repeatFlag?: string | null;
     /** 重复规则的基准日期（任务的到期日）。 */
     repeatAnchor?: Date;
-}
-
-function startOfDay(date: Date): Date {
-    const day = new Date(date);
-    day.setHours(0, 0, 0, 0);
-    return day;
-}
-
-function addDays(date: Date, days: number): Date {
-    const next = new Date(date);
-    next.setDate(next.getDate() + days);
-    return next;
-}
-
-function nextMonday(date: Date): Date {
-    const next = new Date(date);
-    next.setDate(next.getDate() + (((8 - next.getDay()) % 7) || 7));
-    return next;
 }
 
 /**
