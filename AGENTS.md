@@ -327,3 +327,4 @@
 - 2026-12-14：修复日历视图（`TimelineViewModal`）未展开时左右箭头按月切换的问题：`isCalendarExpanded` 为 false（周视图）时左右箭头调用 `shiftSelectedDay(-1/+1)` 按日切换并同步 `displayYear/displayMonth`，展开后仍按月切换。
 - 2026-12-14：将时间线窗口名称由「日历视图」改为「最近事项日历」（英文 `Recent tasks calendar`）：更新 `i18n` 的 `timeline.title`、`cmd.showTimeline`、`taskView.openTimeline` 三处成对文案。
 - 2026-12-14：统一视图命名文案：`taskView.switchToList` 改为「切换到任务列表视图」；「时间段视图」统一改名为「日历视图」（`taskView.switchToTimeBlock`、`settings.views.viewMode.timeblock`、`settings.views.calendarHeading`、`settings.views.calendarGranularity.desc`、`settings.views.hourHeight.desc`、`settings.views.startHour.*` 及对应英文）；「最近事项日历」改名为「最近事项视图」（`timeline.title`、`cmd.showTimeline`、`taskView.openTimeline`）。
+- 2026-12-14：单任务放弃确认由浏览器 `window.confirm` 改为与删除按钮一致的自渲染 `DeleteConfirmModal`（`TaskContextMenu.abandon` 先关闭右键菜单，再用 `resolveTaskOriginalIndex` 取最新任务执行放弃与同步）。

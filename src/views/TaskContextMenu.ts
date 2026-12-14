@@ -433,34 +433,42 @@ export class TaskContextMenu extends TaskMenuBase {
         }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
-        if (!window.confirm(this.t("taskContextMenu.abandonConfirm"))) return;
         this.close();
-        const task = this.view.plugin.settings.tasks[index];
-        if (!task) return;
+        new DeleteConfirmModal(this.view.containerEl, {
+            message: this.t("taskContextMenu.abandonConfirm"),
+            cancelLabel: this.t("common.cancel"),
+            confirmLabel: this.t("taskContextMenu.abandon"),
+            onConfirm: async () => {
+                const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
+                if (liveIndex === -1) return;
+                const task = this.view.plugin.settings.tasks[liveIndex];
+                if (!task) return;
 
-        // 滴答开放 API 用 status = -1 表示放弃；abandoned 只是本地读取缓存。
-        task.status = DIDA_TASK_STATUS_ABANDONED;
-        task.abandoned = true;
-        task.completedTime = null;
-        task.updatedAt = new Date().toISOString();
-        await this.view.plugin.saveSettings();
-        this.view.renderTaskList();
+                // 滴答开放 API 用 status = -1 表示放弃；abandoned 只是本地读取缓存。
+                task.status = DIDA_TASK_STATUS_ABANDONED;
+                task.abandoned = true;
+                task.completedTime = null;
+                task.updatedAt = new Date().toISOString();
+                await this.view.plugin.saveSettings();
+                this.view.renderTaskList();
 
-        if (task.didaId && this.view.plugin.settings.accessToken) {
-            try {
-                await this.view.plugin.updateTaskInDidaList(task);
-                new Notice(this.t("taskContextMenu.abandoned"));
-            } catch (error: any) {
-                // updateTaskInDidaList 已把操作放进待同步队列，后续同步会重试。
-                new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
+                if (task.didaId && this.view.plugin.settings.accessToken) {
+                    try {
+                        await this.view.plugin.updateTaskInDidaList(task);
+                        new Notice(this.t("taskContextMenu.abandoned"));
+                    } catch (error: any) {
+                        // updateTaskInDidaList 已把操作放进待同步队列，后续同步会重试。
+                        new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
+                    }
+                    return;
+                }
+
+                if (task.didaId) {
+                    await this.view.plugin.syncManager.queueOperation(task, "upsert");
+                }
+                new Notice(this.t("taskContextMenu.abandonedLocal"));
             }
-            return;
-        }
-
-        if (task.didaId) {
-            await this.view.plugin.syncManager.queueOperation(task, "upsert");
-        }
-        new Notice(this.t("taskContextMenu.abandonedLocal"));
+        }).open();
     }
 
     private abandonSelectedTasks(): void {
