@@ -1,3 +1,5 @@
+import { startOfDay } from "./dateUtils";
+
 export const TASK_SCHEDULE_STEP_MINUTES = 15;
 
 /** 单一日期（截止日）或时间段（开始～结束，可跨天）。 */
@@ -41,12 +43,6 @@ function parseDate(value?: string | Date | null): Date | null {
     if (!value) return null;
     const date = value instanceof Date ? new Date(value) : new Date(value);
     return isNaN(date.getTime()) ? null : date;
-}
-
-function startOfDay(value: Date): Date {
-    const day = new Date(value);
-    day.setHours(0, 0, 0, 0);
-    return day;
 }
 
 function isSameDay(left: Date, right: Date): boolean {

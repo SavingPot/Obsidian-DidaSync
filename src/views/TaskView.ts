@@ -22,7 +22,7 @@ import { getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateF
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
-import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
+import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
 
@@ -293,7 +293,7 @@ export class TaskView extends ItemView {
     }
 
     getPomodoroDateKey(date: Date = new Date()) {
-        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+        return getCalendarDateKey(date);
     }
 
     getPomodoroCompletionHistory() {
@@ -5031,35 +5031,39 @@ export class TaskView extends ItemView {
         const commonPriority = tasks.every((task) => (task.priority || 0) === (tasks[0].priority || 0))
             ? (tasks[0].priority || 0)
             : null;
-        const menu = new Menu();
-        menu.addItem((item) => item
-            .setTitle(allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"))
-            .setIcon(allCompleted ? "circle" : "check-circle")
-            .onClick(() => { void this.toggleSelectedTasksCompletion(); }));
-        menu.addSeparator();
-        menu.addItem((item) => item.setTitle(this.t("taskView.priorityLabel")).setIsLabel(true));
-        const priorityOptions: Array<{ label: string; value: number }> = [
-            { label: this.t("taskView.priorityHigh"), value: 5 },
-            { label: this.t("taskView.priorityMedium"), value: 3 },
-            { label: this.t("taskView.priorityLow"), value: 1 },
-            { label: this.t("taskView.priorityNone"), value: 0 }
-        ];
-        for (const option of priorityOptions) {
+        // 原生菜单打开期间同步刷新只排队（与详情里的优先级 / 清单菜单同一机制）。
+        showToggleMenu(event.currentTarget as HTMLElement, (menu) => {
             menu.addItem((item) => item
-                .setTitle(option.label)
-                .setIcon("flag")
-                .setChecked(commonPriority === option.value)
-                .onClick(async () => {
-                    const targets = this.getSelectedTasksInRowOrder();
-                    this.exitTaskSelection();
-                    for (const task of targets) {
-                        const index = this.resolveTaskOriginalIndex(task);
-                        if (index === -1) continue;
-                        await this.setTaskPriority(index, option.value);
-                    }
-                }));
-        }
-        menu.showAtMouseEvent(event);
+                .setTitle(allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"))
+                .setIcon(allCompleted ? "circle" : "check-circle")
+                .onClick(() => { void this.toggleSelectedTasksCompletion(); }));
+            menu.addSeparator();
+            menu.addItem((item) => item.setTitle(this.t("taskView.priorityLabel")).setIsLabel(true));
+            const priorityOptions: Array<{ label: string; value: number }> = [
+                { label: this.t("taskView.priorityHigh"), value: 5 },
+                { label: this.t("taskView.priorityMedium"), value: 3 },
+                { label: this.t("taskView.priorityLow"), value: 1 },
+                { label: this.t("taskView.priorityNone"), value: 0 }
+            ];
+            for (const option of priorityOptions) {
+                menu.addItem((item) => item
+                    .setTitle(option.label)
+                    .setIcon("flag")
+                    .setChecked(commonPriority === option.value)
+                    .onClick(async () => {
+                        const targets = this.getSelectedTasksInRowOrder();
+                        this.exitTaskSelection();
+                        for (const task of targets) {
+                            const index = this.resolveTaskOriginalIndex(task);
+                            if (index === -1) continue;
+                            await this.setTaskPriority(index, option.value);
+                        }
+                    }));
+            }
+        }, (open) => {
+            if (open) this.beginSecondaryOverlay();
+            else this.endSecondaryOverlay();
+        });
     }
 
     private selectAllRenderedTasks() {
@@ -5112,22 +5116,25 @@ export class TaskView extends ItemView {
     private moveSelectedTasks(event: MouseEvent) {
         const tasks = this.getSelectedTasksInRowOrder();
         if (!tasks.length) return;
-        const menu = new Menu();
-        for (const project of this.plugin.getAvailableProjectConfigs()) {
-            menu.addItem((item) => item.setTitle(this.plugin.getProjectDisplayName(project.name)).onClick(async () => {
-                const targets = this.getSelectedTasksInRowOrder();
-                this.exitTaskSelection();
-                for (const task of targets) {
-                    try {
-                        await this.plugin.moveTaskToProject(task, project.id);
-                    } catch (error: any) {
-                        new Notice(error?.message || this.t("taskView.moveFailed"));
+        showToggleMenu(event.currentTarget as HTMLElement, (menu) => {
+            for (const project of this.plugin.getAvailableProjectConfigs()) {
+                menu.addItem((item) => item.setTitle(this.plugin.getProjectDisplayName(project.name)).onClick(async () => {
+                    const targets = this.getSelectedTasksInRowOrder();
+                    this.exitTaskSelection();
+                    for (const task of targets) {
+                        try {
+                            await this.plugin.moveTaskToProject(task, project.id);
+                        } catch (error: any) {
+                            new Notice(error?.message || this.t("taskView.moveFailed"));
+                        }
                     }
-                }
-                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
-            }));
-        }
-        menu.showAtMouseEvent(event);
+                    await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                }));
+            }
+        }, (open) => {
+            if (open) this.beginSecondaryOverlay();
+            else this.endSecondaryOverlay();
+        });
     }
 
     private deleteSelectedTasks() {
