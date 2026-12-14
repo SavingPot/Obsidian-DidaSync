@@ -9440,3 +9440,19 @@ body {
 body:has(.dida-task-details-popup) .menu {
     z-index: 901;
 }
+
+/* 按日期筛选：按日分组（仿滴答，组头可折叠）。间距代替清单组之间的分隔线 */
+.dida-date-group-header {
+    margin-top: 8px;
+}
+
+/* 日期组头不可拖动，不显示清单组头的拖拽手柄 */
+.dida-date-group-header:hover::before {
+    opacity: 0;
+}
+
+.dida-date-group-count {
+    color: var(--text-faint);
+    font-size: 12px;
+    font-weight: 400;
+}

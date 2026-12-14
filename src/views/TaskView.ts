@@ -18,7 +18,8 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { getTagColorClass } from '../tagColor';
-import { getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
+import { getTaskDateFilterDate, getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
+import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { clampMinutes, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
@@ -36,6 +37,8 @@ export class TaskView extends ItemView {
     debouncedSearch: (query: string) => void;
     pendingSearchFocus: { start: number; end: number } | null = null;
     dateFilter: string | null;
+    /** 按日期筛选时日期分组的折叠状态（键：overdue / nodate / date:YYYY-MM-DD），默认全展开。 */
+    private taskDateGroupCollapsed = new Set<string>();
     eventCleanupHandlers: (() => void)[];
     selectedDate: Date | null;
     calendarMode: CalendarMode;
@@ -1406,6 +1409,7 @@ export class TaskView extends ItemView {
             return;
         }
         this.dateFilter = value || null;
+        this.taskDateGroupCollapsed.clear();
         this.renderTaskList({ preserveSearch: true });
     }
 
@@ -2808,6 +2812,19 @@ export class TaskView extends ItemView {
                         projectOrder
                     );
                 });
+
+                // 按日期筛选：不再按清单分组，改为仿滴答按日分组（已过期 / 今天 / 明天 / 日期…），默认全部展开。
+                if (this.dateFilter) {
+                    this.renderDateGroupedTaskList(
+                        taskListContainer,
+                        sortedProjects.flatMap(([, projectTasks]) => projectTasks as DidaTask[]),
+                        taskTreeIndex.childrenByParentId,
+                        renderableTaskKeys,
+                        matchedTaskKeys,
+                        forceExpandedTaskKeys
+                    );
+                    return;
+                }
 
                 // “所有”清单：聚合所有任务清单，固定排在最上面，样式与真实清单同级。
                 // 它是虚拟清单，不参与排序、拖拽和右键菜单。
@@ -5172,6 +5189,100 @@ export class TaskView extends ItemView {
             this.plugin.settings.projectCollapsedStates[projectName] = true;
         }
         this.plugin.saveSettings();
+    }
+
+    /**
+     * 日期筛选下的列表：按日分组渲染（仿滴答），组头可折叠、默认展开。
+     * 分组日期取根任务自身日期；根任务没有日期时，退回子树里最早的匹配任务日期（父任务无日期、子任务有日期的情况）。
+     */
+    private renderDateGroupedTaskList(
+        container: HTMLElement,
+        rootTasks: DidaTask[],
+        childrenByParentId: Map<string, DidaTask[]>,
+        renderableTaskKeys: Set<string>,
+        matchedTaskKeys: Set<string>,
+        forceExpandedTaskKeys: Set<string> | null
+    ) {
+        const infoByTaskKey = new Map<string, { date: Date | null; descendants: number }>();
+        const analyzeRoot = (root: DidaTask) => {
+            let date: Date | null = getTaskDateFilterDate(root);
+            let descendants = 0;
+            const seen = new Set<string>();
+            const visit = (task: DidaTask) => {
+                const key = getDidaTaskTreeKey(task);
+                if (key) {
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    if (!renderableTaskKeys.has(key)) return;
+                }
+                if (task !== root) descendants += 1;
+                if (!date && key && matchedTaskKeys.has(key)) {
+                    const matchedDate = getTaskDateFilterDate(task);
+                    if (matchedDate && (!date || matchedDate.getTime() < date.getTime())) date = matchedDate;
+                }
+                (key ? childrenByParentId.get(key) || [] : []).forEach(visit);
+            };
+            visit(root);
+            return { date, descendants };
+        };
+
+        const groups = buildTaskDateGroups(rootTasks, (task) => {
+            const info = analyzeRoot(task);
+            const key = getDidaTaskTreeKey(task);
+            if (key) infoByTaskKey.set(key, info);
+            return info.date;
+        });
+
+        groups.forEach((group) => {
+            const header = container.createDiv("dida-project-header dida-date-group-header");
+            const titleEl = header.createEl("h4", { cls: "dida-project-title dida-date-group-title" });
+            titleEl.createSpan({ cls: "dida-date-group-label", text: this.getTaskDateGroupLabel(group) });
+
+            const subtaskCount = group.tasks.reduce((sum, task) => {
+                const key = getDidaTaskTreeKey(task);
+                return sum + (key ? infoByTaskKey.get(key)?.descendants || 0 : 0);
+            }, 0);
+            const countText = subtaskCount > 0 ? `${group.tasks.length}+${subtaskCount}` : String(group.tasks.length);
+            titleEl.createSpan({ cls: "dida-date-group-count", text: countText });
+
+            const tasksContainer = container.createDiv("dida-project-tasks dida-date-group-tasks");
+            titleEl.onclick = () => this.toggleTaskDateGroupCollapse(header, tasksContainer, group.key);
+            if (this.taskDateGroupCollapsed.has(group.key)) {
+                tasksContainer.classList.add("collapsed");
+                header.classList.add("collapsed");
+            }
+
+            sortDidaTasksForTree(group.tasks).forEach((task) => {
+                this.renderTaskTreeItem(
+                    tasksContainer,
+                    task,
+                    childrenByParentId,
+                    renderableTaskKeys,
+                    matchedTaskKeys,
+                    forceExpandedTaskKeys
+                );
+            });
+        });
+    }
+
+    private getTaskDateGroupLabel(group: TaskDateGroup): string {
+        if (group.kind === "overdue") return this.t("taskView.dateGroup.overdue");
+        if (group.kind === "nodate" || !group.date) return this.t("taskView.dateGroup.noDate");
+        const weekday = this.getWeekdayTitle(group.date);
+        if (group.kind === "today") return `${this.t("taskView.quickDateFilter.today")} ${weekday}`;
+        if (group.kind === "tomorrow") return `${this.t("taskView.quickDateFilter.tomorrow")} ${weekday}`;
+        return `${formatMonthDay(group.date, this.getLanguage())} ${weekday}`;
+    }
+
+    private toggleTaskDateGroupCollapse(header: HTMLElement, container: HTMLElement, key: string) {
+        const willExpand = container.classList.contains("collapsed");
+        container.classList.toggle("collapsed", !willExpand);
+        header.classList.toggle("collapsed", !willExpand);
+        if (willExpand) {
+            this.taskDateGroupCollapsed.delete(key);
+        } else {
+            this.taskDateGroupCollapsed.add(key);
+        }
     }
 
     async reorderProjects(draggedProject: string, targetProject: string) {
