@@ -9697,3 +9697,8 @@ body:has(.dida-task-details-popup) .menu {
 .dida-time-block-task.is-completed {
     opacity: 0.6;
 }
+
+/* 日视图（时间段视图）：当前时间指示线改为红色 */
+.dida-time-block-now-line {
+    background: var(--color-red, #e5534b);
+}
