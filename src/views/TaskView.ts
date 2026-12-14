@@ -46,11 +46,32 @@ export class TaskView extends ItemView {
     calendarCompletedError: string;
     taskDetailsPopup: TaskDetailsPopup | null = null;
     taskContextMenu: TaskContextMenu | null = null;
+    /** 详情浮层当前对应的任务（重建后按它重新挂载，实现「刷新而不是关闭」）。 */
+    private taskDetailsTask: DidaTask | null = null;
+    private taskDetailsTab = "task-tab";
+    private parkedTaskDetails: {
+        task: DidaTask;
+        tab: string;
+        completedInfo: boolean;
+        viewMode: string;
+        taskStatusFilter: "active" | "completed";
+    } | null = null;
+    /** 列表重建后短暂忽略程序化滚动，避免滚动补偿把右键菜单关掉。 */
+    private overlayReflowGraceUntil = 0;
     private lastPopupClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
     private taskListScrollTop = 0;
     private taskListScrollHost: HTMLElement | null = null;
     private taskListRenderGeneration = 0;
     private activeTaskListRenders = 0;
+    /** 打开的二级菜单数（详情里的优先级 / 清单原生菜单、行右键菜单）：期间暂停列表重建。 */
+    private secondaryOverlayCount = 0;
+    /** 二级菜单打开期间被推迟的重建请求（多次合并为一次）。 */
+    private pendingTaskListRender: { preserveSearch?: boolean; preserveScroll?: boolean } | null = null;
+    private selectedTaskKeys = new Set<string>();
+    private taskSelectionMode = false;
+    private selectionAnchorKey: string | null = null;
+    private lastRenderedTaskRowKeys: string[] = [];
+    private suppressSelectionClickUntil = 0;
     pomodoroInterval: number | null;
     pomodoroTargetEndAt: number | null;
     pomodoroAudioContext: AudioContext | null;
@@ -138,6 +159,18 @@ export class TaskView extends ItemView {
                 });
             }
         }, 300);
+
+        // Esc 退出多选；有弹窗 / 菜单打开时让它们先消费 Esc。
+        // （Node 测试环境没有 document / registerDomEvent，跳过绑定）
+        if (typeof document !== "undefined" && typeof (this as any).registerDomEvent === "function") {
+            this.registerDomEvent(document, "keydown", (event: KeyboardEvent) => {
+                if (event.key !== "Escape") return;
+                if (!this.selectedTaskKeys.size && !this.taskSelectionMode) return;
+                if (document.querySelector(".modal-container, .menu, .dida-calendar-popup")) return;
+                event.stopPropagation();
+                this.exitTaskSelection();
+            });
+        }
     }
 
     resolveTaskOriginalIndex(task: { id?: string; didaId?: string | null; originalIndex?: number }) {
@@ -180,13 +213,19 @@ export class TaskView extends ItemView {
         if (!taskKey) return;
         const childTasks = this.getTaskChildTasks(task);
         if (childTasks.length === 0) return;
-        const nextCollapsed = !resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
+        const states = this.plugin.settings.childTaskCollapsedStates || {};
+        const hasExplicitState = Object.prototype.hasOwnProperty.call(states, taskKey);
+        const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, states);
+        // 有筛选时列表会强制展开匹配项（即使没有显式状态）；此时按钮要基于「眼下看到的样子」取反，
+        // 否则第一次点击看起来毫无效果。
+        const forcedExpanded = !hasExplicitState && this.viewMode === "task" && this.hasActiveTaskFilter();
+        const visibleExpanded = !collapsed || forcedExpanded;
         this.plugin.settings.childTaskCollapsedStates = {
-            ...(this.plugin.settings.childTaskCollapsedStates || {}),
-            [taskKey]: nextCollapsed
+            ...states,
+            [taskKey]: visibleExpanded
         };
         await this.plugin.saveSettings();
-        this.renderTaskList({ preserveSearch: true });
+        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
     }
 
     private renderChildCountControl(element: HTMLElement, completedCount: number, totalCount: number, collapsed: boolean, interactive: boolean) {
@@ -1516,8 +1555,10 @@ export class TaskView extends ItemView {
             this.closeTaskDetailsPopup();
             return;
         }
-
+        // 同 toggleTaskDetails：先建浮层（内部 close 会清 taskDetailsTask）再记任务。
         const popup = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
+        this.taskDetailsTask = task;
+        this.taskDetailsTab = "task-tab";
         const fields = [
             {
                 label: this.t("taskView.details.completedAt"),
@@ -1964,6 +2005,7 @@ export class TaskView extends ItemView {
         const list = container.createDiv("dida-completed-inline-list");
         tasks.forEach((task) => {
             const item = list.createDiv("dida-task-item dida-completed-task-item");
+            item.setAttribute("data-task-id", task.id);
             const mainRow = item.createDiv("dida-task-main-row");
             const leftContent = mainRow.createDiv("dida-task-left-content");
             const checkbox = leftContent.createEl("input", { type: "checkbox" });
@@ -2189,16 +2231,29 @@ export class TaskView extends ItemView {
         if (depth > 0) taskItem.addClass("dida-task-tree-child");
         taskItem.setAttribute("data-task-id", task.id);
         taskItem.setAttribute("data-task-depth", String(depth));
+        if (taskKey) {
+            taskItem.setAttribute("data-task-key", taskKey);
+            if (this.selectedTaskKeys.has(taskKey)) taskItem.addClass("is-task-selected");
+            this.lastRenderedTaskRowKeys.push(taskKey);
+        }
         const visualDepth = Math.min(depth, 8);
         taskItem.style.setProperty("--dida-task-depth", String(visualDepth));
         taskItem.style.paddingLeft = `${visualDepth * 18}px`;
-        taskItem.setAttribute("draggable", "true");
+        // 手机端行不可拖动（长按改为进入多选），桌面端保留拖拽排序 / 拖入编辑器。
+        if (!Platform.isMobile) taskItem.setAttribute("draggable", "true");
         taskItem.addEventListener("contextmenu", (event) => {
             if (event.target instanceof Element && event.target.closest("input, textarea, button")) return;
             event.preventDefault();
             event.stopPropagation();
+            if (Platform.isMobile) {
+                // 长按 = 进入多选；吞掉长按后续的合成 click，避免刚选中的行又被取消。
+                this.suppressSelectionClickUntil = Date.now() + 400;
+                this.enterTaskSelectionFromRow(task);
+                return;
+            }
             this.openTaskContextMenu(task, taskItem, event);
         });
+        taskItem.addEventListener("click", (event) => this.handleTaskRowSelectionClick(event, task), true);
         taskItem.addEventListener("dragstart", (e) => {
             e.stopPropagation();
             taskItem.classList.add("dragging");
@@ -2249,6 +2304,10 @@ export class TaskView extends ItemView {
         const leftContent = mainRow.createDiv("dida-task-left-content");
         const rightButtons = mainRow.createDiv("dida-task-right-buttons");
 
+        // 多选模式下替代完成勾选框（仿滴答原版：未选为空圈，选中为蓝色勾）。
+        const selectMarker = leftContent.createSpan({ cls: "dida-task-select-marker" });
+        setIconElement(selectMarker, "check");
+
         const checkbox = leftContent.createEl("input", { type: "checkbox" });
         checkbox.checked = task.status === 2;
         this.applyPriorityClass(checkbox, task.priority || 0);
@@ -2290,8 +2349,12 @@ export class TaskView extends ItemView {
                         const d = new Date(task.dueDate);
                         dueStr = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
                     }
-                    if (startStr && dueStr) reminderInfo = startStr + "～" + dueStr;
-                    else if (startStr) reminderInfo = startStr;
+                    if (startStr && dueStr) {
+                        // 同步回来的单点时间 start == due 只显示一个时刻。
+                        const startMs = new Date(task.startDate).getTime();
+                        const dueMs = new Date(task.dueDate).getTime();
+                        reminderInfo = startMs === dueMs ? dueStr : startStr + "～" + dueStr;
+                    } else if (startStr) reminderInfo = startStr;
                     else if (dueStr) reminderInfo = dueStr;
                 }
             }
@@ -2334,9 +2397,10 @@ export class TaskView extends ItemView {
         this.updateTaskRowChildCount(taskItem, task);
         this.renderTaskTagChips(taskItem, task);
 
-        const dateSpan = rightButtons.createEl("span", { cls: "dida-task-due-date" });
+        // 无日期的任务不显示日期按钮，避免每行右侧多出一个“点击设置开始时间”的图标
         const rowDateValue = task.dueDate || task.startDate;
         if (rowDateValue) {
+            const dateSpan = rightButtons.createEl("span", { cls: "dida-task-due-date" });
             try {
                 dateSpan.textContent = this.formatTaskRowScheduleLabel(task);
                 const dateState = this.getTaskRowDateState(task);
@@ -2345,24 +2409,21 @@ export class TaskView extends ItemView {
             } catch (e) {
                 dateSpan.textContent = "";
             }
-        } else {
-            setIconElement(dateSpan, "calendar-x");
-            dateSpan.classList.add("no-date");
-        }
 
-        dateSpan.addClass("dida-clickable-date");
-        dateSpan.setAttribute("aria-label", this.t("taskView.setStartTime"));
-        dateSpan.onclick = (e) => {
-            e.stopPropagation();
-            const idx = this.resolveTaskOriginalIndex(task);
-            if (idx === -1) {
-                new Notice(this.t("taskView.notFoundTime"));
-                return;
-            }
-            new DatePickerModal(this.app, task.startDate || task.dueDate || null, async (value) => {
-                await this.updateTaskSchedule(idx, value);
-            }, e.currentTarget as HTMLElement, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
-        };
+            dateSpan.addClass("dida-clickable-date");
+            dateSpan.setAttribute("aria-label", this.t("taskView.setStartTime"));
+            dateSpan.onclick = (e) => {
+                e.stopPropagation();
+                const idx = this.resolveTaskOriginalIndex(task);
+                if (idx === -1) {
+                    new Notice(this.t("taskView.notFoundTime"));
+                    return;
+                }
+                new DatePickerModal(this.app, task.startDate || task.dueDate || null, async (value) => {
+                    await this.updateTaskSchedule(idx, value);
+                }, e.currentTarget as HTMLElement, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
+            };
+        }
 
         const deleteBtn = rightButtons.createEl("button", { cls: "dida-task-delete" });
         setIconElement(deleteBtn, "x");
@@ -2405,8 +2466,13 @@ export class TaskView extends ItemView {
             taskItem.addClass("dida-task-filter-context");
         }
 
-        const collapsed = resolveDidaTaskCollapsedState(task, children.length, this.plugin.settings.childTaskCollapsedStates);
-        const shouldExpandChildren = !collapsed || (!!taskKey && !!forceExpandedTaskKeys?.has(taskKey));
+        const collapsedStates = this.plugin.settings.childTaskCollapsedStates || {};
+        const collapsed = resolveDidaTaskCollapsedState(task, children.length, collapsedStates);
+        // 筛选时的强制展开只针对用户没有手动收起的任务：手动收起后即便筛选匹配到子任务也保持收起。
+        const explicitlyCollapsed = !!taskKey
+            && Object.prototype.hasOwnProperty.call(collapsedStates, taskKey)
+            && collapsedStates[taskKey] === true;
+        const shouldExpandChildren = !collapsed || (!explicitlyCollapsed && !!taskKey && !!forceExpandedTaskKeys?.has(taskKey));
         if (!shouldExpandChildren) return;
 
         for (const child of children) {
@@ -2415,6 +2481,12 @@ export class TaskView extends ItemView {
     }
 
     async renderTaskList(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
+        // 二级菜单（优先级 / 清单 / 右键菜单）打开期间不重建列表：菜单挂在浮层/行上，
+        // 重建会让详情与菜单脱节（菜单还指着旧状态，浮层已经刷新）。先排队，全部关闭后合并刷新一次。
+        if (this.secondaryOverlayCount > 0) {
+            this.pendingTaskListRender = options;
+            return;
+        }
         // 列表重建会把滚动容器清空，scrollTop 会被夹回 0（完成/同步等原地刷新会让视角跳回顶部）。
         // 同步期间刷新会连续交叠触发，若每次都现读 scrollTop，后一次会读到前一次重建中的 0 并把它恢复回去；
         // 因此改用滚动事件持续记录位置，重建期间的滚动事件（被夹回 0）忽略。
@@ -2430,9 +2502,11 @@ export class TaskView extends ItemView {
         const preserveScroll = options.preserveScroll === true && !!scrollHost;
         const previousScrollTop = preserveScroll ? this.taskListScrollTop : 0;
         this.activeTaskListRenders++;
+        this.parkTaskDetailsForRender();
         try {
             await this.renderTaskListContent(options);
         } finally {
+            this.pruneTaskSelection();
             if (preserveScroll && scrollHost) {
                 scrollHost.scrollTop = previousScrollTop;
                 this.taskListScrollTop = previousScrollTop;
@@ -2445,15 +2519,22 @@ export class TaskView extends ItemView {
             } else {
                 this.taskListScrollTop = 0;
             }
+            // 程序化滚动（scrollTop 归位）会触发 scroll 事件，稍后到达；
+            // 给右键菜单一个短暂宽限，避免同步刷新的滚动补偿把它关掉。
+            this.overlayReflowGraceUntil = Date.now() + 250;
+            this.restoreTaskDetailsAfterRender();
+            this.closeOrphanedTaskContextMenu();
             this.activeTaskListRenders--;
         }
     }
 
     private async renderTaskListContent(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
         this.closeTaskDetailsPopup();
-        this.closeTaskContextMenu();
+        // 右键菜单不随重建关闭：它是 body 级浮层、动作按任务 id 解析，
+        // 同步刷新后应保持打开（锚点行动作会经 findTaskRowElement 重新定位）。
         this.closeComposerMenu();
         this.closeComposerTagMenu();
+        this.lastRenderedTaskRowKeys = [];
         const container = this.containerEl.children[1];
         let taskListContainer: HTMLElement;
 
@@ -3890,6 +3971,7 @@ export class TaskView extends ItemView {
 
     renderCalendarTaskChip(container: HTMLElement, task: DidaTask, completed: boolean) {
         const chip = container.createDiv(completed ? "dida-calendar-task-chip is-completed" : "dida-calendar-task-chip");
+        chip.setAttribute("data-task-id", task.id);
         chip.setCssStyles({ backgroundColor: completed ? "" : this.getTaskColor(task) });
         if (task.parentId) chip.addClass("is-subtask");
         chip.setAttribute("aria-label", this.getTaskPathLabel(task));
@@ -4792,6 +4874,282 @@ export class TaskView extends ItemView {
         await this.plugin.deleteTask(index);
     }
 
+    private enterTaskSelectionFromRow(task: DidaTask) {
+        const taskKey = getDidaTaskTreeKey(task);
+        if (!taskKey) return;
+        this.taskSelectionMode = true;
+        this.selectedTaskKeys.add(taskKey);
+        this.selectionAnchorKey = taskKey;
+        this.syncTaskSelectionUI();
+    }
+
+    private handleTaskRowSelectionClick(event: MouseEvent, task: DidaTask) {
+        const taskKey = getDidaTaskTreeKey(task);
+        if (!taskKey) return;
+        const modifier = event.ctrlKey || event.metaKey || event.shiftKey;
+        if (!this.taskSelectionMode && !modifier) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (Date.now() < this.suppressSelectionClickUntil) return;
+        if (event.shiftKey && this.selectionAnchorKey && this.selectionAnchorKey !== taskKey) {
+            const from = this.lastRenderedTaskRowKeys.indexOf(this.selectionAnchorKey);
+            const to = this.lastRenderedTaskRowKeys.indexOf(taskKey);
+            if (from !== -1 && to !== -1) {
+                const start = Math.min(from, to);
+                const end = Math.max(from, to);
+                for (let i = start; i <= end; i++) this.selectedTaskKeys.add(this.lastRenderedTaskRowKeys[i]);
+                this.syncTaskSelectionUI();
+                return;
+            }
+        }
+        if (this.selectedTaskKeys.has(taskKey)) {
+            this.selectedTaskKeys.delete(taskKey);
+        } else {
+            this.selectedTaskKeys.add(taskKey);
+            this.selectionAnchorKey = taskKey;
+        }
+        if (!this.selectedTaskKeys.size) {
+            this.taskSelectionMode = false;
+            this.selectionAnchorKey = null;
+        }
+        this.syncTaskSelectionUI();
+    }
+
+    private getSelectedTasksInRowOrder(): DidaTask[] {
+        if (!this.selectedTaskKeys.size || !this.lastRenderedTaskRowKeys.length) return [];
+        const taskByKey = this.buildTaskKeyMap();
+        const tasks: DidaTask[] = [];
+        const seen = new Set<string>();
+        for (const key of this.lastRenderedTaskRowKeys) {
+            if (!this.selectedTaskKeys.has(key) || seen.has(key)) continue;
+            const task = taskByKey.get(key);
+            if (!task) continue;
+            seen.add(key);
+            tasks.push(task);
+        }
+        return tasks;
+    }
+
+    private exitTaskSelection() {
+        this.selectedTaskKeys.clear();
+        this.taskSelectionMode = false;
+        this.selectionAnchorKey = null;
+        this.syncTaskSelectionUI();
+    }
+
+    private pruneTaskSelection() {
+        const available = new Set(this.lastRenderedTaskRowKeys);
+        for (const key of Array.from(this.selectedTaskKeys)) {
+            if (!available.has(key)) this.selectedTaskKeys.delete(key);
+        }
+        if (!this.selectedTaskKeys.size) {
+            this.taskSelectionMode = false;
+            this.selectionAnchorKey = null;
+        }
+        this.syncTaskSelectionUI();
+    }
+
+    private syncTaskSelectionUI() {
+        this.containerEl.querySelectorAll<HTMLElement>(".dida-task-item[data-task-key]").forEach((row) => {
+            const key = row.getAttribute("data-task-key") || "";
+            row.classList.toggle("is-task-selected", !!key && this.selectedTaskKeys.has(key));
+            row.classList.toggle("is-task-selectable", this.taskSelectionMode);
+        });
+        this.renderTaskSelectionBar();
+    }
+
+    private renderTaskSelectionBar() {
+        const host = this.containerEl.children[1] as HTMLElement | null;
+        if (!host) return;
+        const visible = this.taskSelectionMode || this.selectedTaskKeys.size > 0;
+        let header = host.querySelector<HTMLElement>(":scope > .dida-task-selection-header");
+        let bar = host.querySelector<HTMLElement>(":scope > .dida-task-selection-bar");
+        host.classList.toggle("is-task-selecting", visible);
+        if (!visible) {
+            header?.remove();
+            bar?.remove();
+            return;
+        }
+
+        // 顶部：返回箭头 + 「选中 N 项」，多选期间顶替常规视图标题栏（仿滴答原版）。
+        if (!header) {
+            header = host.createDiv("dida-task-selection-header");
+            host.prepend(header);
+        }
+        header.empty();
+        const backBtn = header.createEl("button", { cls: "dida-task-selection-back" });
+        setIconElement(backBtn, "arrow-left");
+        backBtn.setAttribute("aria-label", this.t("taskView.selectionExit"));
+        backBtn.onclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            this.exitTaskSelection();
+        };
+        const countLabel = header.createDiv("dida-task-selection-count");
+        countLabel.setText(this.t("taskView.selectionCount", { count: this.selectedTaskKeys.size }));
+        const cancelBtn = header.createEl("button", { cls: "dida-task-selection-cancel" });
+        cancelBtn.setText(this.t("common.cancel"));
+        cancelBtn.onclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            this.exitTaskSelection();
+        };
+
+        // 底部：左侧「全选」，右侧日期 / 移动 / 删除 / 更多（更多里放完成与优先级）。
+        if (!bar) {
+            bar = host.createDiv("dida-task-selection-bar");
+        }
+        bar.empty();
+        const selectAllBtn = bar.createEl("button", { cls: "dida-task-selection-text" });
+        selectAllBtn.setText(this.t("taskView.selectionSelectAll"));
+        selectAllBtn.onclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            this.selectAllRenderedTasks();
+        };
+        const addIconAction = (icon: string, label: string, onClick: (event: MouseEvent) => void, extraClass?: string) => {
+            const btn = (bar as HTMLElement).createEl("button", { cls: "dida-task-selection-icon" });
+            if (extraClass) btn.addClass(extraClass);
+            setIconElement(btn, icon);
+            btn.setAttribute("aria-label", label);
+            btn.onclick = (event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                onClick(event);
+            };
+        };
+        addIconAction("calendar", this.t("taskView.selectionSetDate"), (event) => this.setSelectedTasksSchedule(event));
+        addIconAction("arrow-right", this.t("taskView.selectionMove"), (event) => this.moveSelectedTasks(event));
+        addIconAction("trash-2", this.t("taskView.selectionDelete"), () => this.deleteSelectedTasks(), "is-danger");
+        addIconAction("more-vertical", this.t("taskView.moreActions"), (event) => this.openSelectionMoreMenu(event));
+    }
+
+    private openSelectionMoreMenu(event: MouseEvent) {
+        const tasks = this.getSelectedTasksInRowOrder();
+        if (!tasks.length) return;
+        const allCompleted = tasks.every((task) => task.status === 2);
+        const commonPriority = tasks.every((task) => (task.priority || 0) === (tasks[0].priority || 0))
+            ? (tasks[0].priority || 0)
+            : null;
+        const menu = new Menu();
+        menu.addItem((item) => item
+            .setTitle(allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"))
+            .setIcon(allCompleted ? "circle" : "check-circle")
+            .onClick(() => { void this.toggleSelectedTasksCompletion(); }));
+        menu.addSeparator();
+        menu.addItem((item) => item.setTitle(this.t("taskView.priorityLabel")).setIsLabel(true));
+        const priorityOptions: Array<{ label: string; value: number }> = [
+            { label: this.t("taskView.priorityHigh"), value: 5 },
+            { label: this.t("taskView.priorityMedium"), value: 3 },
+            { label: this.t("taskView.priorityLow"), value: 1 },
+            { label: this.t("taskView.priorityNone"), value: 0 }
+        ];
+        for (const option of priorityOptions) {
+            menu.addItem((item) => item
+                .setTitle(option.label)
+                .setIcon("flag")
+                .setChecked(commonPriority === option.value)
+                .onClick(async () => {
+                    const targets = this.getSelectedTasksInRowOrder();
+                    this.exitTaskSelection();
+                    for (const task of targets) {
+                        const index = this.resolveTaskOriginalIndex(task);
+                        if (index === -1) continue;
+                        await this.setTaskPriority(index, option.value);
+                    }
+                }));
+        }
+        menu.showAtMouseEvent(event);
+    }
+
+    private selectAllRenderedTasks() {
+        for (const key of this.lastRenderedTaskRowKeys) this.selectedTaskKeys.add(key);
+        this.taskSelectionMode = true;
+        this.syncTaskSelectionUI();
+    }
+
+    private async toggleSelectedTasksCompletion() {
+        const tasks = this.getSelectedTasksInRowOrder();
+        if (!tasks.length) return;
+        const completeTarget = tasks.some((task) => task.status !== 2);
+        this.exitTaskSelection();
+        for (const task of tasks) {
+            const index = this.resolveTaskOriginalIndex(task);
+            if (index === -1) continue;
+            const current = (this.plugin.settings.tasks || [])[index];
+            if (!current) continue;
+            // 勾选父任务会级联改子任务状态，已达标的不再反向切换。
+            if ((current.status === 2) === completeTarget) continue;
+            await this.plugin.toggleTask(index);
+        }
+        await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+    }
+
+    private setSelectedTasksSchedule(event: MouseEvent) {
+        const tasks = this.getSelectedTasksInRowOrder();
+        if (!tasks.length) return;
+        const anchorTask = tasks.find((task) => !!(task.dueDate || task.startDate)) || tasks[0];
+        const anchorIndex = this.resolveTaskOriginalIndex(anchorTask);
+        new DatePickerModal(
+            this.app,
+            anchorTask.dueDate || anchorTask.startDate || null,
+            async (value) => {
+                const targets = this.getSelectedTasksInRowOrder();
+                this.exitTaskSelection();
+                for (const task of targets) {
+                    const index = this.resolveTaskOriginalIndex(task);
+                    if (index === -1) continue;
+                    await this.updateTaskSchedule(index, value);
+                }
+            },
+            event.currentTarget as HTMLElement,
+            this.plugin,
+            anchorIndex === -1 ? null : anchorIndex,
+            { popupClass: "dida-sidebar-date-popup" }
+        ).open();
+    }
+
+    private moveSelectedTasks(event: MouseEvent) {
+        const tasks = this.getSelectedTasksInRowOrder();
+        if (!tasks.length) return;
+        const menu = new Menu();
+        for (const project of this.plugin.getAvailableProjectConfigs()) {
+            menu.addItem((item) => item.setTitle(this.plugin.getProjectDisplayName(project.name)).onClick(async () => {
+                const targets = this.getSelectedTasksInRowOrder();
+                this.exitTaskSelection();
+                for (const task of targets) {
+                    try {
+                        await this.plugin.moveTaskToProject(task, project.id);
+                    } catch (error: any) {
+                        new Notice(error?.message || this.t("taskView.moveFailed"));
+                    }
+                }
+                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            }));
+        }
+        menu.showAtMouseEvent(event);
+    }
+
+    private deleteSelectedTasks() {
+        const tasks = this.getSelectedTasksInRowOrder();
+        if (!tasks.length) return;
+        new DeleteConfirmModal(this.containerEl, {
+            message: this.t("taskView.selectionDeleteConfirm", { count: tasks.length }),
+            cancelLabel: this.t("common.cancel"),
+            confirmLabel: this.t("common.delete"),
+            onConfirm: async () => {
+                const targets = this.getSelectedTasksInRowOrder();
+                this.exitTaskSelection();
+                for (const task of targets) {
+                    const index = this.resolveTaskOriginalIndex(task);
+                    if (index === -1) continue;
+                    await this.plugin.deleteTask(index);
+                }
+                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            }
+        }).open();
+    }
+
     toggleProjectCollapse(header: HTMLElement, container: HTMLElement, projectName: string) {
         if (container.classList.contains("collapsed")) {
             container.classList.remove("collapsed");
@@ -4871,7 +5229,14 @@ export class TaskView extends ItemView {
         this.closeTaskContextMenu();
         const menu = new TaskContextMenu(this, task, taskItem);
         this.taskContextMenu = menu;
-        menu.openAt(event);
+        // 菜单打开期间同步刷新只排队（见 renderTaskList 顶部）；关闭路径统一走 close() → onMenuClosed。
+        this.beginSecondaryOverlay();
+        try {
+            menu.openAt(event);
+        } catch (error) {
+            this.closeTaskContextMenu();
+            throw error;
+        }
     }
 
     openComposerMenu(
@@ -4938,18 +5303,116 @@ export class TaskView extends ItemView {
     private closeTaskDetailsPopup() {
         const popup = this.taskDetailsPopup;
         this.taskDetailsPopup = null;
+        this.taskDetailsTask = null;
         popup?.close();
+    }
+
+    /** 重建列表前记住打开的详情浮层（重建会把锚点行替换掉，浮层必须先关后挂）。 */
+    private parkTaskDetailsForRender(): void {
+        if (this.parkedTaskDetails) return;
+        const popup = this.taskDetailsPopup;
+        const task = this.taskDetailsTask;
+        if (!popup || !task) return;
+        this.parkedTaskDetails = {
+            task,
+            tab: this.taskDetailsTab,
+            completedInfo: popup.el.classList.contains("dida-completed-task-details"),
+            viewMode: this.viewMode,
+            taskStatusFilter: this.taskStatusFilter
+        };
+    }
+
+    /** 重建完成后把详情浮层挂到新行上（刷新而不是关闭）；行不在了（被筛掉/删除/切视图）就维持关闭。 */
+    private restoreTaskDetailsAfterRender(): void {
+        const parked = this.parkedTaskDetails;
+        this.parkedTaskDetails = null;
+        if (!parked) return;
+        if (this.taskDetailsPopup) return;
+        if (parked.viewMode !== this.viewMode || parked.taskStatusFilter !== this.taskStatusFilter) return;
+        const anchor = this.findTaskRowElement(parked.task);
+        if (!anchor) return;
+        if (parked.completedInfo) this.toggleCompletedTaskDetails(anchor, parked.task);
+        else this.toggleTaskDetails(anchor, parked.task, parked.tab);
+    }
+
+    /** 任务被远端删除 / 放弃（或被当前筛选排除）后列表里没有它的行，保留的菜单就失去了对象，关掉。 */
+    private closeOrphanedTaskContextMenu(): void {
+        const menu = this.taskContextMenu;
+        if (!menu) return;
+        if (this.findTaskRowElement(menu.getTask())) return;
+        this.closeTaskContextMenu();
+    }
+
+    /** 按任务找当前渲染出来的行/时间块/日历条目（右键菜单锚点、详情浮层恢复共用）。 */
+    findTaskRowElement(task: DidaTask | null | undefined): HTMLElement | null {
+        if (!task) return null;
+        const host = this.containerEl?.children?.[1] as HTMLElement | null;
+        if (!host) return null;
+        const key = getDidaTaskTreeKey(task);
+        if (key) {
+            const row = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-key]"))
+                .find((el) => el.getAttribute("data-task-key") === key);
+            if (row) return row;
+        }
+        if (task.id) {
+            const row = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-id]"))
+                .find((el) => el.getAttribute("data-task-id") === task.id);
+            if (row) return row;
+            const anyEl = Array.from(host.querySelectorAll<HTMLElement>("[data-task-id]"))
+                .find((el) => el.getAttribute("data-task-id") === task.id);
+            if (anyEl) return anyEl;
+        }
+        return null;
+    }
+
+    /** 重建期间以及补偿滚动的短窗口内，右键菜单忽略 scroll（不把自己关掉）。 */
+    shouldIgnoreOverlayScroll(): boolean {
+        return this.activeTaskListRenders > 0 || Date.now() < this.overlayReflowGraceUntil;
+    }
+
+    /** 二级菜单（详情页优先级 / 清单菜单、行右键菜单）打开：期间同步刷新只排队。 */
+    beginSecondaryOverlay(): void {
+        this.secondaryOverlayCount++;
+    }
+
+    /** 二级菜单关闭：全部关完后把排队的重建合并执行一次。 */
+    endSecondaryOverlay(): void {
+        if (this.secondaryOverlayCount > 0) this.secondaryOverlayCount--;
+        this.flushPendingTaskListRender();
+    }
+
+    private flushPendingTaskListRender(): void {
+        if (this.secondaryOverlayCount > 0) return;
+        const options = this.pendingTaskListRender;
+        if (!options) return;
+        this.pendingTaskListRender = null;
+        // 等菜单关闭调用栈（遮罩清理、焦点恢复）走完再重建；
+        // 期间若已有新的重建执行过（如菜单动作自身触发的渲染），这次合并刷新就不用了。
+        const generation = this.taskListRenderGeneration;
+        window.setTimeout(() => {
+            if (this.taskListRenderGeneration !== generation) return;
+            if (this.secondaryOverlayCount > 0) {
+                this.pendingTaskListRender = options;
+                return;
+            }
+            void this.renderTaskList(options);
+        }, 0);
     }
 
     private openTaskDetailsPopup(anchor: HTMLElement, extraClass: string = ""): TaskDetailsPopup {
         this.closeTaskDetailsPopup();
-        const popup = new TaskDetailsPopup(anchor, {
+        // 构造函数末尾的 reposition() 可能判定锚点已脱离 DOM 而立即自关（onDismiss 会先于赋值执行），
+        // 不能直接在回调里引用尚未初始化的 popup；自关时也不要把已关闭的浮层登记为当前浮层。
+        let popup: TaskDetailsPopup | null = null;
+        let dismissed = false;
+        popup = new TaskDetailsPopup(anchor, {
             extraClass,
             onDismiss: () => {
+                dismissed = true;
                 if (this.taskDetailsPopup === popup) this.taskDetailsPopup = null;
             }
         });
-        this.taskDetailsPopup = popup;
+        this.taskDetailsPopup = dismissed ? null : popup;
         return popup;
     }
 
@@ -4962,8 +5425,11 @@ export class TaskView extends ItemView {
         const taskIndex = this.resolveTaskOriginalIndex(task);
         const currentTask = taskIndex !== -1 ? this.plugin.settings.tasks[taskIndex] : null;
         if (!currentTask) return;
-
+        // openTaskDetailsPopup 内部会先 closeTaskDetailsPopup()（把 taskDetailsTask 置空），
+        // 所以必须先建浮层再记任务，否则 park/restore 永远拿到 task=null 而放弃恢复。
         const popup = this.openTaskDetailsPopup(taskItem);
+        this.taskDetailsTask = currentTask;
+        this.taskDetailsTab = tab;
         const panel = new TaskDetailsPanel({
             app: this.app,
             plugin: this.plugin,
@@ -4986,7 +5452,13 @@ export class TaskView extends ItemView {
             },
             onProjectChanged: () => this.renderTaskList(),
             onScheduleChange: (index, value) => this.updateTaskSchedule(index, value),
-            onRequestClose: () => this.closeTaskDetailsPopup()
+            onRequestClose: () => this.closeTaskDetailsPopup(),
+            onMenuOpen: () => this.beginSecondaryOverlay(),
+            onMenuClose: () => this.endSecondaryOverlay(),
+            onMoreActions: (event) => {
+                this.closeTaskDetailsPopup();
+                this.openTaskContextMenu(currentTask, taskItem, event);
+            }
         });
         popup.setFlushHandler(() => panel.flush());
         popup.reposition();
@@ -5439,8 +5911,10 @@ export class TaskView extends ItemView {
             const collapsed = resolveDidaTaskCollapsedState(task, childTasks.length, this.plugin.settings.childTaskCollapsedStates);
             this.renderChildCountControl(span, completedChilds, childTasks.length, collapsed, true);
             span.setAttribute("aria-label", collapsed ? this.t("taskView.expandSubtasks") : this.t("taskView.collapseSubtasks"));
+            span.onmousedown = (event) => event.stopPropagation();
             span.onclick = async (event) => {
                 event.stopPropagation();
+                event.preventDefault();
                 await this.toggleTaskChildrenCollapsed(task);
             };
             span.setAttribute("aria-expanded", collapsed ? "false" : "true");
@@ -5522,6 +5996,7 @@ export class TaskView extends ItemView {
 
     _enableTaskDragToMarkdown(element: HTMLElement, task: DidaTask) {
         if (!element || !task) return;
+        if (Platform.isMobile) return;
         if (!task.didaId) return;
         if (element.dataset && element.dataset.didaDragBound === "1") return;
         element.setAttribute("draggable", "true");

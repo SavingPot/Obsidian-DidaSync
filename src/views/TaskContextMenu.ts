@@ -1,4 +1,4 @@
-import { Notice } from "obsidian";
+import { Notice, Platform } from "obsidian";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
@@ -29,6 +29,31 @@ export class TaskContextMenu extends TaskMenuBase {
 
     private t(key: MessageKey, params?: MessageParams): string {
         return this.view.plugin.t(key, params);
+    }
+
+    /** 同步刷新重建列表期间的滚动补偿不应关闭菜单。 */
+    protected shouldIgnoreScrollEvent(): boolean {
+        return this.view.shouldIgnoreOverlayScroll();
+    }
+
+    /** 关闭时释放「菜单打开期间暂停重建」的计数；close() 可能被多条路径重入，只算一次。 */
+    private releasedOverlay = false;
+    protected onMenuClosed(): void {
+        if (this.releasedOverlay) return;
+        this.releasedOverlay = true;
+        this.view.endSecondaryOverlay();
+    }
+
+    /** 菜单对应的任务（宿主在重建后据此判断任务是否还在列表里）。 */
+    getTask(): DidaTask {
+        return this.task;
+    }
+
+    /** 行的 DOM 会被同步刷新重建；动作里用锚点前先重新定位到当前行。 */
+    private resolveTaskItem(): HTMLElement {
+        const live = this.view.findTaskRowElement(this.task);
+        if (live) this.taskItem = live;
+        return this.taskItem;
     }
 
     openAt(event: MouseEvent): void {
@@ -89,8 +114,33 @@ export class TaskContextMenu extends TaskMenuBase {
             onClick: () => this.deleteTask()
         });
 
-        this.placeAtPoint(root, event.clientX, event.clientY);
+        // 手机端：作为覆盖输入框（新建任务条）的全宽面板展开，并压一层黑色遮罩；
+        // 桌面端仍贴着点击位置。
+        if (Platform.isMobile) {
+            this.placeOverComposer(root);
+            this.enableMobileBackdrop();
+        } else {
+            this.placeAtPoint(root, event.clientX, event.clientY);
+        }
         this.activateRoot(root);
+    }
+
+    /** 手机端面板：顶部对齐新建任务输入条并覆盖它，宽度铺满内容区。 */
+    private placeOverComposer(root: HTMLElement): void {
+        root.addClass("is-mobile-sheet");
+        const host = this.view.containerEl?.children?.[1] as HTMLElement | null;
+        const anchor = host?.querySelector<HTMLElement>(".dida-task-filter-bar")
+            || (this.taskItem.closest(".dida-task-list") as HTMLElement | null)
+            || this.taskItem;
+        const rect = anchor.getBoundingClientRect();
+        const margin = 8;
+        const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
+        const left = Math.min(Math.max(margin, rect.left), window.innerWidth - margin - width);
+        const top = Math.max(margin, rect.top);
+        root.style.left = `${left}px`;
+        root.style.top = `${top}px`;
+        root.style.width = `${width}px`;
+        root.style.maxHeight = `${Math.max(200, window.innerHeight - top - margin)}px`;
     }
 
     // ---------------------------------------------------------------- sections
@@ -219,7 +269,7 @@ export class TaskContextMenu extends TaskMenuBase {
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
-        // 用仍在 DOM 里的任务行做锚点；菜单按钮即将被移除。
+        // 用仍在 DOM 里的任务行做锚点；菜单按钮即将被移除。行可能已被同步刷新重建，需重新定位。
         new DatePickerModal(
             this.view.app,
             this.task.startDate || this.task.dueDate || null,
@@ -228,7 +278,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 if (liveIndex === -1) return;
                 await this.view.updateTaskSchedule(liveIndex, value);
             },
-            this.taskItem,
+            this.resolveTaskItem(),
             this.view.plugin,
             index,
             { popupClass: "dida-sidebar-date-popup" }
@@ -250,7 +300,7 @@ export class TaskContextMenu extends TaskMenuBase {
         this.close();
         const projectId = parentTask.projectId || "inbox";
         const projectName = parentTask.projectName || this.view.plugin.getProjectDisplayName(INBOX_PROJECT_NAME);
-        void this.view.showAddTaskModal(projectName, projectId, this.taskItem, new Date(), {
+        void this.view.showAddTaskModal(projectName, projectId, this.resolveTaskItem(), new Date(), {
             heading: this.t("taskContextMenu.addSubtask"),
             onCreated: async (created: DidaTask) => {
                 try {

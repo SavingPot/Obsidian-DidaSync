@@ -45,8 +45,11 @@ export class TaskDetailsPopup {
             if (!target) return;
             if (popup.contains(target) || anchor === target || anchor.contains(target)) return;
             const targetEl = target instanceof Element ? target : target.parentElement;
-            // 日期选择器、Obsidian 菜单、弹窗、时间线窗口里的点击不应关闭详情面板。
-            if (targetEl?.closest(".dida-calendar-popup, .menu, .modal-container, .dida-timeline-custom-window")) return;
+            // 日期选择器的整层（主窗口、黑色遮罩、内部日历/时刻浮层、重复设置遮罩）、
+            // Obsidian 菜单、弹窗、时间线窗口里的点击不应关闭详情面板；
+            // 宿主视图顶栏（同步 / 视图切换按钮）也不算「点外部」：否则点同步会先关掉浮层，
+            // 看起来就像同步把详情关了（真正该做的是刷新后保留）。
+            if (targetEl?.closest(".dida-calendar-popup, .dida-calendar-overlay, .dida-schedule-calendar-popover, .dida-schedule-time-popover, .dida-compact-repeat-overlay, .menu, .modal-container, .dida-timeline-custom-window, .dida-task-header")) return;
             this.close();
         };
         const onKeyDown = (event: KeyboardEvent) => {
@@ -157,13 +160,22 @@ export type TaskDetailsPanelOptions = {
     ) => void | Promise<void>;
     /** 请求关闭浮层（如解绑 markdown 链接后）。 */
     onRequestClose?: () => void;
+    /** 手机端右下角「⋯」入口：打开任务右键菜单（宿主负责）。 */
+    onMoreActions?: (event: MouseEvent) => void;
+    /** 面板里的原生菜单（优先级 / 清单）开闭通知：宿主据此在菜单打开期间暂缓列表重建。 */
+    onMenuOpen?: () => void;
+    onMenuClose?: () => void;
 };
 
 const MENU_REOPEN_WINDOW_MS = 400;
 const lastToggleMenuClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
 
 /** 同一个锚点连点两下只关闭菜单，不再重开（Obsidian 点击外部会先自行关闭）。 */
-function showToggleMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
+function showToggleMenu(
+    anchor: HTMLElement,
+    build: (menu: Menu) => void,
+    onVisibilityChange?: (open: boolean) => void
+) {
     const now = Date.now();
     const reopenTooSoon =
         lastToggleMenuClose.anchor === anchor && now - lastToggleMenuClose.at < MENU_REOPEN_WINDOW_MS;
@@ -176,9 +188,16 @@ function showToggleMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
     menu.onHide(() => {
         lastToggleMenuClose.anchor = anchor;
         lastToggleMenuClose.at = Date.now();
+        onVisibilityChange?.(false);
     });
     const rect = anchor.getBoundingClientRect();
-    menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    onVisibilityChange?.(true);
+    try {
+        menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    } catch (error) {
+        onVisibilityChange?.(false);
+        throw error;
+    }
 }
 
 function priorityLabel(plugin: DidaSyncPlugin, priority: number): string {
@@ -438,6 +457,18 @@ export class TaskDetailsPanel {
         };
         renderDateChip();
 
+        // 手机端：详情右下角「⋯」入口，打开与任务行一致的右键菜单全部功能。
+        if (Platform.isMobile && this.options.onMoreActions) {
+            const moreBtn = footer.createEl("button", { cls: "dida-task-detail-more-btn" });
+            setIconElement(moreBtn, "more-horizontal");
+            moreBtn.setAttribute("aria-label", plugin.t("taskView.moreActions"));
+            moreBtn.onclick = (event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                this.options.onMoreActions?.(event);
+            };
+        }
+
         // ---- markdown 链接（只有绑定了滴答任务的行才有） ----
         if (currentTask.didaId) {
             void plugin.findFilesWithDidaId(currentTask.didaId).then(files => {
@@ -532,10 +563,18 @@ export class TaskDetailsPanel {
         }
     }
 
+    /** 原生菜单开关时通知宿主（TaskView 在菜单打开期间暂停列表重建，关闭后合并刷新）。 */
+    private showPanelMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
+        showToggleMenu(anchor, build, (open) => {
+            if (open) this.options.onMenuOpen?.();
+            else this.options.onMenuClose?.();
+        });
+    }
+
     private openPriorityMenu(anchor: HTMLElement) {
         const plugin = this.plugin;
         const current = this.task.priority || 0;
-        showToggleMenu(anchor, menu => {
+        this.showPanelMenu(anchor, menu => {
             ([
                 { value: 5, label: plugin.t("taskView.priorityMenuHigh") },
                 { value: 3, label: plugin.t("taskView.priorityMenuMedium") },
@@ -564,7 +603,7 @@ export class TaskDetailsPanel {
                 .filter(project => !project.isArchived && !!project.id)
                 .map(project => ({ id: project.id, name: plugin.getProjectDisplayName(project.name) }))
         ];
-        showToggleMenu(anchor, menu => {
+        this.showPanelMenu(anchor, menu => {
             entries.forEach(entry => {
                 if (seen.has(entry.id)) return;
                 seen.add(entry.id);

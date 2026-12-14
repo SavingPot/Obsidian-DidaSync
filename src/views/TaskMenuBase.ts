@@ -1,5 +1,5 @@
 import { setTooltip } from "obsidian";
-import { setIconElement } from "../utils";
+import { attachBackdropDismiss, setIconElement } from "../utils";
 
 export type TaskMenuItemOptions = {
     icon?: string;
@@ -42,9 +42,15 @@ export abstract class TaskMenuBase {
     private keyHandler: ((event: KeyboardEvent) => void) | null = null;
     private scrollHandler: ((event: Event) => void) | null = null;
     private resizeHandler: (() => void) | null = null;
+    private backdropEl: HTMLElement | null = null;
 
     /** 菜单关闭后回调（子类覆盖）。 */
     protected onMenuClosed(): void {}
+
+    /** 子类可覆盖：是否忽略本次滚动事件（列表程序化重建触发的 scroll 不应关菜单）。 */
+    protected shouldIgnoreScrollEvent(): boolean {
+        return false;
+    }
 
     /** 创建根节点（会先清理上一次的残留，不触发关闭回调）。 */
     protected createRoot(cls: string, anchorEl: HTMLElement | null = null): HTMLElement {
@@ -71,9 +77,30 @@ export abstract class TaskMenuBase {
     private teardown(): void {
         this.closeSubmenu();
         this.unbindGlobalEvents();
+        this.releaseMobileBackdrop();
         this.rootEl?.remove();
         this.rootEl = null;
         this.anchorEl = null;
+    }
+
+    // ---------------------------------------------------------------- mobile backdrop
+
+    /**
+     * 手机端浮层：加黑色遮罩，点按遮罩关闭菜单（点按行为见通用接口 `attachBackdropDismiss`，
+     * 与日期/时间选择遮罩共用；touchstart preventDefault 吞掉合成 click，防止点击穿透）。
+     * 系统侧滑返回由 Obsidian 移动端自己接管，插件无法拦截，这里不做处理；
+     * 也不要改用 pushState + popstate：每次主动关闭再 history.back() 会触发应用级返回。
+     */
+    protected enableMobileBackdrop(): void {
+        if (this.backdropEl || typeof document === "undefined") return;
+        const backdrop = document.body.createDiv("dida-task-menu-backdrop");
+        this.backdropEl = backdrop;
+        attachBackdropDismiss(backdrop, () => this.close());
+    }
+
+    private releaseMobileBackdrop(): void {
+        this.backdropEl?.remove();
+        this.backdropEl = null;
     }
 
     // ---------------------------------------------------------------- content
@@ -106,10 +133,19 @@ export abstract class TaskMenuBase {
         const inSubmenu = parent === this.submenuEl;
         const kind = options.submenu;
         if (kind) {
-            item.addEventListener("pointerenter", () => this.openSubmenu(item, kind));
+            // 悬停开门只限鼠标：触摸点按会先触发 pointerenter 再触发 click，
+            // 若悬停这里也开门，同一次点按的 click 就再也折不上（表现为只能开不能关）。
+            item.addEventListener("pointerenter", (event) => {
+                if (event.pointerType === "mouse") this.openSubmenu(item, kind);
+            });
             item.onclick = (event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                const viaMouse = (event as PointerEvent).pointerType === "mouse";
+                if (!viaMouse && this.submenuEl?.dataset.kind === kind) {
+                    this.closeSubmenu();
+                    return;
+                }
                 this.openSubmenu(item, kind);
             };
         } else {
@@ -177,6 +213,19 @@ export abstract class TaskMenuBase {
         this.buildSubmenu(kind, submenu);
 
         const rect = anchor.getBoundingClientRect();
+        if (this.rootEl?.classList.contains("is-mobile-sheet")) {
+            // 手机端主面板是覆盖输入框的全宽面板：二级菜单同宽叠在触发项下方。
+            submenu.addClass("is-mobile-sheet-submenu");
+            const rootRect = this.rootEl.getBoundingClientRect();
+            const width = Math.min(rootRect.width, window.innerWidth - 16);
+            submenu.style.width = `${width}px`;
+            submenu.style.left = `${Math.max(8, Math.min(rootRect.left, window.innerWidth - 8 - width))}px`;
+            const subHeight = submenu.getBoundingClientRect().height;
+            let top = rect.bottom + 4;
+            if (top + subHeight > window.innerHeight - 8) top = window.innerHeight - subHeight - 8;
+            submenu.style.top = `${Math.max(8, top)}px`;
+            return;
+        }
         const subRect = submenu.getBoundingClientRect();
         let left = rect.right + 4;
         if (left + subRect.width > window.innerWidth - 8) left = rect.left - subRect.width - 4;
@@ -228,6 +277,9 @@ export abstract class TaskMenuBase {
             // 点触发按钮时交给它的 click 处理开关，否则会“关掉又立刻打开”。
             if (this.anchorEl?.contains(target)) return;
             if (root.contains(target) || this.submenuEl?.contains(target)) return;
+            // 遮罩上的点按交给遮罩自己的通用关闭逻辑（`attachBackdropDismiss`：
+            // 先 preventDefault 再关闭，防止菜单被移除后 click 穿透到下层元素）。
+            if (this.backdropEl && this.backdropEl.contains(target)) return;
             this.close();
         };
         this.keyHandler = (event) => {
@@ -270,6 +322,7 @@ export abstract class TaskMenuBase {
         this.scrollHandler = (event) => {
             const target = event.target as Node | null;
             if (target && (root.contains(target) || this.submenuEl?.contains(target))) return;
+            if (this.shouldIgnoreScrollEvent()) return;
             this.close();
         };
         this.resizeHandler = () => this.close();

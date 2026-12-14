@@ -2883,6 +2883,7 @@ input[type="checkbox"].dida-priority-low:checked {
 }
 
 /* 子任务相关样式 */
+/* 展开/收起子任务控件：模仿日期标签的浅色同色底 */
 .dida-child-task-count {
     color: #0066cc !important;
     font-weight: 600;
@@ -2893,14 +2894,14 @@ input[type="checkbox"].dida-priority-low:checked {
     gap: 4px;
     flex-shrink: 0;
     min-height: 18px;
-    padding: 0 2px;
-    border-radius: 6px;
-    background: transparent;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, #0066cc 12%, transparent);
 }
 
 .dida-child-task-count:hover {
     color: #0052a3 !important;
-    background: color-mix(in srgb, #0066cc 8%, transparent);
+    background: color-mix(in srgb, #0066cc 18%, transparent);
 }
 
 .dida-child-task-count.is-collapsed {
@@ -2917,7 +2918,7 @@ input[type="checkbox"].dida-priority-low:checked {
 
 .dida-child-task-count-static:hover {
     color: #0066cc !important;
-    background: transparent;
+    background: color-mix(in srgb, #0066cc 12%, transparent);
 }
 
 .dida-child-task-count-icon,
@@ -9158,4 +9159,284 @@ body:has(.dida-schedule-time-popover) .tooltip {
 
 body:has(.dida-task-context-menu) .tooltip {
     z-index: 10050;
+}
+
+/* 任务多选：选中行底色 + 底部操作条 + 手机端行内「⋯」按钮 */
+.dida-task-item.is-task-selected {
+    background-color: color-mix(in srgb, var(--text-accent) 12%, transparent);
+}
+
+.dida-task-item.is-task-selected:hover {
+    background-color: color-mix(in srgb, var(--text-accent) 18%, transparent);
+}
+
+/* 手机端任务详情右下角「⋯」：打开原右键菜单（复合选择器压过 Obsidian 全局 button 样式，AGENTS §4 第 12 条） */
+.dida-task-detail-footer .dida-task-detail-more-btn {
+    order: 99;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    min-width: 26px;
+    min-height: 26px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.dida-task-detail-footer .dida-task-detail-more-btn:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.dida-task-detail-footer .dida-task-detail-more-btn svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}
+
+/* 多选（仿滴答原版）：顶部「返回 + 选中 N 项」条 + 底部「全选 + 图标操作条」 */
+.is-task-selecting > .dida-task-header {
+    display: none;
+}
+
+.dida-task-selection-header {
+    position: sticky;
+    top: -16px;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: -16px -16px 2px;
+    padding: 8px 8px 6px;
+    background: var(--dida-task-surface, var(--background-secondary));
+}
+
+.dida-task-selection-header .dida-task-selection-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    min-width: 30px;
+    min-height: 30px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 6px;
+    color: var(--text-normal);
+    cursor: pointer;
+}
+
+.dida-task-selection-header .dida-task-selection-back:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-task-selection-header .dida-task-selection-back svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+
+.dida-task-selection-header .dida-task-selection-count {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-normal);
+    line-height: 1.4;
+}
+
+.dida-task-selection-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 4px -16px -16px;
+    padding: 6px 8px;
+    background: var(--dida-task-surface, var(--background-secondary));
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-task-selection-bar .dida-task-selection-text {
+    margin-right: auto;
+    padding: 4px 8px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-accent);
+    font-size: 14px;
+    min-height: 32px;
+    cursor: pointer;
+}
+
+.dida-task-selection-bar .dida-task-selection-text:hover {
+    background: var(--background-modifier-hover);
+    border-radius: 6px;
+}
+
+.dida-task-selection-bar .dida-task-selection-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    min-width: 38px;
+    min-height: 38px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 8px;
+    color: var(--text-normal);
+    cursor: pointer;
+}
+
+.dida-task-selection-bar .dida-task-selection-icon:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon.is-danger {
+    color: var(--text-error);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon.is-danger:hover {
+    background: color-mix(in srgb, var(--text-error) 12%, transparent);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon svg {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+}
+
+body.is-mobile .dida-task-selection-bar {
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 手机端右键菜单：覆盖新建任务输入条的全宽面板（二级菜单同宽叠放在下方） */
+.dida-task-context-menu.is-mobile-sheet {
+    width: auto;
+    padding: 8px;
+    border-radius: 12px;
+}
+
+.dida-task-context-menu.is-mobile-sheet .dida-task-context-menu-item {
+    height: 40px;
+    padding: 0 10px;
+    font-size: 14px;
+}
+
+.dida-task-context-menu.is-mobile-sheet .dida-task-context-menu-label {
+    padding: 8px 10px 4px;
+}
+
+.dida-task-context-menu.is-mobile-sheet .dida-task-context-quick-row {
+    padding: 2px 6px 8px;
+    gap: 8px;
+}
+
+.dida-task-context-submenu.is-mobile-sheet-submenu {
+    max-height: 50vh;
+}
+
+.dida-task-context-submenu.is-mobile-sheet-submenu .dida-task-context-menu-item {
+    height: 40px;
+    padding: 0 10px;
+    font-size: 14px;
+}
+
+/* 多选：行首选择勾（多选模式下替代完成勾选框） */
+.dida-task-select-marker {
+    display: none;
+    width: var(--checkbox-size, 18px);
+    height: var(--checkbox-size, 18px);
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid var(--text-faint);
+    border-radius: 50%;
+    box-sizing: border-box;
+    color: #fff;
+    transform: scale(0.8);
+}
+
+.dida-task-item.is-task-selectable .dida-task-select-marker {
+    display: inline-flex;
+}
+
+.dida-task-item.is-task-selectable .dida-task-left-content > input[type="checkbox"] {
+    display: none;
+}
+
+.dida-task-select-marker svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0;
+}
+
+.dida-task-item.is-task-selected .dida-task-select-marker {
+    background: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+}
+
+.dida-task-item.is-task-selected .dida-task-select-marker svg {
+    opacity: 1;
+}
+
+/* 顶部多选栏右侧的「取消」 */
+.dida-task-selection-header .dida-task-selection-cancel {
+    margin-left: auto;
+    padding: 4px 10px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-accent);
+    font-size: 14px;
+    min-height: 32px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.dida-task-selection-header .dida-task-selection-cancel:hover {
+    background: var(--background-modifier-hover);
+}
+
+/* 手机端右键面板的黑色遮罩：点按遮罩关闭（attachBackdropDismiss：touchstart preventDefault + close） */
+.dida-task-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    /* 低于右键菜单（950/951），高于任务详情浮层（900） */
+    z-index: 949;
+    background: rgba(0, 0, 0, 0.4);
+    animation: dida-task-menu-backdrop-in 0.15s ease;
+    /* 手势全部交给 touchstart 处理，避免遮罩上的滑动被当成页面滚动 */
+    touch-action: none;
+}
+
+@keyframes dida-task-menu-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* 遮罩在时把 Obsidian tooltip 提到最上，否则菜单里的 aria-label 提示会被遮罩盖住 */
+body:has(.dida-task-menu-backdrop) .tooltip {
+    z-index: 10050;
+}
+
+/* 遮罩统一：日期/时间选择遮罩（.dida-calendar-overlay）与右键菜单遮罩同色、同点按关闭行为 */
+body {
+    --dida-popup-backdrop-color: rgba(0, 0, 0, 0.4);
+}
+
+.dida-task-menu-backdrop,
+.dida-calendar-overlay {
+    background: var(--dida-popup-backdrop-color);
+}
+
+/* 详情浮层里打开的原生 Menu（优先级 / 清单切换）默认只有 --layer-menu(65)，
+   会被 z-index: 900 的详情浮层盖住；浮层存在期间把 Obsidian 菜单提到浮层之上 */
+body:has(.dida-task-details-popup) .menu {
+    z-index: 901;
 }
