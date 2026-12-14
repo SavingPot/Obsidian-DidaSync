@@ -15,7 +15,7 @@ import { isTaskDateLayerTarget, setIconElement, setTextWithIcon, showToggleMenu 
  */
 export class TaskDetailsPopup {
     readonly el: HTMLElement;
-    private readonly anchor: HTMLElement;
+    private anchor: HTMLElement;
     private readonly onDismiss: (() => void) | null;
     private cleanup: (() => void) | null = null;
     private flush: (() => void) | null = null;
@@ -83,6 +83,25 @@ export class TaskDetailsPopup {
 
     isAnchoredTo(anchor: HTMLElement): boolean {
         return this.anchor === anchor;
+    }
+
+    /**
+     * 列表重建后把同一浮层原位挂到新行上（不重建内容）。
+     * 编辑中用它保住焦点/光标/未保存草稿；锚点行被替换时必须重新定位。
+     */
+    retarget(anchor: HTMLElement) {
+        if (this.closed || this.anchor === anchor) return;
+        this.anchor = anchor;
+        this.reposition();
+    }
+
+    /** 浮层里有正在输入的控件（标题/描述/检查项等）：重建时应只重定位，不重建内容。 */
+    isEditing(): boolean {
+        if (this.closed) return false;
+        const active = this.el.ownerDocument.activeElement as HTMLElement | null;
+        if (!active || !this.el.contains(active)) return false;
+        const tag = active.tagName;
+        return tag === "INPUT" || tag === "TEXTAREA" || active.isContentEditable;
     }
 
     /** 关闭前执行的落盘动作（自动保存正在编辑的标题/描述）。 */
@@ -259,7 +278,9 @@ export class TaskDetailsPanel {
             this.relayout();
         };
         titleInput.addEventListener("input", autoGrowTitle);
-        window.setTimeout(autoGrowTitle, 0);
+        // 必须在挂载时同步撑开：延后到 setTimeout 会先按单行高度绘制一帧再跳成多行，
+        // 同步刷新重绘时看起来就是文字闪一下。
+        autoGrowTitle();
 
         // ---- 检查项 ----
         const checkSection = container.createDiv("dida-task-detail-check-items");
@@ -369,7 +390,8 @@ export class TaskDetailsPanel {
             this.relayout();
         };
         contentTextarea.addEventListener("input", autoGrowTextarea);
-        window.setTimeout(autoGrowTextarea, 0);
+        // 同标题：同步撑开，避免重建后先绘制塌缩状态导致文字闪。
+        autoGrowTextarea();
 
         // ---- 底部：清单 / 优先级 / 日期 ----
         const footer = container.createDiv("dida-task-detail-footer");

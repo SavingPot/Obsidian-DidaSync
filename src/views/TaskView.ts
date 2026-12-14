@@ -49,6 +49,8 @@ export class TaskView extends ItemView {
     /** 详情浮层当前对应的任务（重建后按它重新挂载，实现「刷新而不是关闭」）。 */
     private taskDetailsTask: DidaTask | null = null;
     private taskDetailsTab = "task-tab";
+    /** 浮层内容对应的数据签名：同步刷新时签名不变就完全不重绘，避免文字闪烁。 */
+    private taskDetailsSignature = "";
     private parkedTaskDetails: {
         task: DidaTask;
         tab: string;
@@ -1559,6 +1561,12 @@ export class TaskView extends ItemView {
         const popup = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
         this.taskDetailsTask = task;
         this.taskDetailsTab = "task-tab";
+        this.mountCompletedTaskDetailsContent(popup, task);
+        popup.reposition();
+    }
+
+    /** 完成信息浮层内容（只读快照；首次打开与同步刷新原位重绘共用，容器需已清空）。 */
+    private mountCompletedTaskDetailsContent(popup: TaskDetailsPopup, task: DidaTask) {
         const fields = [
             {
                 label: this.t("taskView.details.completedAt"),
@@ -1589,8 +1597,7 @@ export class TaskView extends ItemView {
                 text: field.value
             });
         });
-
-        popup.reposition();
+        this.taskDetailsSignature = this.buildCompletedTaskDetailsSignature(task);
     }
 
     renderQuickDateFilterTabs(container: HTMLElement) {
@@ -2529,7 +2536,9 @@ export class TaskView extends ItemView {
     }
 
     private async renderTaskListContent(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
-        this.closeTaskDetailsPopup();
+        // 详情浮层不随重建关闭：renderTaskList 已先 park，重建后由 restoreTaskDetailsAfterRender
+        // 把同一浮层挂到新行上（编辑中只换锚点，保住焦点与草稿）；没有 park 时才关。
+        if (!this.parkedTaskDetails) this.closeTaskDetailsPopup();
         // 右键菜单不随重建关闭：它是 body 级浮层、动作按任务 id 解析，
         // 同步刷新后应保持打开（锚点行动作会经 findTaskRowElement 重新定位）。
         this.closeComposerMenu();
@@ -5329,17 +5338,62 @@ export class TaskView extends ItemView {
         };
     }
 
-    /** 重建完成后把详情浮层挂到新行上（刷新而不是关闭）；行不在了（被筛掉/删除/切视图）就维持关闭。 */
+    /** 重建完成后把详情浮层挂到新行上（刷新而不是关闭）；行不在了（被筛掉/删除/切视图）就关闭。 */
     private restoreTaskDetailsAfterRender(): void {
         const parked = this.parkedTaskDetails;
         this.parkedTaskDetails = null;
         if (!parked) return;
-        if (this.taskDetailsPopup) return;
-        if (parked.viewMode !== this.viewMode || parked.taskStatusFilter !== this.taskStatusFilter) return;
+        if (parked.viewMode !== this.viewMode || parked.taskStatusFilter !== this.taskStatusFilter) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
         const anchor = this.findTaskRowElement(parked.task);
-        if (!anchor) return;
-        if (parked.completedInfo) this.toggleCompletedTaskDetails(anchor, parked.task);
-        else this.toggleTaskDetails(anchor, parked.task, parked.tab);
+        if (!anchor) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
+        const popup = this.taskDetailsPopup;
+        if (!popup) return;
+        if (popup.isAnchoredTo(anchor)) {
+            popup.reposition();
+            return;
+        }
+        if (popup.isEditing()) {
+            // 正在输入（标题/描述/检查项）：只换锚点，内容 DOM 不重建，
+            // 焦点/光标/未保存草稿原样保留；落盘仍走失焦 / 回车 / 关闭时的常规 flush。
+            popup.retarget(anchor);
+            return;
+        }
+        // 空闲态：同一个浮层元素原位重绘（不销毁不重建 → 不重放弹入动画、不清浮层内部滚动位置），
+        // 内容用同步后的最新数据。若先关后开，120ms 的入场动画会在每次同步刷新时重放，看起来就是闪烁。
+        // 数据签名没变时连内容都不重绘：同步大多数刷新都走到这里，DOM 完全不动，文字不会闪。
+        const previousPopupScrollTop = popup.el.scrollTop;
+        popup.retarget(anchor);
+        if (parked.completedInfo) {
+            const signature = this.buildCompletedTaskDetailsSignature(parked.task);
+            if (signature === this.taskDetailsSignature) {
+                this.taskDetailsTask = parked.task;
+                return;
+            }
+            popup.el.empty();
+            this.taskDetailsTask = parked.task;
+            this.mountCompletedTaskDetailsContent(popup, parked.task);
+            popup.el.scrollTop = previousPopupScrollTop;
+            return;
+        }
+        const liveIndex = this.resolveTaskOriginalIndex(parked.task);
+        const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : parked.task;
+        if (this.buildTaskDetailsSignature(liveTask) === this.taskDetailsSignature) {
+            // 数据一致：只把任务引用换成同步后的活对象，面板 DOM 保持原样。
+            this.taskDetailsTask = liveTask;
+            this.taskDetailsTab = parked.tab;
+            return;
+        }
+        popup.el.empty();
+        this.taskDetailsTask = liveTask;
+        this.taskDetailsTab = parked.tab;
+        this.mountTaskDetailsPanel(popup, anchor, liveTask, parked.tab);
+        popup.el.scrollTop = previousPopupScrollTop;
     }
 
     /** 任务被远端删除 / 放弃（或被当前筛选排除）后列表里没有它的行，保留的菜单就失去了对象，关掉。 */
@@ -5437,18 +5491,28 @@ export class TaskView extends ItemView {
         const popup = this.openTaskDetailsPopup(taskItem);
         this.taskDetailsTask = currentTask;
         this.taskDetailsTab = tab;
+        this.mountTaskDetailsPanel(popup, taskItem, currentTask, tab);
+    }
+
+    /** 把详情面板内容挂进浮层（首次打开与同步刷新原位重绘共用，容器需已清空）。 */
+    private mountTaskDetailsPanel(popup: TaskDetailsPopup, anchorRow: HTMLElement, task: DidaTask, tab: string) {
         const panel = new TaskDetailsPanel({
             app: this.app,
             plugin: this.plugin,
-            task: currentTask,
+            task,
             container: popup.el,
             tab,
             onLayout: () => popup.reposition(),
             onTitleSaved: (title) => {
-                const mainRow = taskItem.querySelector(".dida-task-main-row");
+                // 行可能已被同步刷新重建（编辑中浮层只换锚点不重建），按任务重新定位。
+                const row = this.findTaskRowElement(this.taskDetailsTask || task) || anchorRow;
+                const mainRow = row.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
+                this.refreshTaskDetailsSignature(task);
             },
+            // 检查项改动后面板 DOM 已自身更新，签名跟着刷新，避免下一次同步刷新误判数据变化而重绘。
+            onCheckItemsChanged: () => this.refreshTaskDetailsSignature(task),
             onPriorityChange: async (target, priority) => {
                 const index = this.resolveTaskOriginalIndex(target);
                 if (index === -1) {
@@ -5463,12 +5527,49 @@ export class TaskView extends ItemView {
             onMenuOpen: () => this.beginSecondaryOverlay(),
             onMenuClose: () => this.endSecondaryOverlay(),
             onMoreActions: (event) => {
+                // 同上：浮层可能已挂到重建后的新行上，菜单按当前行定位。
+                const liveTask = this.taskDetailsTask || task;
+                const row = this.findTaskRowElement(liveTask) || anchorRow;
                 this.closeTaskDetailsPopup();
-                this.openTaskContextMenu(currentTask, taskItem, event);
+                this.openTaskContextMenu(liveTask, row, event);
             }
         });
         popup.setFlushHandler(() => panel.flush());
         popup.reposition();
+        this.taskDetailsSignature = this.buildTaskDetailsSignature(task);
+    }
+
+    /** 详情面板渲染到的字段签名：数据没变时同步刷新不重绘，避免文字重建闪烁。 */
+    private buildTaskDetailsSignature(task: DidaTask): string {
+        return JSON.stringify([
+            task.title ?? "",
+            task.content ?? "",
+            task.desc ?? "",
+            task.kind ?? "",
+            task.status ?? 0,
+            task.priority ?? 0,
+            task.projectId ?? "",
+            task.projectName ?? "",
+            task.startDate ?? "",
+            task.dueDate ?? "",
+            task.isAllDay === true,
+            task.repeatFlag ?? "",
+            (task.items || []).map((item: any) => [item?.title ?? "", item?.status ?? 0])
+        ]);
+    }
+
+    private buildCompletedTaskDetailsSignature(task: DidaTask): string {
+        return JSON.stringify([
+            task.completedTime ?? "",
+            task.dueDate ?? "",
+            task.projectName ?? "",
+            task.projectId ?? ""
+        ]);
+    }
+
+    /** 面板自身落盘后同步签名：DOM 已经是最新状态，下一次同步刷新不必再重绘。 */
+    private refreshTaskDetailsSignature(fallback: DidaTask) {
+        this.taskDetailsSignature = this.buildTaskDetailsSignature(this.taskDetailsTask || fallback);
     }
 
     async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
