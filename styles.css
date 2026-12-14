@@ -9899,3 +9899,9 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-task.is-time-block-resizing {
     transition: none;
 }
+
+/* 整块拖动期间禁用高度过渡：跨逻辑日被裁剪的任务拖动时高度需要随真实区间重新裁剪
+   （顶部贴住网格顶、底边随位移伸缩），保留 0.2s height 过渡会让底边滞后于手指。 */
+.dida-time-block-task.is-time-block-dragging {
+    transition: none;
+}

@@ -5232,6 +5232,7 @@ export class TaskView extends ItemView {
                 startScrollTop: number;
                 stepHeight: number;
                 startHeight: number;
+                deltaMinutes: number;
             } | null = null;
             let dragLastClientY: number | null = null;
             const dragScrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
@@ -5246,34 +5247,49 @@ export class TaskView extends ItemView {
                 const maxTop = Math.max(0, height - startHeight);
                 if (newTop < 0) newTop = 0;
                 if (newTop > maxTop) newTop = maxTop;
-                block.setCssStyles({ top: (newTop / height) * 100 + "%" });
                 const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                 if (parentHeight > 0) {
+                    const startHour = this.plugin.settings.timeBlockStartHour || 0;
+                    const newSegmentStart = Math.round((newTop / height) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                    const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
+                    const currentRange = getTimeGridTaskRange(currentTask);
+                    const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
+                    if (currentRange && currentSegment) {
+                        const deltaMinutes = newSegmentStart - currentSegment.start;
+                        dragState.deltaMinutes = deltaMinutes;
+                        const deltaMs = deltaMinutes * 60000;
+                        const previewRange = {
+                            start: new Date(currentRange.start.getTime() + deltaMs),
+                            due: new Date(currentRange.due.getTime() + deltaMs)
+                        };
+                        // 预览块必须和落定后重新渲染的裁剪结果一致：跨逻辑日 / 出现在日起始
+                        // 时刻之前的任务，平移真实区间后仍要按当前网格窗口裁剪，不能把原来
+                        // 的裁剪可见段整体平移（否则 12/6 21:15 - 今天 08:00 这类任务拖 45
+                        // 分钟后会显示成 05:45 起，实际落定会裁剪回 05:00 起）。
+                        const previewSegment = getTimeGridTaskSegment({
+                            startDate: previewRange.start.toISOString(),
+                            dueDate: previewRange.due.toISOString(),
+                            isAllDay: false
+                        }, this.selectedDate!, startHour);
+                        if (previewSegment) {
+                            block.setCssStyles({
+                                top: `${(previewSegment.start / 1440) * 100}%`,
+                                height: `${((previewSegment.end - previewSegment.start) / 1440) * 100}%`
+                            });
+                        }
+                        if (timeLabel) {
+                            timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
+                        }
+                    }
                     const startPct = block.offsetTop / parentHeight * 100;
                     const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                    const startHour = this.plugin.settings.timeBlockStartHour || 0;
                     let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
                     let endMin = snapMinutes(endPct + 60 * startHour);
                     if (startMin >= 1440) startMin -= 1440;
                     if (endMin >= 1440) endMin -= 1440;
                     if (startMin < 0) startMin = 0;
                     if (endMin < 0) endMin = 0;
-                    if (timeLabel) {
-                        // 预览标签与落定公式一致：基于当前任务真实区间整体平移，不能用
-                        // 网格窗口裁剪后的块几何（跨天 / 日起始前的任务会显示成 05:00）。
-                        const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
-                        const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                        const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
-                        const currentRange = getTimeGridTaskRange(currentTask);
-                        const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
-                        if (currentRange && currentSegment) {
-                            const deltaMs = (newSegmentStart - currentSegment.start) * 60000;
-                            timeLabel.textContent = getTimeGridTaskRangeLabel({
-                                start: new Date(currentRange.start.getTime() + deltaMs),
-                                due: new Date(currentRange.due.getTime() + deltaMs)
-                            }, labelOptions);
-                        }
-                    }
                     // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
                     const blockRect = block.getBoundingClientRect();
                     this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin);
@@ -5287,6 +5303,7 @@ export class TaskView extends ItemView {
                 if (dragScrollHost) dragScrollHost.removeEventListener("scroll", onDragScroll);
                 dragLastClientY = null;
                 dragState = null;
+                block.removeClass("is-time-block-dragging");
                 this.hideTimeDropGuides();
             };
 
@@ -5316,9 +5333,11 @@ export class TaskView extends ItemView {
                         startTop,
                         startScrollTop: dragScrollHost ? dragScrollHost.scrollTop : 0,
                         stepHeight,
-                        startHeight
+                        startHeight,
+                        deltaMinutes: 0
                     };
                     dragLastClientY = point.y;
+                    block.addClass("is-time-block-dragging");
                     block.setCssStyles({ height: `${startHeight / height * 100}%` });
                     if (dragScrollHost) dragScrollHost.addEventListener("scroll", onDragScroll, { passive: true });
                 },
@@ -5328,11 +5347,13 @@ export class TaskView extends ItemView {
                 },
                 up: async (_point, dragged) => {
                     const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
+                    const deltaMinutes = dragState ? dragState.deltaMinutes : 0;
                     endBlockDrag();
                     // 没真正拖动过（纯点击）不落定，避免无谓的保存 + 重建列表
-                    if (!dragged || !parentHeight) return;
+                    if (!dragged || !parentHeight || !deltaMinutes) return;
                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
-                    const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                    // 增量取拖动预览阶段按真实区间算出的 delta，而不是 block.offsetTop：
+                    // 跨逻辑日被裁剪的任务预览块顶部会贴住网格顶/底，不能反推位移。
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     if (idx === -1) return;
                     // 基准取当前 settings 而不是渲染时快照 `start`/`end`/`segment`：上一次手势
@@ -5340,10 +5361,8 @@ export class TaskView extends ItemView {
                     // 拿它当基准会把上一次的结果覆盖回去。
                     const current = this.plugin.settings.tasks[idx];
                     const currentRange = getTimeGridTaskRange(current);
-                    const currentSegment = getTimeGridTaskSegment(current, this.selectedDate!, startHour);
-                    if (!currentRange || !currentSegment) return;
-                    const deltaMs = (newSegmentStart - currentSegment.start) * 60000;
-                    if (!deltaMs) return;
+                    if (!currentRange) return;
+                    const deltaMs = deltaMinutes * 60000;
                     current.startDate = new Date(currentRange.start.getTime() + deltaMs).toISOString();
                     current.dueDate = new Date(currentRange.due.getTime() + deltaMs).toISOString();
                     current.updatedAt = new Date().toISOString();

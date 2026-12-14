@@ -268,6 +268,26 @@ assertEqual(
     "whole-block move preview keeps the real cross-day start"
 );
 
+// 跨逻辑日任务拖动预览：平移真实区间后仍按当前网格窗口重新裁剪，不能整体平移可见段
+const clippedLogicalDay = new Date(2026, 11, 7);
+const clippedCrossDay = {
+    startDate: new Date(2026, 11, 6, 21, 15).toISOString(),
+    dueDate: new Date(2026, 11, 7, 8, 0).toISOString(),
+    isAllDay: false
+};
+const clippedInitialSegment = getTimeGridTaskSegment(clippedCrossDay, clippedLogicalDay, 5);
+assertEqual(clippedInitialSegment?.start, 0, "task starting before logical day is clipped to grid start");
+assertEqual(clippedInitialSegment?.end, 180, "clipped cross-day task ends at 08:00");
+const clippedShiftMs = 45 * 60000;
+const clippedShifted = {
+    startDate: new Date(new Date(clippedCrossDay.startDate).getTime() + clippedShiftMs).toISOString(),
+    dueDate: new Date(new Date(clippedCrossDay.dueDate).getTime() + clippedShiftMs).toISOString(),
+    isAllDay: false
+};
+const clippedShiftedSegment = getTimeGridTaskSegment(clippedShifted, clippedLogicalDay, 5);
+assertEqual(clippedShiftedSegment?.start, 0, "drag preview stays pinned at logical day start after shifting");
+assertEqual(clippedShiftedSegment?.end, 225, "drag preview bottom extends by the drag delta");
+
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");
 assertEqual(yearEndRange.end.getMonth(), 0, "year boundary month");
