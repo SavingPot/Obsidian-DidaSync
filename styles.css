@@ -9606,3 +9606,81 @@ body:has(.dida-task-details-popup) .menu {
 .dida-time-block-time-grid.is-task-drop-active {
     box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
+
+/* 月视图：跨天任务按周行合并成连续长条（官方滴答的显示方式）。
+   周行改为独立容器，长条绝对定位在格子上方，各格子为长条预留等高空间。 */
+.dida-calendar-month-grid {
+    display: flex;
+    flex-direction: column;
+}
+
+.dida-calendar-month-week {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-height: 96px;
+}
+
+.dida-calendar-month-week .dida-calendar-cell-tasks {
+    margin-top: calc(4px + var(--dida-month-week-bars, 0) * 22px);
+}
+
+.dida-calendar-month-week-bars {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 30px;
+    height: calc(var(--dida-month-week-bars, 0) * 22px);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.dida-calendar-month-span-bar {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    height: 20px;
+    box-sizing: border-box;
+    padding: 1px 6px;
+    border-radius: 6px;
+    color: rgb(49 51 58);
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.dida-calendar-month-span-bar.is-subtask {
+    padding-left: 10px;
+}
+
+.dida-calendar-month-span-bar.is-continues-before {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.dida-calendar-month-span-bar.is-continues-after {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.theme-dark .dida-calendar-month-span-bar {
+    color: rgb(38 38 38);
+}
+
+@media (max-width: 640px) {
+    .dida-calendar-month-week {
+        min-height: 72px;
+    }
+
+    .dida-calendar-month-week-bars {
+        top: 29px;
+    }
+
+    .dida-calendar-month-span-bar {
+        font-size: 10px;
+    }
+}

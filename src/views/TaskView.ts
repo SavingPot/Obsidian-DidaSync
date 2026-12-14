@@ -12,7 +12,7 @@ import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
 import { TaskDetailsPanel, TaskDetailsPopup } from './TaskDetailsPanel';
 import { PomodoroViewModal } from '../modals/PomodoroViewModal';
 import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } from '../calendarCompletedFetch';
-import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
+import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarTaskDates, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
 import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
@@ -3741,9 +3741,9 @@ export class TaskView extends ItemView {
         };
     }
 
-    getCalendarTasksForRange(range = getCalendarMonthRange(this.calendarDisplayDate)) {
+    private collectCalendarRangeTasks(range = getCalendarMonthRange(this.calendarDisplayDate)): DidaTask[] {
         const taskByKey = this.buildTaskKeyMap();
-        const localTasks = (this.plugin.settings.tasks || [])
+        return (this.plugin.settings.tasks || [])
             .map((task, index) => task ? { ...task, originalIndex: index } : task)
             .filter((task) => {
                 if (!task) return false;
@@ -3772,7 +3772,11 @@ export class TaskView extends ItemView {
                     if (to < range.startDate.getTime() || from > range.endDate.getTime()) return false;
                 }
                 return true;
-            });
+            }) as DidaTask[];
+    }
+
+    getCalendarTasksForRange(range = getCalendarMonthRange(this.calendarDisplayDate)) {
+        const localTasks = this.collectCalendarRangeTasks(range);
 
         const pendingTasks = localTasks.filter((task) => task.status !== 2);
         const completedTasks = this.showCompletedInCalendar
@@ -3792,7 +3796,8 @@ export class TaskView extends ItemView {
 
         return {
             pending: groupTasksByCalendarDate(pendingTasks as DidaTask[]),
-            completed: groupTasksByCalendarDate(completedTasks, true)
+            completed: groupTasksByCalendarDate(completedTasks, true),
+            pendingList: pendingTasks
         };
     }
 
@@ -3956,20 +3961,91 @@ export class TaskView extends ItemView {
         const todayKey = getCalendarDateKey(new Date());
         const selectedKey = this.selectedDate ? getCalendarDateKey(this.selectedDate) : "";
         const cells = buildCalendarMonthGrid(this.calendarDisplayDate);
-        grid.style.setProperty("--dida-calendar-row-count", String(cells.length / 7));
+        const weekRows: (typeof cells)[] = [];
+        for (let index = 0; index < cells.length; index += 7) {
+            weekRows.push(cells.slice(index, index + 7));
+        }
 
-        cells.forEach((cell) => {
-            const cellEl = grid.createDiv("dida-calendar-month-cell");
-            if (!cell.inCurrentMonth) cellEl.addClass("is-outside-month");
-            if (cell.key === todayKey) cellEl.addClass("is-today");
-            if (cell.key === selectedKey) cellEl.addClass("is-selected");
-            this.renderCalendarGridDay(
-                cellEl,
-                cell.date,
-                grouped.pending.get(cell.key) || [],
-                grouped.completed.get(cell.key) || [],
-                8
-            );
+        // 跨天任务不再按天拆成多条，而是每个周行画一条连续长条（与官方滴答一致）；
+        // 单日任务仍按天显示在各自格子里。
+        const singleDayPending: DidaTask[] = [];
+        const multiDayTasks: { task: DidaTask; from: number; to: number }[] = [];
+        grouped.pendingList.forEach((task) => {
+            const dates = getCalendarTaskDates(task);
+            if (dates.length <= 1) {
+                singleDayPending.push(task);
+                return;
+            }
+            multiDayTasks.push({
+                task,
+                from: dates[0].getTime(),
+                to: dates[dates.length - 1].getTime()
+            });
+        });
+        multiDayTasks.sort((a, b) => a.from - b.from || (a.task.title || "").localeCompare(b.task.title || ""));
+        const singleDayGrouped = groupTasksByCalendarDate(singleDayPending);
+
+        const DAY_MS = 86400000;
+        const BAR_LANE_HEIGHT = 22;
+        weekRows.forEach((weekCells) => {
+            const weekStart = weekCells[0].date.getTime();
+            const weekEnd = weekCells[6].date.getTime();
+            const bars = multiDayTasks
+                .filter((entry) => entry.to >= weekStart && entry.from <= weekEnd)
+                .map((entry) => ({
+                    ...entry,
+                    startCol: Math.round((Math.max(entry.from, weekStart) - weekStart) / DAY_MS),
+                    endCol: Math.round((Math.min(entry.to, weekEnd) - weekStart) / DAY_MS),
+                    continuesBefore: entry.from < weekStart,
+                    continuesAfter: entry.to > weekEnd
+                }));
+
+            const weekEl = grid.createDiv("dida-calendar-month-week");
+            if (bars.length > 0) weekEl.style.setProperty("--dida-month-week-bars", String(bars.length));
+
+            weekCells.forEach((cell) => {
+                const cellEl = weekEl.createDiv("dida-calendar-month-cell");
+                if (!cell.inCurrentMonth) cellEl.addClass("is-outside-month");
+                if (cell.key === todayKey) cellEl.addClass("is-today");
+                if (cell.key === selectedKey) cellEl.addClass("is-selected");
+                this.renderCalendarGridDay(
+                    cellEl,
+                    cell.date,
+                    singleDayGrouped.get(cell.key) || [],
+                    grouped.completed.get(cell.key) || [],
+                    8
+                );
+            });
+
+            if (bars.length === 0) return;
+            const barLayer = weekEl.createDiv("dida-calendar-month-week-bars");
+            bars.forEach((bar, lane) => {
+                const barEl = barLayer.createDiv("dida-calendar-month-span-bar");
+                // 跨周/跨月边界的一段在行边缘贴边且不圆角，接上下一行才像同一条；
+                // 任务真实起止的那一头留 2px 间距并保留圆角。
+                const leftInset = bar.continuesBefore ? 0 : 2;
+                const rightInset = bar.continuesAfter ? 0 : 2;
+                barEl.setCssStyles({
+                    left: `calc(${(bar.startCol / 7) * 100}% + ${leftInset}px)`,
+                    width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${leftInset + rightInset}px)`,
+                    top: `${lane * BAR_LANE_HEIGHT}px`,
+                    backgroundColor: this.getTaskColor(bar.task)
+                });
+                if (bar.continuesBefore) barEl.addClass("is-continues-before");
+                if (bar.continuesAfter) barEl.addClass("is-continues-after");
+                if (bar.task.parentId) barEl.addClass("is-subtask");
+                barEl.setAttribute("data-task-id", bar.task.id);
+                barEl.setAttribute("aria-label", this.getTaskPathLabel(bar.task));
+                barEl.textContent = `${bar.task.parentId ? "↳ " : ""}${bar.task.title || this.t("common.untitledTask")}`;
+                barEl.onclick = (event) => {
+                    event.stopPropagation();
+                    if (this.resolveTaskOriginalIndex(bar.task) !== -1) {
+                        this.toggleTaskDetails(barEl, bar.task);
+                    } else {
+                        new Notice(this.t("taskView.completedOnlyInMonth"));
+                    }
+                };
+            });
         });
     }
 
