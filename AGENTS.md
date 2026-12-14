@@ -238,3 +238,5 @@
 - 2026-12-14：同步期间任务行 hover 背景闪：每次 `onStateChange`（run 开始、每个 `setPhase`、结束）都 `refreshTaskView()` 全量重建行，`.dida-task-item` 的 `transition: background-color 0.15s ease` 随悬停行重建反复淡入。改为阶段推进只调 `refreshSyncState()`（`TaskView.applySyncButtonState` 原位更新 `is-syncing` / `disabled` / `aria-label`，按钮元素引用保存在 `syncButtonEl`），`isRunning` 结束（及非 unified 的 `SyncRunCoordinator` 结束）才 `refreshTaskView()` 重建一次；数据驱动的刷新（`updatePlacementState`、下载变化等）不变。
 
 - 2026-12-14：日期筛选列表改为按日分组（仿滴答）：筛选激活时不再渲染清单分组（含「所有」），改为按日分组，顺序为「已过期 → 各日期升序（今天/明天带周几，其余 `M月D日 周X`）→ 无日期」，组头显示数量（含可见子任务 `n+m`），点组头折叠、默认全展开，切换筛选时重置折叠状态；分组逻辑在 `src/taskDateGroups.ts`（纯函数 + `tests/taskDateGroups.test.ts`），根任务无日期时用子树里最早的匹配任务日期兜底；样式复用 `.dida-project-header` / `.dida-project-tasks`，新增 `.dida-date-group-header` 隐藏拖拽手柄。
+
+- 2026-12-14：去掉清单组头悬停时的拖拽手柄（grip-vertical 点阵，`.dida-project-header::before` 的 `background-image` 置 none；拖拽排序仍可用，`.drag-over::before` 落点指示线不受影响）。
