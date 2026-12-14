@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -144,6 +144,26 @@ assertEqual(clampedResizeTop.start.getMinutes(), 45, "top resize stops one step 
 const clampedResizeBottom = computeTimeGridResizeDates(updatedRange, "bottom", resizeWindowStart, 2 * 60, 2 * 60);
 assertEqual(clampedResizeBottom.due.getHours(), 2, "bottom resize cannot cross the start");
 assertEqual(clampedResizeBottom.due.getMinutes(), 15, "bottom resize stops one step after the start");
+
+// 时间块标签显示真实起止时刻：日起始 05:00 时任务 04:15~05:50 在当天网格里虽被裁成
+// 05:00~05:50，但标签不能显示窗口起点 05:00，要显示任务真实的 04:15 - 05:50
+const beforeStartHour = {
+    startDate: new Date(2026, 5, 24, 4, 15).toISOString(),
+    dueDate: new Date(2026, 5, 24, 5, 50).toISOString(),
+    isAllDay: false
+};
+assertEqual(getTimeGridTaskSegment(beforeStartHour, new Date(2026, 5, 24), 5)?.start, 0, "block still starts at the top of the grid window");
+const beforeStartHourLabels = getTimeGridTaskClockLabels(beforeStartHour);
+assertEqual(beforeStartHourLabels?.start, "04:15", "clock label keeps the real start time before the grid start hour");
+assertEqual(beforeStartHourLabels?.end, "05:50", "clock label keeps the real end time");
+assertEqual(getTimeGridTaskClockLabels(pointTime)?.end, "14:00", "point-time clock label ends at its due time");
+const crossDayLabels = getTimeGridTaskClockLabels({
+    startDate: new Date(2026, 5, 22, 9).toISOString(),
+    dueDate: new Date(2026, 5, 24, 17).toISOString(),
+    isAllDay: false
+});
+assertEqual(crossDayLabels?.start, "09:00", "cross-day clock label keeps the real start time");
+assertEqual(crossDayLabels?.end, "17:00", "cross-day clock label keeps the real end time");
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");

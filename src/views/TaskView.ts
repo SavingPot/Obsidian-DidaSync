@@ -22,7 +22,7 @@ import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TA
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -5103,11 +5103,12 @@ export class TaskView extends ItemView {
                 }
             };
             const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
-            const segmentStart = new Date(windowStart + segment.start * 60000);
-            const segmentEnd = new Date(windowStart + segment.end * 60000);
             const timeLabel = content.createDiv("dida-time-block-task-time");
-            const startLabel = `${String(segmentStart.getHours()).padStart(2, "0")}:${String(segmentStart.getMinutes()).padStart(2, "0")}`;
-            const endLabel = `${String(segmentEnd.getHours()).padStart(2, "0")}:${String(segmentEnd.getMinutes()).padStart(2, "0")}`;
+            // 标签显示任务真实起止时刻，不按网格窗口裁剪：日起始 05:00 时 04:15~05:50
+            // 的块画在网格顶部（05:00 起），但标签仍应是 04:15 - 05:50。
+            const clockLabels = getTimeGridTaskClockLabels(task);
+            const startLabel = clockLabels?.start || "";
+            const endLabel = clockLabels?.end || "";
             // 单点时间任务的块只是最小可视高度，时间行仍显示单个时刻
             timeLabel.textContent = isPointTimeGridTask(task) ? endLabel : `${startLabel} - ${endLabel}`;
             timeLabel.onclick = (e) => {

@@ -120,6 +120,18 @@ export function getTimeGridTaskSegment(
 }
 
 /**
+ * 时间块标签上显示的起止时刻：取任务真实的起止时间，不要用按网格窗口裁剪后的
+ * 时间段（日起始 05:00 时，04:15~05:50 在当天网格顶部会被裁成 05:00 起，但标签
+ * 仍应显示真实的 04:15 - 05:50）。点时间任务只显示结束时刻。
+ */
+export function getTimeGridTaskClockLabels(task: TimeGridTaskLike): { start: string; end: string } | null {
+    const range = getTimeGridTaskRange(task);
+    if (!range) return null;
+    const format = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    return { start: format(range.start), end: format(range.due) };
+}
+
+/**
  * 缩放把手落定后的新起止。基准必须是「当前」任务区间而不是渲染时快照：
  * 上一次手势保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期
  * 已经过时，拿它当基准会把上一次的结果覆盖回去（先拖上把手改起始、
