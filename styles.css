@@ -9690,3 +9690,10 @@ body:has(.dida-task-details-popup) .menu {
 .dida-timeline-task-item.is-completed {
     opacity: 0.6;
 }
+
+/* 时间段视图（滴答时间线视图）：已完成任务整块变淡，含未安排时间的全天任务。
+   完成状态由任务块上的 is-completed 标记，勾选切换后随重绘更新。 */
+.dida-time-block-item.is-completed,
+.dida-time-block-task.is-completed {
+    opacity: 0.6;
+}

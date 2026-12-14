@@ -4187,6 +4187,7 @@ export class TaskView extends ItemView {
             const item = grid.createDiv("dida-time-block-item dida-time-block-all-day");
             item.setAttribute("data-task-id", task.id);
             item.setCssStyles({ backgroundColor: this.getTaskColor(task) });
+            if (task.status === 2) item.addClass("is-completed");
             const depth = this.getTimeBlockDepth(task);
             if (depth > 0) {
                 item.classList.add("dida-time-block-subtask");
@@ -4756,6 +4757,7 @@ export class TaskView extends ItemView {
             const block = container.createDiv("dida-time-block-task");
             block.setAttribute("data-task-id", task.id);
             block.setAttribute("data-column", column.toString());
+            if (task.status === 2) block.addClass("is-completed");
             const subtaskDepth = this.getTimeBlockDepth(task);
             if (subtaskDepth > 0) {
                 block.classList.add("dida-time-block-subtask");
