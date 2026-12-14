@@ -4381,6 +4381,10 @@ export class TaskView extends ItemView {
             let suppressDragClickUntil = 0;
             let lastX = 0;
             let lastY = 0;
+            let dragOriginX = 0;
+            let dragOriginY = 0;
+            let grabOffsetX = 0;
+            let grabOffsetY = 0;
             let ghost: HTMLElement | null = null;
             let ghostTime: HTMLElement | null = null;
             let timeGrid: HTMLElement | null = null;
@@ -4396,7 +4400,8 @@ export class TaskView extends ItemView {
 
             const updateGhost = () => {
                 if (!ghost) return;
-                ghost.setCssStyles({ left: `${lastX + 12}px`, top: `${lastY + 14}px` });
+                // 按住的位置在块内保持不动：克隆块相对手指的偏移与按下时一致
+                ghost.setCssStyles({ left: `${lastX - grabOffsetX}px`, top: `${lastY - grabOffsetY}px` });
                 const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
                 const over = !!rect
                     && lastX >= rect.left && lastX <= rect.right
@@ -4405,6 +4410,7 @@ export class TaskView extends ItemView {
                 if (ghostTime) {
                     ghostTime.classList.toggle("is-hidden", !over);
                     if (over && rect) {
+                        ghostTime.setCssStyles({ left: `${lastX + 14}px`, top: `${lastY + 18}px` });
                         const startMins = this.calculateMinutesFromY(lastY, rect, this.plugin.settings.timeBlockStartHour || 0);
                         ghostTime.textContent = formatRange(startMins);
                     }
@@ -4421,6 +4427,7 @@ export class TaskView extends ItemView {
                 item.classList.remove("dragging");
                 if (timeGrid) timeGrid.classList.remove("is-task-drop-active");
                 if (ghost && ghost.parentElement) ghost.parentElement.removeChild(ghost);
+                if (ghostTime && ghostTime.parentElement) ghostTime.parentElement.removeChild(ghostTime);
                 ghost = null;
                 ghostTime = null;
             };
@@ -4434,17 +4441,33 @@ export class TaskView extends ItemView {
                 down: (point) => {
                     lastX = point.x;
                     lastY = point.y;
+                    dragOriginX = point.x;
+                    dragOriginY = point.y;
                     if (scrollHost) scrollHost.addEventListener("scroll", onDragScroll, { passive: true });
                 },
                 move: (point) => {
                     lastX = point.x;
                     lastY = point.y;
                     if (!ghost) {
-                        item.classList.add("dragging");
+                        // 跟手预览用任务块克隆：看起来就是任务本身被拎起来拖，
+                        // 落点时间单独用小提示条显示。克隆要在 .dragging 变淡前复制。
+                        const rect = item.getBoundingClientRect();
+                        grabOffsetX = dragOriginX - rect.left;
+                        grabOffsetY = dragOriginY - rect.top;
                         timeGrid = this.containerEl.querySelector(".dida-time-block-time-grid") as HTMLElement | null;
-                        ghost = document.body.createDiv("dida-time-block-drag-ghost");
-                        ghost.createDiv({ cls: "dida-time-block-drag-ghost-title", text: task.title || this.t("common.untitledTask") });
-                        ghostTime = ghost.createDiv("dida-time-block-drag-ghost-time");
+                        const clone = item.cloneNode(true) as HTMLElement;
+                        clone.classList.add("dida-time-block-drag-clone");
+                        clone.removeAttribute("data-task-id");
+                        clone.setCssStyles({
+                            left: `${point.x - grabOffsetX}px`,
+                            top: `${point.y - grabOffsetY}px`,
+                            width: `${rect.width}px`,
+                            height: `${rect.height}px`
+                        });
+                        document.body.appendChild(clone);
+                        ghost = clone;
+                        ghostTime = document.body.createDiv("dida-time-block-drag-time");
+                        item.classList.add("dragging");
                     }
                     updateGhost();
                 },

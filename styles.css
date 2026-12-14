@@ -9526,39 +9526,7 @@ body:has(.dida-task-details-popup) .menu {
     display: none;
 }
 
-/* ---- 未安排任务拖入时间表：自绘拖拽的跟随幽灵 + 网格落点高亮 ---- */
-.dida-time-block-drag-ghost {
-    position: fixed;
-    z-index: 1000;
-    pointer-events: none;
-    max-width: 240px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
-    color: var(--text-normal);
-    font-size: 12px;
-    line-height: 1.4;
-    opacity: 0.96;
-}
-
-.dida-time-block-drag-ghost-title {
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.dida-time-block-drag-ghost-time {
-    margin-top: 2px;
-    color: var(--text-muted);
-}
-
-.dida-time-block-drag-ghost-time.is-hidden {
-    display: none;
-}
-
+/* ---- 未安排任务拖入时间表：跟手预览（任务块克隆）+ 落点时间提示 + 网格落点高亮 ---- */
 .dida-time-block-time-grid.is-task-drop-active {
     box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
@@ -9807,4 +9775,42 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-item.dida-time-block-all-day,
 .dida-time-block-task {
     -webkit-touch-callout: none;
+}
+
+/* 未安排任务拖入时间表的跟手预览：任务块克隆（同色同宽高，看起来就是任务本身被拎起）。
+   .dida-time-block-item 自带 transition: all，克隆跟手必须关掉，否则 left/top 有 0.2s 滞后；
+   子任务克隆会带着内联 marginLeft，用 !important 复位；子元素全部禁用指针事件。 */
+.dida-time-block-item.dida-time-block-all-day.dida-time-block-drag-clone {
+    position: fixed;
+    z-index: 1000;
+    margin: 0 !important;
+    pointer-events: none;
+    opacity: 0.95;
+    transition: none !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+    transform: scale(1.02);
+}
+
+.dida-time-block-drag-clone * {
+    pointer-events: none !important;
+}
+
+/* 落点时间提示条：跟随手指，仅当手指在时间网格上方时显示 */
+.dida-time-block-drag-time {
+    position: fixed;
+    z-index: 1000;
+    pointer-events: none;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+    color: var(--text-normal);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.dida-time-block-drag-time.is-hidden {
+    display: none;
 }
