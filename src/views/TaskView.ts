@@ -18,7 +18,7 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { applyTagHue, getTagColorClass } from '../tagColor';
-import { getTaskDateFilterDate, getTaskDateFilterTabOptions, taskMatchesDateFilter } from '../taskDateFilter';
+import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
@@ -128,7 +128,10 @@ export class TaskView extends ItemView {
         this.isPomodoroCustomInputVisible = false;
         this.pomodoroCustomMinutes = "";
         this.pomodoroTrendPeriod = "week";
-        this.dateFilter = null;
+        this.dateFilter = plugin.settings.defaultDateFilter
+            && (TASK_DATE_FILTER_TAB_VALUES as string[]).includes(plugin.settings.defaultDateFilter)
+            ? plugin.settings.defaultDateFilter
+            : null;
         this.eventCleanupHandlers = [];
         this.selectedDate = null;
         this.calendarMode = plugin.settings.defaultCalendarMode === "week"

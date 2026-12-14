@@ -417,6 +417,8 @@ export interface DidaSyncSettings {
     hideAllDayTimeRange?: boolean;
     showQuickDateFilters?: boolean;
     includeOverdueInTodayFilter?: boolean;
+    /** 任务列表打开时默认选中的日期筛选（"" = 不限） */
+    defaultDateFilter?: "" | "today" | "tomorrow" | "next3days" | "next7days";
     timeBlockHourHeight: number;
     timeBlockStartHour: number;
 
@@ -517,6 +519,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     showPomodoroEntry: true,
     showQuickDateFilters: true,
     includeOverdueInTodayFilter: true,
+    defaultDateFilter: "",
     timeBlockHourHeight: 80,
     timeBlockStartHour: 5,
     pomodoroSettings: {
