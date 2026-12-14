@@ -4407,14 +4407,26 @@ export class TaskView extends ItemView {
                     && lastX >= rect.left && lastX <= rect.right
                     && lastY >= rect.top && lastY <= rect.bottom;
                 if (timeGrid) timeGrid.classList.toggle("is-task-drop-active", over);
-                if (ghostTime) {
-                    ghostTime.classList.toggle("is-hidden", !over);
-                    if (over && rect) {
-                        ghostTime.setCssStyles({ left: `${lastX + 14}px`, top: `${lastY + 18}px` });
-                        const startMins = this.calculateMinutesFromY(lastY, rect, this.plugin.settings.timeBlockStartHour || 0);
-                        ghostTime.textContent = formatRange(startMins);
-                    }
+                if (ghostTime) ghostTime.classList.toggle("is-hidden", !over);
+                if (!over || !rect || !timeGrid) {
+                    this.hideTimeDropGuides();
+                    return;
                 }
+                const startHour = this.plugin.settings.timeBlockStartHour || 0;
+                const startMins = this.calculateMinutesFromY(lastY, rect, startHour);
+                if (ghostTime) {
+                    ghostTime.setCssStyles({ left: `${lastX + 14}px`, top: `${lastY + 18}px` });
+                    ghostTime.textContent = formatRange(startMins);
+                }
+                // 上下辅助线：目标区间（60 分钟）的起止时刻；跨过网格末尾时终点线贴底
+                const relStart = ((startMins - startHour * 60) % 1440 + 1440) % 1440;
+                this.updateTimeDropGuides(
+                    timeGrid,
+                    rect.top + (relStart / 1440) * rect.height,
+                    rect.top + (Math.min(relStart + 60, 1440) / 1440) * rect.height,
+                    startMins,
+                    startMins + 60
+                );
             };
 
             // 拖拽中滚动会移动网格：按最后一次光标位置重算目标时间与高亮
@@ -4430,6 +4442,7 @@ export class TaskView extends ItemView {
                 if (ghostTime && ghostTime.parentElement) ghostTime.parentElement.removeChild(ghostTime);
                 ghost = null;
                 ghostTime = null;
+                this.hideTimeDropGuides();
             };
 
             this.attachBlockDrag(item, {
@@ -4626,6 +4639,61 @@ export class TaskView extends ItemView {
         const relativeTop = topY - gridRect.top;
         const topPct = (relativeTop / gridRect.height) * 100;
         return gridStartMinutes((topPct / 100) * 1440, startHour);
+    }
+
+    private timeDropGuideStart: HTMLElement | null = null;
+    private timeDropGuideEnd: HTMLElement | null = null;
+    private timeDropGuideStartLabel: HTMLElement | null = null;
+    private timeDropGuideEndLabel: HTMLElement | null = null;
+
+    /**
+     * 拖动 / 缩放任务时，在时间网格上画出起点与终点的水平辅助线（带时刻标签），
+     * 明确显示松手后时间会被设成多少。startY / endY 为视口坐标；
+     * 线跨越整个网格宽度，超出网格可见范围时单独隐藏。
+     */
+    private updateTimeDropGuides(grid: HTMLElement | null, startY: number, endY: number, startMinutes: number, endMinutes: number): void {
+        if (!grid) {
+            this.hideTimeDropGuides();
+            return;
+        }
+        const rect = grid.getBoundingClientRect();
+        if (!rect.height) {
+            this.hideTimeDropGuides();
+            return;
+        }
+        if (!this.timeDropGuideStart || !this.timeDropGuideEnd) {
+            this.hideTimeDropGuides();
+            this.timeDropGuideStart = document.body.createDiv("dida-time-block-drop-guide dida-time-block-drop-guide-start");
+            this.timeDropGuideStartLabel = this.timeDropGuideStart.createSpan("dida-time-block-drop-guide-label is-above");
+            this.timeDropGuideEnd = document.body.createDiv("dida-time-block-drop-guide dida-time-block-drop-guide-end");
+            this.timeDropGuideEndLabel = this.timeDropGuideEnd.createSpan("dida-time-block-drop-guide-label is-below");
+        }
+        const viewTop = Math.max(rect.top, 0);
+        const viewBottom = Math.min(rect.bottom, window.innerHeight);
+        const place = (line: HTMLElement | null, label: HTMLElement | null, y: number, minutes: number) => {
+            if (!line || !label) return;
+            const visible = y >= viewTop && y <= viewBottom;
+            line.classList.toggle("is-hidden", !visible);
+            if (!visible) return;
+            line.setCssStyles({ left: `${rect.left}px`, width: `${rect.width}px`, top: `${y}px` });
+            label.textContent = this.formatClockMinutes(minutes);
+        };
+        place(this.timeDropGuideStart, this.timeDropGuideStartLabel, startY, startMinutes);
+        place(this.timeDropGuideEnd, this.timeDropGuideEndLabel, endY, endMinutes);
+    }
+
+    private hideTimeDropGuides(): void {
+        if (this.timeDropGuideStart) this.timeDropGuideStart.remove();
+        if (this.timeDropGuideEnd) this.timeDropGuideEnd.remove();
+        this.timeDropGuideStart = null;
+        this.timeDropGuideEnd = null;
+        this.timeDropGuideStartLabel = null;
+        this.timeDropGuideEndLabel = null;
+    }
+
+    private formatClockMinutes(minutes: number): string {
+        const wrapped = ((Math.round(minutes) % 1440) + 1440) % 1440;
+        return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
     }
 
     async handleTaskTimeRescheduling(taskId: string, newStartDate: Date, newEndDate: Date) {
@@ -5102,6 +5170,7 @@ export class TaskView extends ItemView {
             } | null = null;
             let dragLastClientY: number | null = null;
             const dragScrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+            const dragGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
 
             const applyBlockMove = (clientY: number) => {
                 if (!dragState) return;
@@ -5113,24 +5182,27 @@ export class TaskView extends ItemView {
                 if (newTop < 0) newTop = 0;
                 if (newTop > maxTop) newTop = maxTop;
                 block.setCssStyles({ top: (newTop / height) * 100 + "%" });
-                if (timeLabel && block.parentElement) {
-                    const parentHeight = block.parentElement.offsetHeight || 0;
-                    if (parentHeight > 0) {
-                        const startPct = block.offsetTop / parentHeight * 100;
-                        const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                        const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                        let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
-                        let endMin = snapMinutes(endPct + 60 * startHour);
-                        if (startMin >= 1440) startMin -= 1440;
-                        if (endMin >= 1440) endMin -= 1440;
-                        if (startMin < 0) startMin = 0;
-                        if (endMin < 0) endMin = 0;
+                const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
+                if (parentHeight > 0) {
+                    const startPct = block.offsetTop / parentHeight * 100;
+                    const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
+                    const startHour = this.plugin.settings.timeBlockStartHour || 0;
+                    let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
+                    let endMin = snapMinutes(endPct + 60 * startHour);
+                    if (startMin >= 1440) startMin -= 1440;
+                    if (endMin >= 1440) endMin -= 1440;
+                    if (startMin < 0) startMin = 0;
+                    if (endMin < 0) endMin = 0;
+                    if (timeLabel) {
                         const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
                         const sm = (startMin % 60).toString().padStart(2, "0");
                         const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
                         const em = (endMin % 60).toString().padStart(2, "0");
                         timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
                     }
+                    // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
+                    const blockRect = block.getBoundingClientRect();
+                    this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin);
                 }
             };
             const onDragScroll = () => {
@@ -5141,6 +5213,7 @@ export class TaskView extends ItemView {
                 if (dragScrollHost) dragScrollHost.removeEventListener("scroll", onDragScroll);
                 dragLastClientY = null;
                 dragState = null;
+                this.hideTimeDropGuides();
             };
 
             this.attachBlockDrag(block, {
@@ -5222,29 +5295,37 @@ export class TaskView extends ItemView {
         let lastClientY: number | null = null;
         let scrollListener: (() => void) | null = null;
         const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+        const resizeGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
 
         const getScrollDelta = () => (scrollHost ? scrollHost.scrollTop - startScrollTop : 0);
 
-        const updateTimeLabel = () => {
+        const updateTimeLabel = (): { startMin: number; endMin: number } | null => {
+            const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
+            if (!parentHeight) return null;
+            const startPct = block.offsetTop / parentHeight * 100;
+            const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
+            const startHour = this.plugin.settings.timeBlockStartHour || 0;
+            let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
+            let endMin = snapMinutes(endPct + 60 * startHour);
+            if (startMin >= 1440) startMin -= 1440;
+            if (endMin >= 1440) endMin -= 1440;
+            if (startMin < 0) startMin = 0;
+            if (endMin < 0) endMin = 0;
             if (timeLabel) {
-                const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-                if (parentHeight) {
-                    const startPct = block.offsetTop / parentHeight * 100;
-                    const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                    const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                    let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
-                    let endMin = snapMinutes(endPct + 60 * startHour);
-                    if (startMin >= 1440) startMin -= 1440;
-                    if (endMin >= 1440) endMin -= 1440;
-                    if (startMin < 0) startMin = 0;
-                    if (endMin < 0) endMin = 0;
-                    const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
-                    const sm = (startMin % 60).toString().padStart(2, "0");
-                    const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
-                    const em = (endMin % 60).toString().padStart(2, "0");
-                    timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
-                }
+                const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
+                const sm = (startMin % 60).toString().padStart(2, "0");
+                const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
+                const em = (endMin % 60).toString().padStart(2, "0");
+                timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
             }
+            return { startMin, endMin };
+        };
+
+        const updateResizeGuides = () => {
+            const range = updateTimeLabel();
+            if (!range) return;
+            const blockRect = block.getBoundingClientRect();
+            this.updateTimeDropGuides(resizeGrid, blockRect.top, blockRect.bottom, range.startMin, range.endMin);
         };
 
         const stopResize = () => {
@@ -5255,6 +5336,7 @@ export class TaskView extends ItemView {
                 scrollHost.removeEventListener("scroll", scrollListener);
                 scrollListener = null;
             }
+            this.hideTimeDropGuides();
         };
 
         const startResize = (clientY: number, handle: "top" | "bottom") => {
@@ -5299,12 +5381,12 @@ export class TaskView extends ItemView {
                 block.setCssStyles({ top: topPct + "%" });
                 const newHeight = fixedBottom - newTop;
                 block.setCssStyles({ height: (newHeight / parentHeight) * 100 + "%" });
-                updateTimeLabel();
+                updateResizeGuides();
             } else if (activeHandle === "bottom") {
                 const bottom = clampMinutes(Math.round((startTop + startHeight + diff) / stepHeight) * stepHeight, startTop + stepHeight, parentHeight);
                 const newHeight = bottom - startTop;
                 block.setCssStyles({ height: (newHeight / parentHeight) * 100 + "%" });
-                updateTimeLabel();
+                updateResizeGuides();
             }
         };
 

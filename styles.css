@@ -9814,3 +9814,41 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-drag-time.is-hidden {
     display: none;
 }
+
+/* 拖动 / 缩放任务时的上下对齐辅助线（体感对齐官方 App）：标出起点与终点会被设成的时间。
+   线本身为 body 级 fixed、跨越整个时间网格宽度；标签芯片贴在线的内侧（起点线下方、终点线上方）。
+   z-index 压在任务详情浮层（900）之下，避免拖动时压在打开着的浮层上。 */
+.dida-time-block-drop-guide {
+    position: fixed;
+    z-index: 899;
+    height: 0;
+    border-top: 2px solid var(--interactive-accent);
+    pointer-events: none;
+    opacity: 0.9;
+}
+
+.dida-time-block-drop-guide.is-hidden {
+    display: none;
+}
+
+.dida-time-block-drop-guide-label {
+    position: absolute;
+    right: 6px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--interactive-accent);
+    color: var(--text-on-accent, #fff);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.dida-time-block-drop-guide-label.is-above {
+    bottom: 2px;
+}
+
+.dida-time-block-drop-guide-label.is-below {
+    top: 2px;
+}
