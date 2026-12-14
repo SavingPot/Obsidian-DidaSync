@@ -9713,3 +9713,25 @@ body:has(.dida-task-details-popup) .menu {
 .dida-calendar-month-span-bar {
     text-overflow: clip;
 }
+
+/* 日历（周/月）任务 chip：圆角更方、文字距 chip 左边界更小、chip 整体略微加宽 */
+.dida-calendar-cell-tasks {
+    margin-left: -2px;
+    margin-right: -2px;
+}
+
+.dida-calendar-task-chip {
+    padding-left: 3px;
+    border-radius: 3px;
+}
+
+.dida-calendar-task-chip.is-subtask {
+    padding-left: 6px;
+}
+
+@media (max-width: 640px) {
+    .dida-calendar-cell-tasks {
+        margin-left: -1px;
+        margin-right: -1px;
+    }
+}

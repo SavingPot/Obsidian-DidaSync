@@ -273,3 +273,4 @@
 - 2026-12-14：月视图 200px 任务区高度上限改为只作用于月视图：周视图格子带 `dida-calendar-week-cell`，追加覆盖 `max-height: none`，任务多时整行自然变高（Playwright 实测周格子 14 条任务长到 ~303px，月格子仍 200px）。
 - 2026-12-14：周/月视图格子里的子任务紧跟父任务显示（原来按 tasks 数组原始顺序平铺，子任务会散落在其他父任务之间）：`taskTree.ts` 新增 `orderDidaTaskChildrenUnderParents`（同列表内把子任务排到父任务之后、支持多层与兄弟原序，父任务不在列表时保持原位，成环兜底不丢任务），`renderCalendarGridDay` 渲染前对 pending/completed 分别排序；`tests/taskTree.test.ts` 补用例。
 - 2026-12-14：日历（周/月）任务 chip 与跨天长条的文字溢出改为直接截断（`text-overflow: clip`），不再显示省略号，对齐官方滴答；单行与隐藏溢出保持不变。Playwright 实测 chip / span-bar 计算样式 textOverflow 均为 clip。
+- 2026-12-14：日历（周/月）任务 chip 外形调整：圆角 5px → 3px（更方）、左内边距 5px → 3px（子任务 8px → 6px，文字更贴左边）、任务列 `margin-left/right: -2px` 让 chip 左右各外扩 2px（宽度 +4px，手机端外扩 1px）；Playwright 实测圆角 3px、左内边距 3px、chip 左缘距格子边 2px。
