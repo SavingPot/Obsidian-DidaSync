@@ -9771,10 +9771,26 @@ body.is-mobile .dida-time-block-resize-handle::before {
     opacity: 0.55;
 }
 
-/* 长按任务块进入拖动时，屏蔽系统的长按文本呼出（iOS），避免打断拖拽 */
+/* 长按任务块进入拖动时，屏蔽系统的长按文本选择/呼出（Android 会震动并打断拖拽，
+   iOS 是 callout）。contenteditable 标题保留可选中，否则手机上无法编辑任务名。 */
 .dida-time-block-item.dida-time-block-all-day,
 .dida-time-block-task {
     -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dida-time-block-task .dida-time-block-task-title[contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* 触摸长按达到拖拽阈值时的即时视觉反馈（配合一次轻微震动），
+   用户看到高亮就知道「现在可以拖了」，不必继续等到系统长按抢走手势 */
+.dida-time-block-item.is-block-drag-armed,
+.dida-time-block-task.is-block-drag-armed {
+    z-index: 6;
+    box-shadow: 0 0 0 2px var(--interactive-accent), 0 6px 18px rgb(0 0 0 / 22%);
 }
 
 /* 未安排任务拖入时间表的跟手预览：任务块克隆（同色同宽高，看起来就是任务本身被拎起）。

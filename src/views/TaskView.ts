@@ -4226,8 +4226,10 @@ export class TaskView extends ItemView {
     /**
      * 时间块拖动 / 缩放的统一手势：
      * - 鼠标：mousedown 立即开始（位移超过 threshold 才视为拖拽）。
-     * - 触摸：长按 longPressMs 后进入拖拽，之后的 touchmove 才 preventDefault 阻止页面滚动；
-     *   长按生效前先滑动视为页面滚动，本次手势取消——手指划在任务块上仍能正常滚动列表。
+     * - 触摸：长按 longPressMs 后进入拖拽（震动 + 描边高亮作为「可拖」反馈），之后的
+     *   touchmove 才 preventDefault 阻止页面滚动；长按生效前先滑动视为页面滚动，本次手势取消。
+     *   长按期间吞掉 contextmenu 并靠样式禁用文本选择，避免系统长按（约 500ms）选字/弹菜单
+     *   抢走手势，导致「长按太久了反而拖不动」。
      * 回调坐标统一为视口坐标 { x, y }。
      */
     private attachBlockDrag(
@@ -4302,13 +4304,26 @@ export class TaskView extends ItemView {
             longPressTimer = null;
             if (!touchTracking) return;
             touchDragging = true;
+            el.classList.add("is-block-drag-armed");
+            // 长按达标立即给触感反馈，用户不必继续等系统长按（约 500ms 后系统开始选字/弹菜单，
+            // 反而会把手势抢走）。不支持 Vibration API 时静默跳过，视觉高亮兜底。
+            try { navigator.vibrate?.(8); } catch (e) { }
             handlers.down({ x: touchStartX, y: touchStartY });
         };
         const resetTouch = () => {
             clearLongPress();
             touchTracking = false;
             touchDragging = false;
+            el.classList.remove("is-block-drag-armed");
         };
+
+        // 触摸手势进行中（含刚进入拖拽）吞掉系统 contextmenu：Android 长按约 500ms 弹菜单/
+        // 选字并震动，会打断拖拽。桌面右键不受影响。
+        el.addEventListener("contextmenu", (event) => {
+            if (!touchTracking) return;
+            event.preventDefault();
+            event.stopPropagation();
+        });
 
         el.addEventListener("touchstart", (event) => {
             if (touchTracking || event.touches.length !== 1) return;
@@ -4470,6 +4485,7 @@ export class TaskView extends ItemView {
                         timeGrid = this.containerEl.querySelector(".dida-time-block-time-grid") as HTMLElement | null;
                         const clone = item.cloneNode(true) as HTMLElement;
                         clone.classList.add("dida-time-block-drag-clone");
+                        clone.classList.remove("is-block-drag-armed");
                         clone.removeAttribute("data-task-id");
                         clone.setCssStyles({
                             left: `${point.x - grabOffsetX}px`,
