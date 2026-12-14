@@ -9532,3 +9532,39 @@ body:has(.dida-task-details-popup) .menu {
     top: calc((100% - var(--checkbox-size)) / 2);
     inset-inline-start: calc((100% - var(--checkbox-size)) / 2);
 }
+
+/* 任务详情：检查项进度条。吸附在浮层最顶上（sticky top: 0），左右出血到浮层边缘；
+   轨道用主题边框色，填充为设计稿的蓝色（#6085f9），只统计检查项（items），不含子任务。
+   sticky 会被钳在滚动容器的内容盒内（同坑 #26），浮层的 12px 顶部内边距会变成条上方
+   一条透出滚动内容的缝，所以把顶部内边距挪给进度条自己的上边距：条可见时垫 12px、
+   条隐藏（无检查项）时由标题行的相邻兄弟规则补上；吸附后与浮层上缘齐平。 */
+.dida-task-details.dida-task-details-popup {
+    padding-top: 0;
+}
+
+.dida-task-detail-progress {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 3px;
+    margin: 12px -14px 8px;
+    border-radius: 999px;
+    background: var(--background-modifier-border);
+    overflow: hidden;
+}
+
+.dida-task-detail-progress.is-empty + .dida-task-detail-header {
+    margin-top: 12px;
+}
+
+.dida-task-detail-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: #6085f9;
+    transition: width 120ms ease-out;
+}
+
+.dida-task-detail-progress.is-empty {
+    display: none;
+}

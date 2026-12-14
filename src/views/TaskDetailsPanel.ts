@@ -265,6 +265,18 @@ export class TaskDetailsPanel {
         currentTask.desc = typeof currentTask.desc === "string" ? currentTask.desc : (currentTask.desc || "");
         currentTask.items = currentTask.items || [];
 
+        // ---- 检查项进度条（吸附在浮层顶部；只统计检查项，不含子任务） ----
+        const progressBar = container.createDiv("dida-task-detail-progress");
+        const progressFill = progressBar.createDiv("dida-task-detail-progress-fill");
+        const updateCheckProgress = () => {
+            const items = currentTask.items || [];
+            progressBar.toggleClass("is-empty", items.length === 0);
+            if (items.length === 0) return;
+            const done = items.filter(item => item && item.status === 1).length;
+            progressFill.setCssStyles({ width: `${(done / items.length) * 100}%` });
+            progressBar.setAttribute("aria-label", plugin.t("taskView.checkItemsProgress", { done, total: items.length }));
+        };
+
         // ---- 标题 ----
         const titleRow = container.createDiv("dida-task-detail-header");
         const titleInput = titleRow.createEl("textarea", { cls: "dida-task-detail-title-input" });
@@ -316,6 +328,7 @@ export class TaskDetailsPanel {
         const renderCheckItems = () => {
             checkList.empty();
             checkSection.toggleClass("is-empty", !(currentTask.items && currentTask.items.length > 0));
+            updateCheckProgress();
             if (!currentTask.items || currentTask.items.length === 0) return;
 
             currentTask.items.forEach((item: any, idx: number) => {
@@ -338,6 +351,7 @@ export class TaskDetailsPanel {
                         item.completedTime = null;
                         input.classList.remove("dida-task-completed");
                     }
+                    updateCheckProgress();
                     void persistCheckItems(false);
                 };
 
