@@ -548,7 +548,7 @@ export class TaskContextMenu extends TaskMenuBase {
             onChange: (tags) => void applyTags(tags),
             onClose: () => {
                 if (!changed) return;
-                this.view.renderTaskList();
+                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
                 const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
                 if (liveIndex === -1) return;
                 const liveTask = this.view.plugin.settings.tasks[liveIndex];

@@ -322,3 +322,4 @@
 - 2026-12-14：移除自绘「后天」图标及注册代码（`utils.ts` 的 `DIDASYNC_ICON_DAY_AFTER_TOMORROW` / SVG 片段 / `registerDidaSyncIcons()`，`main.ts` 的导入与 `onload` 调用），日期选择器快捷行与任务右键菜单的「后天」按钮统一改用内置 `calendar` 图标。
 - 2026-12-14：「后天」快捷按钮改用内置 `fast-forward` 图标（双箭头前移，与「今天」sun、「明天」sunrise、「下一周」calendar-plus 区分开）。
 - 2026-12-14：修复时间段视图无法右键任务：时间网格任务块（`renderTimeTaskBlock`）与全天任务块（`renderAllDayBlocks`）此前未绑定 `contextmenu`，新增 `bindTimeBlockContextMenu` 在桌面端忽略 input/textarea/button 后阻止默认事件并调用 `openTaskContextMenu`（与任务列表行右键共用菜单与锚点重定位）。
+- 2026-12-14：修复任务列表单任务右键改标签后页面跳回顶部：`TaskContextMenu.editTags` 的 `onClose` 重建列表改为 `renderTaskList({ preserveSearch: true, preserveScroll: true })`（与多选批量改标签一致）。
