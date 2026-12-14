@@ -9718,3 +9718,10 @@ body:has(.dida-task-details-popup) .menu {
 .dida-task-item {
     display: flow-root;
 }
+
+/* 手机端没有桌面侧边栏的灰色抽屉底：视图（含侧栏里的视图）始终在白底上，
+   吸顶标题栏 / 创建任务条及其下方 6px 遮挡阴影都必须用 primary，
+   否则默认的 --background-secondary 会在输入框下露出一条灰边。 */
+body.is-mobile .dida-task-view {
+    --dida-task-surface: var(--background-primary);
+}
