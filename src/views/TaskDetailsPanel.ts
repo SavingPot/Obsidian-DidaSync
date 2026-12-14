@@ -3,6 +3,7 @@ import DidaSyncPlugin from "../main";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
+import { formatRelativeDayLabel } from "../relativeDate";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { isTaskDateLayerTarget, setIconElement, setTextWithIcon, showToggleMenu } from "../utils";
 
@@ -439,7 +440,10 @@ export class TaskDetailsPanel {
                 return;
             }
             const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
-            const dayLabel = formatRelativeDayLabel(plugin, dueValue);
+            const dayLabel = formatRelativeDayLabel(dueValue, {
+                language: plugin.getUiLanguage(),
+                translate: (key, params) => plugin.t(key, params)
+            });
             const startDate = currentTask.startDate ? new Date(currentTask.startDate) : null;
             const isCrossDay = !!startDate
                 && !Number.isNaN(startDate.getTime())
@@ -631,17 +635,3 @@ export class TaskDetailsPanel {
     }
 }
 
-function formatRelativeDayLabel(plugin: DidaSyncPlugin, value: string | null | undefined): string {
-    if (!value) return "";
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return "";
-    const target = new Date(parsed);
-    target.setHours(0, 0, 0, 0);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-    if (diffDays === 0) return plugin.t("taskView.dueToday");
-    if (diffDays === 1) return plugin.t("taskView.dueTomorrow");
-    if (diffDays === -1) return plugin.t("taskView.dueYesterday");
-    return `${target.getMonth() + 1}/${target.getDate()}`;
-}

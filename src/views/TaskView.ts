@@ -22,7 +22,8 @@ import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TA
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { formatRelativeDayLabel } from '../relativeDate';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -1446,24 +1447,10 @@ export class TaskView extends ItemView {
             return `${formatMonthDay(start, this.getLanguage())}–${formatMonthDay(dueValue, this.getLanguage())}`;
         }
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const selectedDate = new Date(start);
-        selectedDate.setHours(0, 0, 0, 0);
-        const dayDiff = Math.round((selectedDate.getTime() - today.getTime()) / 86400000);
-        const weekdayLabel = this.getWeekdayTitle(start);
-        const startOfWeek = (date: Date) => {
-            const value = new Date(date);
-            value.setDate(value.getDate() - ((value.getDay() + 6) % 7));
-            return value.getTime();
-        };
-        const weekDiff = Math.round((startOfWeek(selectedDate) - startOfWeek(today)) / (7 * 86400000));
-        const dateLabel = dayDiff === 0 ? this.t("taskView.dueToday")
-            : dayDiff === 1 ? this.t("taskView.dueTomorrow")
-                : dayDiff === 2 ? this.t("taskView.dueDayAfterTomorrow")
-                    : weekDiff === 0 && dayDiff > 0 ? weekdayLabel
-                        : weekDiff === 1 ? this.t("taskView.weekdayNext", { weekday: weekdayLabel })
-                            : formatMonthDay(start, this.getLanguage());
+        const dateLabel = formatRelativeDayLabel(start, {
+            language: this.getLanguage(),
+            translate: (key, params) => this.t(key, params)
+        });
         if (schedule?.isAllDay) return dateLabel;
         return `${dateLabel} ${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
     }
@@ -5104,13 +5091,14 @@ export class TaskView extends ItemView {
             };
             const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
             const timeLabel = content.createDiv("dida-time-block-task-time");
-            // 标签显示任务真实起止时刻，不按网格窗口裁剪：日起始 05:00 时 04:15~05:50
-            // 的块画在网格顶部（05:00 起），但标签仍应是 04:15 - 05:50。
-            const clockLabels = getTimeGridTaskClockLabels(task);
-            const startLabel = clockLabels?.start || "";
-            const endLabel = clockLabels?.end || "";
-            // 单点时间任务的块只是最小可视高度，时间行仍显示单个时刻
-            timeLabel.textContent = isPointTimeGridTask(task) ? endLabel : `${startLabel} - ${endLabel}`;
+            // 标签显示任务真实起止，不按网格窗口裁剪：日起始 05:00 时 04:15~05:50
+            // 的块画在网格顶部（05:00 起），标签仍应是 04:15 - 05:50；跨天任务在开始
+            // 时间前带日期（近日期用昨天/前天/周几等相对说法）。
+            const timeRangeLabel = getTimeGridTaskTimeLabel(task, {
+                language: this.getLanguage(),
+                translate: (key, params) => this.t(key, params)
+            }) || "";
+            timeLabel.textContent = timeRangeLabel;
             timeLabel.onclick = (e) => {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
@@ -5220,7 +5208,7 @@ export class TaskView extends ItemView {
                     if (!tooltip) {
                         const el = document.createElement("div");
                         el.className = "dida-time-block-tooltip";
-                        el.textContent = `${startLabel} - ${endLabel}  ·  ${task.title || ""}`;
+                        el.textContent = `${timeRangeLabel}  ·  ${task.title || ""}`;
                         document.body.appendChild(el);
                         tooltip = el;
                         tooltipKeyHandler = (evt: KeyboardEvent) => {
@@ -6633,18 +6621,10 @@ export class TaskView extends ItemView {
     }
 
     formatTaskRowDateLabel(value: string | null | undefined): string {
-        if (!value) return "";
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) return "";
-        const target = new Date(parsed);
-        target.setHours(0, 0, 0, 0);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-        if (diffDays === 0) return this.t("taskView.dueToday");
-        if (diffDays === 1) return this.t("taskView.dueTomorrow");
-        if (diffDays === -1) return this.t("taskView.dueYesterday");
-        return `${target.getMonth() + 1}/${target.getDate()}`;
+        return formatRelativeDayLabel(value, {
+            language: this.getLanguage(),
+            translate: (key, params) => this.t(key, params)
+        });
     }
 
     /** 任务的日期跨度（都在当天 0 点）；开始日期缺失时视为单日。 */
@@ -6660,15 +6640,18 @@ export class TaskView extends ItemView {
         return { startTime: Math.min(start.getTime(), due.getTime()), dueTime: due.getTime() };
     }
 
-    /** 列表行：跨天显示「起–止」，否则按截止日显示今天 / 明天 / M/D。 */
+    /** 列表行：跨天显示「起–止」，否则按截止日显示相对日期。 */
     formatTaskRowScheduleLabel(task: DidaTask): string {
         const span = this.getTaskDateSpan(task);
         if (!span) return "";
         if (span.startTime === span.dueTime) return this.formatTaskRowDateLabel(task.dueDate || task.startDate);
-        const start = new Date(span.startTime);
-        const due = new Date(span.dueTime);
-        const startDay = start.getTime() === this.getTaskTodayStart() ? this.t("taskView.dueToday") : `${start.getMonth() + 1}/${start.getDate()}`;
-        return `${startDay}–${due.getMonth() + 1}/${due.getDate()}`;
+        const options = {
+            language: this.getLanguage(),
+            translate: (key: MessageKey, params?: MessageParams) => this.t(key, params)
+        };
+        const startLabel = formatRelativeDayLabel(new Date(span.startTime), options);
+        const dueLabel = formatRelativeDayLabel(new Date(span.dueTime), options);
+        return `${startLabel}–${dueLabel}`;
     }
 
     /** 日历/时间线里的小号日期标签：跨天显示「M/D–M/D」。 */
@@ -6679,12 +6662,6 @@ export class TaskView extends ItemView {
         if (span.startTime === span.dueTime) return `${due.getMonth() + 1}/${due.getDate()}`;
         const start = new Date(span.startTime);
         return `${start.getMonth() + 1}/${start.getDate()}–${due.getMonth() + 1}/${due.getDate()}`;
-    }
-
-    private getTaskTodayStart(): number {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return today.getTime();
     }
 
     async cycleTaskPriority(index: number) {

@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -164,6 +164,60 @@ const crossDayLabels = getTimeGridTaskClockLabels({
 });
 assertEqual(crossDayLabels?.start, "09:00", "cross-day clock label keeps the real start time");
 assertEqual(crossDayLabels?.end, "17:00", "cross-day clock label keeps the real end time");
+
+// 跨天任务标签：开始时间前带日期（近日期用相对描述），单日任务不带日期
+const crossDayTask = {
+    startDate: new Date(2026, 11, 13, 20, 45).toISOString(),
+    dueDate: new Date(2026, 11, 14, 9, 15).toISOString(),
+    isAllDay: false
+};
+const labelNow = new Date(2026, 11, 14, 12);
+assertEqual(
+    getTimeGridTaskTimeLabel(crossDayTask, { language: "zh", now: labelNow }),
+    "昨天 20:45 - 09:15",
+    "cross-day task label prefixes the start with a relative date"
+);
+assertEqual(
+    getTimeGridTaskTimeLabel(crossDayTask, { language: "zh", now: new Date(2026, 11, 15, 12) }),
+    "前天 20:45 - 09:15",
+    "cross-day task label uses day-before-yesterday"
+);
+assertEqual(
+    getTimeGridTaskTimeLabel(crossDayTask, { language: "zh", now: new Date(2026, 11, 30, 12) }),
+    "12/13 20:45 - 09:15",
+    "cross-day task label falls back to M/D for dates far away"
+);
+assertEqual(
+    getTimeGridTaskTimeLabel(crossDayTask, { language: "en", now: labelNow }),
+    "Yesterday 20:45 - 09:15",
+    "cross-day task label localizes the relative date"
+);
+assertEqual(
+    getTimeGridTaskTimeLabel(beforeStartHour, { language: "zh", now: labelNow }),
+    "04:15 - 05:50",
+    "same-day task label has no date prefix"
+);
+assertEqual(
+    getTimeGridTaskTimeLabel(pointTime, { language: "zh", now: labelNow }),
+    "14:00",
+    "point-time label remains a single clock time"
+);
+const multiDayRangeTask = {
+    startDate: new Date(2026, 11, 13, 20, 45).toISOString(),
+    dueDate: new Date(2026, 11, 15, 9, 15).toISOString(),
+    isAllDay: false
+};
+assertEqual(
+    getTimeGridTaskTimeLabel(multiDayRangeTask, { language: "zh", now: labelNow }),
+    "昨天 20:45 - 明天 09:15",
+    "multi-day task labels both endpoints when the span exceeds one day"
+);
+const dueOnlyCrossMidnight = { dueDate: new Date(2026, 11, 14, 0, 5).toISOString(), isAllDay: false };
+assertEqual(
+    getTimeGridTaskTimeLabel(dueOnlyCrossMidnight, { language: "zh", now: labelNow }),
+    "23:50 - 00:05",
+    "due-only synthetic minimum block does not get a date prefix"
+);
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
 assertEqual(yearEndRange.end.getFullYear(), 2027, "grid range crosses year boundary");

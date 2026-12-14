@@ -1,3 +1,5 @@
+import { calendarDayDiff, formatRelativeDayLabel, RelativeDayLabelOptions } from "./relativeDate";
+
 export const TIME_GRID_STEP_MINUTES = 15;
 export const MIN_TIME_BLOCK_MINUTES = TIME_GRID_STEP_MINUTES;
 
@@ -129,6 +131,39 @@ export function getTimeGridTaskClockLabels(task: TimeGridTaskLike): { start: str
     if (!range) return null;
     const format = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
     return { start: format(range.start), end: format(range.due) };
+}
+
+/**
+ * 时间块上的完整时间范围文字：单日任务只显示 `HH:mm - HH:mm`；跨天任务在开始
+ * 时间前加上相对/具体日期（如 `昨天 20:45 - 09:15`），跨 3 天及以上时结束时间
+ * 也带日期，避免歧义。只有截止时间或倒置区间的任务用合成的最小块，不加日期。
+ */
+export function getTimeGridTaskTimeLabel(task: TimeGridTaskLike, options: RelativeDayLabelOptions): string | null {
+    const labels = getTimeGridTaskClockLabels(task);
+    if (!labels) return null;
+    if (isPointTimeGridTask(task)) return labels.end;
+    const range = getTimeGridTaskRange(task);
+    if (!range) return null;
+    const rawStart = task.startDate ? new Date(task.startDate) : null;
+    const rawDue = task.dueDate ? new Date(task.dueDate) : null;
+    const isRealRange = !!rawStart && !!rawDue
+        && !Number.isNaN(rawStart.getTime())
+        && !Number.isNaN(rawDue.getTime())
+        && rawStart.getTime() < rawDue.getTime();
+    let start = labels.start;
+    let end = labels.end;
+    if (isRealRange) {
+        const dayDiff = calendarDayDiff(range.due, range.start);
+        if (dayDiff !== 0) {
+            const startDayLabel = formatRelativeDayLabel(range.start, options);
+            if (startDayLabel) start = `${startDayLabel} ${start}`;
+            if (dayDiff > 1) {
+                const dueDayLabel = formatRelativeDayLabel(range.due, options);
+                if (dueDayLabel) end = `${dueDayLabel} ${end}`;
+            }
+        }
+    }
+    return `${start} - ${end}`;
 }
 
 /**
