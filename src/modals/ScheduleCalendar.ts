@@ -48,7 +48,7 @@ export function renderScheduleCalendar(container: HTMLElement, options: Schedule
         const quickItems = [
             { icon: "sun", label: options.t("schedule.today"), date: today },
             { icon: "sunrise", label: options.t("schedule.tomorrow"), date: addDays(today, 1) },
-            { icon: "calendar", label: options.t("schedule.dayAfterTomorrow"), date: addDays(today, 2) },
+            { icon: "fast-forward", label: options.t("schedule.dayAfterTomorrow"), date: addDays(today, 2) },
             { icon: "calendar-plus", label: options.t("schedule.nextWeek"), date: nextMonday(today) }
         ];
         for (const item of quickItems) {

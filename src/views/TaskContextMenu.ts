@@ -224,7 +224,7 @@ export class TaskContextMenu extends TaskMenuBase {
 
         this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === getCalendarDateKey(today), () => this.applyQuickDate("today"));
         this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === getCalendarDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
-        this.addIconButton(row, "calendar", this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
+        this.addIconButton(row, "fast-forward", this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === getCalendarDateKey(monday), () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         if (hasScheduledDate) {

@@ -320,3 +320,4 @@
 - 2026-12-14：「后天」快捷按钮图标改为自定义双箭头日出图标：`utils.ts` 新增 `registerDidaSyncIcons()`（`addIcon` 注册 `dida-icon-day-after-tomorrow`，以 Lucide `sunrise` 为底、中央单箭头换成两个并排向上箭头），`main.ts` 的 `onload` 最先调用注册；`ScheduleCalendar` 与任务右键菜单的「后天」按钮统一改用该图标（替换效果不直观的 `sunset`）。
 - 2026-12-14：修复自定义「后天」图标显示过小：Obsidian `addIcon` 会包在 `viewBox="0 0 100 100"` 的 svg 里并填充传入内容，直接传 24×24 的完整 `<svg>` 会嵌套缩放成约 1/4；改为只传内部 `<g>` 片段并用 `scale(4.1666667)` 把 24 坐标系映射到 100，显示尺寸与其他快捷图标一致。
 - 2026-12-14：移除自绘「后天」图标及注册代码（`utils.ts` 的 `DIDASYNC_ICON_DAY_AFTER_TOMORROW` / SVG 片段 / `registerDidaSyncIcons()`，`main.ts` 的导入与 `onload` 调用），日期选择器快捷行与任务右键菜单的「后天」按钮统一改用内置 `calendar` 图标。
+- 2026-12-14：「后天」快捷按钮改用内置 `fast-forward` 图标（双箭头前移，与「今天」sun、「明天」sunrise、「下一周」calendar-plus 区分开）。
