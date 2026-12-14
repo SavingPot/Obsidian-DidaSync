@@ -27,6 +27,15 @@ import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSe
 
 export const TASK_VIEW_TYPE = "dida-task-view";
 
+type TaskListInputFocus = {
+    kind: "composer" | "search";
+    /** 搜索框防抖窗口内 state 还是旧值：记录实时文本，重建后写回避免吞字。 */
+    liveValue: string | null;
+    start: number;
+    end: number;
+    direction: "forward" | "backward" | "none";
+};
+
 export class TaskView extends ItemView {
     plugin: DidaSyncPlugin;
     searchQuery: string;
@@ -35,7 +44,6 @@ export class TaskView extends ItemView {
     isComposing: boolean;
     viewMode: string;
     debouncedSearch: (query: string) => void;
-    pendingSearchFocus: { start: number; end: number } | null = null;
     dateFilter: string | null;
     /** 按日期筛选时日期分组的折叠状态（键：overdue / nodate / date:YYYY-MM-DD），默认全展开。 */
     private taskDateGroupCollapsed = new Set<string>();
@@ -150,16 +158,6 @@ export class TaskView extends ItemView {
 
         this.debouncedSearch = debounce((query: string) => {
             if (this.searchQuery !== query) {
-                // 搜索框在列表容器内，重建列表会替换输入框。若输入框正被聚焦，
-                // 记录光标位置，重建后恢复，避免打字过程中丢失焦点。
-                const activeElement = document.activeElement as HTMLInputElement | null;
-                const searchInput = this.containerEl.querySelector(".dida-task-search-input") as HTMLInputElement | null;
-                this.pendingSearchFocus = searchInput && activeElement === searchInput
-                    ? {
-                        start: searchInput.selectionStart ?? searchInput.value.length,
-                        end: searchInput.selectionEnd ?? searchInput.value.length
-                    }
-                    : null;
                 this.searchQuery = query;
                 this.renderTaskList({
                     preserveSearch: true
@@ -1681,6 +1679,8 @@ export class TaskView extends ItemView {
         searchInput.addEventListener("compositionend", (e: any) => {
             this.isComposing = false;
             this.debouncedSearch((e.target as HTMLInputElement).value);
+            // 组字期间排队的同步刷新现在可以执行；搜索框的实时文本由重建后的焦点恢复写回。
+            this.flushPendingTaskListRender();
         });
         searchInput.addEventListener("input", (e: any) => {
             if (!this.isComposing) this.debouncedSearch((e.target as HTMLInputElement).value);
@@ -1694,12 +1694,6 @@ export class TaskView extends ItemView {
             this.debouncedSearch("");
         };
 
-        const pendingFocus = this.pendingSearchFocus;
-        this.pendingSearchFocus = null;
-        if (pendingFocus) {
-            searchInput.focus();
-            searchInput.setSelectionRange(pendingFocus.start, pendingFocus.end);
-        }
     }
 
     renderTaskFilterBar(container: HTMLElement) {
@@ -1741,6 +1735,7 @@ export class TaskView extends ItemView {
             this.isComposing = false;
             this.taskComposerTitle = (e.target as HTMLInputElement).value;
             updateClearButton();
+            this.flushPendingTaskListRender();
         });
         searchInput.addEventListener("input", (e: any) => {
             if (!this.isComposing) this.taskComposerTitle = (e.target as HTMLInputElement).value;
@@ -2509,13 +2504,71 @@ export class TaskView extends ItemView {
         }
     }
 
+    /** 组字中的输入框必须是仍在 DOM 里的创建/搜索输入框，避免元素被移除后 isComposing 残留导致永久排队。 */
+    private isComposingTaskListInput(): boolean {
+        if (!this.isComposing) return false;
+        const doc = this.containerEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
+        if (!doc) return false;
+        const active = doc.activeElement as HTMLInputElement | null;
+        return !!active && active.tagName === "INPUT" && this.containerEl.contains(active);
+    }
+
+    /** 重建会替换创建/搜索输入框：记录焦点、选区与（搜索框防抖窗口内的）实时文本。 */
+    private captureTaskListInputFocus(): TaskListInputFocus | null {
+        const doc = this.containerEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
+        if (!doc) return null;
+        const active = doc.activeElement as HTMLInputElement | null;
+        if (!active || active.tagName !== "INPUT" || !this.containerEl.contains(active)) return null;
+        const kind = active.classList.contains("dida-search-input")
+            ? "composer"
+            : active.classList.contains("dida-task-search-input")
+                ? "search"
+                : null;
+        if (!kind) return null;
+        const length = active.value.length;
+        return {
+            kind,
+            liveValue: kind === "search" ? active.value : null,
+            start: active.selectionStart ?? length,
+            end: active.selectionEnd ?? length,
+            direction: active.selectionDirection || "none"
+        };
+    }
+
+    private restoreTaskListInputFocus(snapshot: TaskListInputFocus | null): void {
+        if (!snapshot) return;
+        const doc = this.containerEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
+        if (!doc) return;
+        const active = doc.activeElement as HTMLElement | null;
+        // 只有焦点确实丢了（落到 body）才恢复；重建期间用户点了别的控件就让给用户。
+        if (active && active !== doc.body && active !== doc.documentElement) return;
+        const container = this.containerEl.children[1] as HTMLElement | null;
+        const input = container?.querySelector(
+            snapshot.kind === "composer" ? ".dida-search-input" : ".dida-task-search-input"
+        ) as HTMLInputElement | null;
+        if (!input || !input.isConnected) return;
+        // 创建框的文本由 taskComposerTitle（每次 input 同步更新）负责；搜索框 state 在防抖窗口内还是旧值，写回实时文本避免吞字。
+        if (snapshot.liveValue !== null && input.value !== snapshot.liveValue) {
+            input.value = snapshot.liveValue;
+        }
+        input.focus({ preventScroll: true });
+        try {
+            input.setSelectionRange(snapshot.start, snapshot.end, snapshot.direction);
+        } catch (e) {
+            // 文本被重置后长度变短时浏览器会自行夹取；不合法方向等异常忽略。
+        }
+    }
+
     async renderTaskList(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
         // 二级菜单（优先级 / 清单 / 右键菜单）打开期间不重建列表：菜单挂在浮层/行上，
         // 重建会让详情与菜单脱节（菜单还指着旧状态，浮层已经刷新）。先排队，全部关闭后合并刷新一次。
-        if (this.secondaryOverlayCount > 0) {
+        // 输入法组字期间同理：重建会销毁正在组字的输入框，组字缓冲随之丢失。组字结束后合并刷新。
+        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) {
             this.pendingTaskListRender = options;
             return;
         }
+        this.pendingTaskListRender = null;
+        const focusSnapshot = this.captureTaskListInputFocus();
         // 列表重建会把滚动容器清空，scrollTop 会被夹回 0（完成/同步等原地刷新会让视角跳回顶部）。
         // 同步期间刷新会连续交叠触发，若每次都现读 scrollTop，后一次会读到前一次重建中的 0 并把它恢复回去；
         // 因此改用滚动事件持续记录位置，重建期间的滚动事件（被夹回 0）忽略。
@@ -2553,6 +2606,7 @@ export class TaskView extends ItemView {
             this.overlayReflowGraceUntil = Date.now() + 250;
             this.restoreTaskDetailsAfterRender();
             this.closeOrphanedTaskContextMenu();
+            this.restoreTaskListInputFocus(focusSnapshot);
             this.activeTaskListRenders--;
         }
     }
@@ -5565,16 +5619,16 @@ export class TaskView extends ItemView {
     }
 
     private flushPendingTaskListRender(): void {
-        if (this.secondaryOverlayCount > 0) return;
+        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) return;
         const options = this.pendingTaskListRender;
         if (!options) return;
         this.pendingTaskListRender = null;
-        // 等菜单关闭调用栈（遮罩清理、焦点恢复）走完再重建；
+        // 等菜单关闭 / 组字结束的调用栈（遮罩清理、焦点恢复）走完再重建；
         // 期间若已有新的重建执行过（如菜单动作自身触发的渲染），这次合并刷新就不用了。
         const generation = this.taskListRenderGeneration;
         window.setTimeout(() => {
             if (this.taskListRenderGeneration !== generation) return;
-            if (this.secondaryOverlayCount > 0) {
+            if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) {
                 this.pendingTaskListRender = options;
                 return;
             }
