@@ -101,6 +101,31 @@ assertEqual(pointSegment?.start, 13 * 60 + 45, "point-time block starts one mini
 assertEqual(pointSegment?.end, 14 * 60, "point-time block ends at the due time");
 const pointRange = getTimeGridTaskRange(pointTime);
 assertEqual(pointRange?.due.getTime(), new Date(2026, 5, 24, 14).getTime(), "point-time range keeps the due time");
+assertEqual(getTimeGridTaskTimeLabel(pointTime, { language: "zh", now: new Date(2026, 5, 24, 12) }), "14:00", "point-time label is a single clock time");
+
+// 本地日期选择器只设「单一日期 + 时刻」时任务只有 dueDate（startDate 为空），
+// 且没有全天标记；同样必须按单点时间显示，不能显示成合成区间 22:30 - 22:45。
+const dueOnlyPointTime = {
+    dueDate: new Date(2026, 5, 24, 22, 45).toISOString(),
+    isAllDay: false
+};
+assertEqual(isPointTimeGridTask(dueOnlyPointTime), true, "due-only timed task is a single point time");
+assertEqual(
+    getTimeGridTaskTimeLabel(dueOnlyPointTime, { language: "zh", now: new Date(2026, 5, 24, 12) }),
+    "22:45",
+    "due-only point-time label shows only the due clock time"
+);
+const invalidStartPointTime = {
+    startDate: "not-a-date",
+    dueDate: new Date(2026, 5, 24, 23, 0).toISOString(),
+    isAllDay: false
+};
+assertEqual(isPointTimeGridTask(invalidStartPointTime), true, "invalid start date is treated as a single point time");
+assertEqual(
+    getTimeGridTaskTimeLabel(invalidStartPointTime, { language: "zh", now: new Date(2026, 5, 24, 12) }),
+    "23:00",
+    "23:00 point-time label shows a single clock time"
+);
 
 const sameClockDifferentDay = {
     startDate: new Date(2026, 5, 23, 14).toISOString(),
@@ -215,8 +240,8 @@ assertEqual(
 const dueOnlyCrossMidnight = { dueDate: new Date(2026, 11, 14, 0, 5).toISOString(), isAllDay: false };
 assertEqual(
     getTimeGridTaskTimeLabel(dueOnlyCrossMidnight, { language: "zh", now: labelNow }),
-    "23:50 - 00:05",
-    "due-only synthetic minimum block does not get a date prefix"
+    "00:05",
+    "due-only timed task shows a single point time at its due clock"
 );
 
 // 拖动 / 缩放预览标签基于真实任务区间：跨天任务和日起始前的任务都不能被网格窗口裁成 05:00

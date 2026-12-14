@@ -5061,9 +5061,14 @@ export class TaskView extends ItemView {
         const segment = getTimeGridTaskSegment(task, this.selectedDate!, startHour);
         const taskRange = getTimeGridTaskRange(task);
         if (taskRange && segment) {
-            const topPct = (segment.start / 1440) * 100;
+            const pointTimeTask = isPointTimeGridTask(task);
+            // 单点时间块在 CSS 里用 translateY(-50%) 以块中心对准时刻线，
+            // 所以 top 直接取单点时刻（segment.end），而不是合成 15 分钟段的起点；
+            // 否则块中心会整体前移半段，看起来时间不对（如 18:30 显示在 18:22 左右）。
+            const topPct = ((pointTimeTask ? segment.end : segment.start) / 1440) * 100;
             const heightPct = ((segment.end - segment.start) / 1440) * 100;
             const block = container.createDiv("dida-time-block-task");
+            if (pointTimeTask) block.addClass("is-point-time-task");
             block.setAttribute("data-task-id", task.id);
             block.setAttribute("data-column", column.toString());
             if (task.status === 2) block.addClass("is-completed");
@@ -5251,27 +5256,35 @@ export class TaskView extends ItemView {
                 const { height, startY, startTop, startScrollTop, stepHeight, startHeight } = dragState;
                 const scrollDelta = dragScrollHost ? dragScrollHost.scrollTop - startScrollTop : 0;
                 const diff = clientY - startY + scrollDelta;
-                let newTop = Math.round((startTop + diff) / stepHeight) * stepHeight;
+                // 相对块的初始位置按步长吸附，而不是对绝对 top 取整：单点任务块
+                // 以中心对齐时刻线（top 可能落在 15 分钟格线上），相对吸附才能保持手点位。
+                let newTop = startTop + Math.round(diff / stepHeight) * stepHeight;
                 const maxTop = Math.max(0, height - startHeight);
                 if (newTop < 0) newTop = 0;
                 if (newTop > maxTop) newTop = maxTop;
                 const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                 if (parentHeight > 0) {
                     const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                    const newSegmentStart = Math.round((newTop / height) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
                     const currentRange = getTimeGridTaskRange(currentTask);
                     const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
                     const boundaryVisibility = { hideStart: false, hideEnd: false };
+                    const pointTask = isPointTimeGridTask(currentTask);
+                    let pointGuideOffset: number | null = null;
                     if (currentRange && currentSegment) {
-                        const deltaMinutes = newSegmentStart - currentSegment.start;
+                        const deltaMinutes = Math.round(((newTop - startTop) / height) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
                         dragState.deltaMinutes = deltaMinutes;
                         const deltaMs = deltaMinutes * 60000;
-                        const previewRange = {
-                            start: new Date(currentRange.start.getTime() + deltaMs),
-                            due: new Date(currentRange.due.getTime() + deltaMs)
-                        };
+                        const previewRange = pointTask
+                            ? (() => {
+                                const shifted = new Date(currentRange.due.getTime() + deltaMs);
+                                return { start: shifted, due: new Date(shifted.getTime()) };
+                            })()
+                            : {
+                                start: new Date(currentRange.start.getTime() + deltaMs),
+                                due: new Date(currentRange.due.getTime() + deltaMs)
+                            };
                         const windowRange = getTimeGridRange(this.selectedDate!, startHour);
                         const windowStartMs = windowRange.start.getTime();
                         const windowEndMs = windowRange.end.getTime();
@@ -5288,8 +5301,9 @@ export class TaskView extends ItemView {
                             isAllDay: false
                         }, this.selectedDate!, startHour);
                         if (previewSegment) {
+                            if (pointTask) pointGuideOffset = previewSegment.end;
                             block.setCssStyles({
-                                top: `${(previewSegment.start / 1440) * 100}%`,
+                                top: `${((pointTask ? previewSegment.end : previewSegment.start) / 1440) * 100}%`,
                                 height: `${((previewSegment.end - previewSegment.start) / 1440) * 100}%`
                             });
                         }
@@ -5297,17 +5311,29 @@ export class TaskView extends ItemView {
                             timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
                         }
                     }
-                    const startPct = block.offsetTop / parentHeight * 100;
-                    const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-                    let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
-                    let endMin = snapMinutes(endPct + 60 * startHour);
-                    if (startMin >= 1440) startMin -= 1440;
-                    if (endMin >= 1440) endMin -= 1440;
-                    if (startMin < 0) startMin = 0;
-                    if (endMin < 0) endMin = 0;
-                    // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
-                    const blockRect = block.getBoundingClientRect();
-                    this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin, boundaryVisibility);
+                    if (pointTask) {
+                        if (pointGuideOffset !== null && dragGrid) {
+                            const gridRect = dragGrid.getBoundingClientRect();
+                            const dueY = gridRect.top + (pointGuideOffset / 1440) * gridRect.height;
+                            let dueMin = snapMinutes(pointGuideOffset + startHour * 60);
+                            if (dueMin >= 1440) dueMin -= 1440;
+                            this.updateTimeDropGuides(dragGrid, dueY, dueY, dueMin, dueMin, { hideStart: false, hideEnd: true });
+                        } else {
+                            this.hideTimeDropGuides();
+                        }
+                    } else {
+                        const startPct = block.offsetTop / parentHeight * 100;
+                        const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
+                        let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
+                        let endMin = snapMinutes(endPct + 60 * startHour);
+                        if (startMin >= 1440) startMin -= 1440;
+                        if (endMin >= 1440) endMin -= 1440;
+                        if (startMin < 0) startMin = 0;
+                        if (endMin < 0) endMin = 0;
+                        // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
+                        const blockRect = block.getBoundingClientRect();
+                        this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin, boundaryVisibility);
+                    }
                 }
             };
             const onDragScroll = () => {
@@ -5378,8 +5404,20 @@ export class TaskView extends ItemView {
                     const currentRange = getTimeGridTaskRange(current);
                     if (!currentRange) return;
                     const deltaMs = deltaMinutes * 60000;
-                    current.startDate = new Date(currentRange.start.getTime() + deltaMs).toISOString();
-                    current.dueDate = new Date(currentRange.due.getTime() + deltaMs).toISOString();
+                    if (isPointTimeGridTask(current)) {
+                        // 单点任务拖动后仍是单点：due-only 只平移 dueDate（保持 startDate 为空），
+                        // 滴答回传的 start==due 则两个字段一起平移，不能变成 15 分钟区间。
+                        const startBase = current.startDate ? new Date(current.startDate) : null;
+                        if (startBase && !isNaN(startBase.getTime())) {
+                            current.startDate = new Date(startBase.getTime() + deltaMs).toISOString();
+                        }
+                        const dueBase = current.dueDate ? new Date(current.dueDate) : null;
+                        const dueTime = dueBase && !isNaN(dueBase.getTime()) ? dueBase.getTime() : currentRange.due.getTime();
+                        current.dueDate = new Date(dueTime + deltaMs).toISOString();
+                    } else {
+                        current.startDate = new Date(currentRange.start.getTime() + deltaMs).toISOString();
+                        current.dueDate = new Date(currentRange.due.getTime() + deltaMs).toISOString();
+                    }
                     current.updatedAt = new Date().toISOString();
                     await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken && task.didaId) {
@@ -5402,6 +5440,8 @@ export class TaskView extends ItemView {
         windowStart: number,
         segment: { start: number; end: number }
     ) {
+        // 单点时间块以中心对齐时刻线，没有真实起止端可拖动缩放；给把手会把它改成区间。
+        if (isPointTimeGridTask(task)) return;
         // 多天任务：只在第一段给上把手、最后一段给下把手，中间日期不提供缩放。
         const topHandle = segment.start > 0 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-top") : null;
         const bottomHandle = segment.end < 1440 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-bottom") : null;

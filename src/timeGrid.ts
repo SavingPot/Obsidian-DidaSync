@@ -70,14 +70,17 @@ export function isAllDayTimeGridTask(task: TimeGridTaskLike): boolean {
 
 /**
  * 单点时间任务：滴答把「只有时间点」的任务存成 startDate 与 dueDate 时刻相等（见 AGENTS 坑 #19），
- * 按时间戳相等判定；HH:mm 相同但日期不同不算。
+ * 按时间戳相等判定；HH:mm 相同但日期不同不算。本地日期选择器只设「单一日期 + 时刻」时
+ * 只写 dueDate（startDate 为空），同样属于单点时间。
  */
 export function isPointTimeGridTask(task: TimeGridTaskLike): boolean {
     if (isAllDayTimeGridTask(task)) return false;
-    if (!task.startDate || !task.dueDate) return false;
-    const start = new Date(task.startDate);
+    if (!task.dueDate) return false;
     const due = new Date(task.dueDate);
-    if (isNaN(start.getTime()) || isNaN(due.getTime())) return false;
+    if (isNaN(due.getTime())) return false;
+    if (!task.startDate) return true;
+    const start = new Date(task.startDate);
+    if (isNaN(start.getTime())) return true;
     return start.getTime() === due.getTime();
 }
 

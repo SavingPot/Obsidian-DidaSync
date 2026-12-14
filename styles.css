@@ -9905,3 +9905,30 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-task.is-time-block-dragging {
     transition: none;
 }
+
+/* 单点时间块（只有时刻，没有区间）：top 已在 renderTimeTaskBlock 中设到时刻线，
+   用 translateY(-50%) 让块的中心对准该时刻，而不是以块顶边对齐（长标题/content
+   高度变化也不会把中心带偏）。单点任务不生成缩放把手。 */
+.dida-time-block-task.is-point-time-task {
+    transform: translateY(-50%);
+}
+
+/* 时间块标题最多显示 3 行（含 hover 态；hover 规则原本把 overflow 设成 visible，
+   必须用同等优先级的后置规则压过）。 */
+.dida-time-block-task .dida-time-block-task-title,
+.dida-time-block-task:hover .dida-time-block-task-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    white-space: normal;
+    word-break: break-all;
+}
+
+/* 15/30/45 分钟小刻度线：原本 opacity 0.28 叠加浅色主题的 border 变量几乎不可见，
+   提高到 0.65 让桌面端也能看清。 */
+.dida-time-block-quarter-line {
+    background: var(--background-modifier-border);
+    opacity: 0.65;
+}
