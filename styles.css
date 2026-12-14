@@ -9741,3 +9741,11 @@ body.is-mobile .dida-task-view {
     background: inherit;
     pointer-events: none;
 }
+
+/* 多选底栏在列表很短时停在列表末尾（sticky bottom: 0 只钳上不推下，元素原位可见时
+   不产生偏移），看起来悬在屏幕中间。多选期间（is-task-selecting）让列表至少撑满
+   滚动视口：底栏的自然位置落到折叠线以下后，sticky 就会把它钳在内容盒底边，
+   再由上面的 ::after 补满底部内边距带。 */
+.dida-task-view.is-task-selecting > .dida-task-list {
+    min-height: 100%;
+}
