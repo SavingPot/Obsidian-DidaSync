@@ -104,6 +104,17 @@ export class UISettingsView extends AbstractSettingsView {
             this.plugin.refreshTaskView();
         }));
 
+        containerEl.createEl("h3", { text: t("settings.views.dateDisplayHeading") });
+        new Setting(containerEl).setName(t("settings.views.relativeDateStyle.name")).setDesc(t("settings.views.relativeDateStyle.desc")).addDropdown(dropdown => dropdown
+            .addOption("weekday", t("settings.views.relativeDateStyle.weekday"))
+            .addOption("days", t("settings.views.relativeDateStyle.days"))
+            .setValue(this.plugin.settings.relativeDateStyle === "days" ? "days" : "weekday")
+            .onChange(async value => {
+                this.plugin.settings.relativeDateStyle = value === "days" ? "days" : "weekday";
+                await this.plugin.saveSettings();
+                this.plugin.refreshTaskView();
+            }));
+
         containerEl.createEl("h3", { text: t("settings.views.calendarHeading") });
         const defaultCalendarMode = this.plugin.settings.defaultCalendarMode === "month" || this.plugin.settings.defaultCalendarMode === "year" ? this.plugin.settings.defaultCalendarMode : "day";
         new Setting(containerEl).setName(t("settings.views.calendarGranularity.name")).setDesc(t("settings.views.calendarGranularity.desc")).addDropdown(d => d.addOption("day", t("settings.views.calendarMode.day")).addOption("month", t("settings.views.calendarMode.month")).addOption("year", t("settings.views.calendarMode.year")).setValue(defaultCalendarMode).onChange(async value => {

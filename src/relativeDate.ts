@@ -1,9 +1,12 @@
 import { formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translate } from "./i18n";
 
+export type RelativeDateStyle = "weekday" | "days";
+
 export interface RelativeDayLabelOptions {
     language: ResolvedLanguage;
     now?: Date;
     translate?: (key: MessageKey, params?: MessageParams) => string;
+    style?: RelativeDateStyle;
 }
 
 function getCalendarDayNumber(date: Date): number {
@@ -28,7 +31,8 @@ function formatWeekdayName(date: Date, language: ResolvedLanguage): string {
 
 /**
  * 人类可读的日期标签：近日期用相对描述（今天/明天/后天/昨天/前天/大前天），
- * 本周 / 下周 / 上周用周几，更远回退到 `M/D`。
+ * 本周 / 下周 / 上周默认用周几（`style: "days"` 时改为 `N 天后/前`），
+ * 更远回退到 `M/D`。
  */
 export function formatRelativeDayLabel(
     value: Date | string | null | undefined,
@@ -51,9 +55,16 @@ export function formatRelativeDayLabel(
     if (diffDays === -3) return t("taskView.dueThreeDaysAgo");
 
     const weekDiff = getCalendarWeekNumber(date) - getCalendarWeekNumber(now);
-    const weekday = formatWeekdayName(date, options.language);
-    if (weekDiff === 0) return weekday;
-    if (weekDiff === 1) return t("taskView.weekdayNext", { weekday });
-    if (weekDiff === -1) return t("taskView.weekdayLast", { weekday });
+    if (weekDiff === 0 || weekDiff === 1 || weekDiff === -1) {
+        if (options.style === "days") {
+            return diffDays > 0
+                ? t("taskView.dueInDays", { days: diffDays })
+                : t("taskView.dueDaysAgo", { days: Math.abs(diffDays) });
+        }
+        const weekday = formatWeekdayName(date, options.language);
+        if (weekDiff === 0) return weekday;
+        if (weekDiff === 1) return t("taskView.weekdayNext", { weekday });
+        return t("taskView.weekdayLast", { weekday });
+    }
     return `${date.getMonth() + 1}/${date.getDate()}`;
 }

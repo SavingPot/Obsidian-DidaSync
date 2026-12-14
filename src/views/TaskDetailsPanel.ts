@@ -442,7 +442,8 @@ export class TaskDetailsPanel {
             const timeLabel = `${String(dueDate.getHours()).padStart(2, "0")}:${String(dueDate.getMinutes()).padStart(2, "0")}`;
             const dayLabel = formatRelativeDayLabel(dueValue, {
                 language: plugin.getUiLanguage(),
-                translate: (key, params) => plugin.t(key, params)
+                translate: (key, params) => plugin.t(key, params),
+                style: plugin.settings.relativeDateStyle === "days" ? "days" : "weekday"
             });
             const startDate = currentTask.startDate ? new Date(currentTask.startDate) : null;
             const isCrossDay = !!startDate

@@ -1254,7 +1254,8 @@ export class TaskView extends ItemView {
     private getRelativeDayLabelOptions() {
         return {
             language: this.getLanguage(),
-            translate: (key: MessageKey, params?: MessageParams) => this.t(key, params)
+            translate: (key: MessageKey, params?: MessageParams) => this.t(key, params),
+            style: this.plugin.settings.relativeDateStyle === "days" ? "days" as const : "weekday" as const
         };
     }
 

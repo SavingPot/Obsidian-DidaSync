@@ -421,6 +421,8 @@ export interface DidaSyncSettings {
     defaultDateFilter?: "" | "today" | "tomorrow" | "next3days" | "next7days";
     timeBlockHourHeight: number;
     timeBlockStartHour: number;
+    /** 较近日期的显示方式：周几，或距今天数（几天前/后） */
+    relativeDateStyle?: "weekday" | "days";
 
     // Pomodoro settings
     pomodoroSettings: PomodoroSettings;
@@ -522,6 +524,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     defaultDateFilter: "",
     timeBlockHourHeight: 80,
     timeBlockStartHour: 5,
+    relativeDateStyle: "weekday",
     pomodoroSettings: {
         focusMinutes: 25,
         shortBreakMinutes: 5,

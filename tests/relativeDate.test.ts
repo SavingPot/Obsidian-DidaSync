@@ -60,6 +60,43 @@ assert.equal(custom, "[taskView.dueToday]");
 assert.equal(calendarDayDiff(new Date(2026, 11, 15, 0, 5), new Date(2026, 11, 14, 23, 55)), 1);
 assert.equal(calendarDayDiff(new Date(2026, 0, 1), new Date(2025, 11, 31)), 1);
 
+// style: "days" 把周几分支换成距今天数；固定近日期与更远的 M/D 保持不变
+const zhDays = (date: Date | string | null | undefined, base: Date = now) => formatRelativeDayLabel(date, { language: "zh", now: base, style: "days" });
+const enDays = (date: Date | string | null | undefined, base: Date = now) => formatRelativeDayLabel(date, { language: "en", now: base, style: "days" });
+
+assert.equal(zhDays(new Date(2026, 11, 14)), "今天");
+assert.equal(zhDays(new Date(2026, 11, 15)), "明天");
+assert.equal(zhDays(new Date(2026, 11, 16)), "后天");
+assert.equal(zhDays(new Date(2026, 11, 13)), "昨天");
+assert.equal(zhDays(new Date(2026, 11, 12)), "前天");
+assert.equal(zhDays(new Date(2026, 11, 11)), "大前天");
+assert.equal(zhDays(new Date(2026, 11, 17)), "3天后");
+assert.equal(zhDays(new Date(2026, 11, 20)), "6天后");
+assert.equal(zhDays(new Date(2026, 11, 21)), "7天后");
+assert.equal(zhDays(new Date(2026, 11, 27)), "13天后");
+assert.equal(zhDays(new Date(2026, 11, 10)), "4天前");
+assert.equal(zhDays(new Date(2026, 11, 7)), "7天前");
+assert.equal(zhDays(new Date(2026, 11, 6)), "12/6");
+assert.equal(zhDays(new Date(2026, 11, 31)), "12/31");
+
+// 周日视角跨周同样按距今天数
+assert.equal(zhDays(new Date(2026, 11, 21), sunday), "明天");
+assert.equal(zhDays(new Date(2026, 11, 22), sunday), "后天");
+assert.equal(zhDays(new Date(2026, 11, 14), sunday), "6天前");
+assert.equal(zhDays(new Date(2026, 11, 13), sunday), "7天前");
+assert.equal(zhDays(new Date(2026, 11, 28), sunday), "12/28");
+
+assert.equal(enDays(new Date(2026, 11, 14)), "Today");
+assert.equal(enDays(new Date(2026, 11, 17)), "In 3 days");
+assert.equal(enDays(new Date(2026, 11, 21)), "In 7 days");
+assert.equal(enDays(new Date(2026, 11, 11)), "3 days ago");
+assert.equal(enDays(new Date(2026, 11, 10)), "4 days ago");
+assert.equal(enDays(new Date(2026, 11, 31)), "12/31");
+
+// 显式 weekday 与缺省一致
+assert.equal(formatRelativeDayLabel(new Date(2026, 11, 17), { language: "zh", now, style: "weekday" }), "周四");
+assert.equal(formatRelativeDayLabel(new Date(2026, 11, 17), { language: "zh", now }), "周四");
+
 // 不传 translate 时按 language 走默认字典
 assert.equal(formatRelativeDayLabel(new Date(2026, 11, 13), { language: "en", now }), translate("en", "taskView.dueYesterday"));
 
