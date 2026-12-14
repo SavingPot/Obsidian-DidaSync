@@ -9684,3 +9684,9 @@ body:has(.dida-task-details-popup) .menu {
         font-size: 10px;
     }
 }
+
+/* 时间线视图：已完成任务整行变淡（含未安排时间的全天任务）。
+   完成状态由条目上的 is-completed 标记，勾选切换时同步更新。 */
+.dida-timeline-task-item.is-completed {
+    opacity: 0.6;
+}

@@ -441,6 +441,7 @@ export class TimelineViewModal {
         tasks.forEach(task => {
             const item = list.createDiv("dida-timeline-task-item dida-timeline-all-day-task");
             item.setAttribute("data-task-id", task.id);
+            if (task.status === 2) item.addClass("is-completed");
 
             const elementContainer = item.createDiv("dida-timeline-element-container");
             elementContainer.createDiv("dida-timeline-time-label").textContent = this.plugin.t("schedule.allDay");
@@ -481,6 +482,7 @@ export class TimelineViewModal {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
                 if (idx !== -1) {
                     await this.plugin.toggleTask(idx);
+                    item.classList.toggle("is-completed", cb.checked);
                     if (cb.checked) {
                         titleSpan.classList.remove("dida-timeline-task-title");
                         titleSpan.classList.add("dida-timeline-task-completed");
@@ -565,6 +567,7 @@ export class TimelineViewModal {
         tasks.forEach(task => {
             const item = container.createDiv("dida-timeline-task-item dida-timeline-time-task");
             item.setAttribute("data-task-id", task.id);
+            if (task.status === 2) item.addClass("is-completed");
 
             const elementContainer = item.createDiv("dida-timeline-element-container");
             const timeLabel = elementContainer.createDiv("dida-timeline-time-label");
@@ -616,6 +619,7 @@ export class TimelineViewModal {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
                 if (idx !== -1) {
                     await this.plugin.toggleTask(idx);
+                    item.classList.toggle("is-completed", cb.checked);
                     if (cb.checked) {
                         titleSpan.classList.remove("dida-timeline-task-title");
                         titleSpan.classList.add("dida-timeline-task-completed");
