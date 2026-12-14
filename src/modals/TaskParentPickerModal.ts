@@ -5,15 +5,16 @@ import { DidaTask } from "../types";
 
 /**
  * 关联主任务：在当前 vault 的任务里搜索一个根任务，作为所选任务的父任务。
+ * 支持一次传入多个任务（多选批量关联）。
  */
 export class TaskParentPickerModal extends SuggestModal<DidaTask> {
     plugin: DidaSyncPlugin;
-    currentTask: DidaTask;
+    currentTasks: DidaTask[];
 
-    constructor(app: App, plugin: DidaSyncPlugin, currentTask: DidaTask) {
+    constructor(app: App, plugin: DidaSyncPlugin, currentTask: DidaTask | DidaTask[]) {
         super(app);
         this.plugin = plugin;
-        this.currentTask = currentTask;
+        this.currentTasks = (Array.isArray(currentTask) ? currentTask : [currentTask]).filter(Boolean);
         this.limit = 50;
         this.setPlaceholder(plugin.t("taskContextMenu.parentPickerPlaceholder"));
         this.emptyStateText = plugin.t("taskContextMenu.parentPickerEmpty");
@@ -22,8 +23,10 @@ export class TaskParentPickerModal extends SuggestModal<DidaTask> {
     getSuggestions(query: string): DidaTask[] {
         const keyword = (query || "").trim().toLowerCase();
         const currentKeys = new Set<string>();
-        if (this.currentTask.id) currentKeys.add(this.currentTask.id);
-        if (this.currentTask.didaId) currentKeys.add(this.currentTask.didaId);
+        this.currentTasks.forEach((task) => {
+            if (task.id) currentKeys.add(task.id);
+            if (task.didaId) currentKeys.add(task.didaId);
+        });
 
         return (this.plugin.settings.tasks || [])
             .filter((task): task is DidaTask => !!task)
@@ -32,6 +35,7 @@ export class TaskParentPickerModal extends SuggestModal<DidaTask> {
             .filter((task) => task.status !== 2)
             .filter((task) => !isTaskAbandoned(task))
             .filter((task) => !currentKeys.has(task.id) && !currentKeys.has(task.didaId as string))
+            .filter((task) => !this.currentTasks.some((current) => this.plugin.isTaskDescendantOf(task, current)))
             .filter((task) => {
                 if (!keyword) return true;
                 const projectName = this.plugin.resolveTaskProjectInfo(task).name || "";
@@ -51,13 +55,21 @@ export class TaskParentPickerModal extends SuggestModal<DidaTask> {
     }
 
     onChooseSuggestion(task: DidaTask): void {
-        void this.plugin.reparentTask(this.currentTask, task)
-            .then(() => {
+        void (async () => {
+            let firstError: any = null;
+            for (const current of this.currentTasks) {
+                try {
+                    await this.plugin.reparentTask(current, task);
+                } catch (error: any) {
+                    if (!firstError) firstError = error;
+                }
+            }
+            if (firstError) {
+                new Notice(firstError?.message || this.plugin.t("taskContextMenu.failed", { message: String(firstError) }));
+            } else {
                 new Notice(this.plugin.t("taskContextMenu.linkedParent", { name: task.title || this.plugin.t("common.untitledTask") }));
-                this.plugin.refreshTaskView();
-            })
-            .catch((error: any) => {
-                new Notice(error?.message || this.plugin.t("taskContextMenu.failed", { message: String(error) }));
-            });
+            }
+            this.plugin.refreshTaskView();
+        })();
     }
 }

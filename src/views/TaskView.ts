@@ -5233,7 +5233,7 @@ export class TaskView extends ItemView {
         return tasks;
     }
 
-    private exitTaskSelection() {
+    exitTaskSelection() {
         this.selectedTaskKeys.clear();
         this.taskSelectionMode = false;
         this.selectionAnchorKey = null;
