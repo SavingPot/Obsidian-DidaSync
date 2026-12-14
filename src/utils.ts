@@ -137,7 +137,9 @@ export function setIconElement(element: HTMLElement, icon: IconName) {
 }
 
 export const DIDASYNC_ICON_DAY_AFTER_TOMORROW = "dida-icon-day-after-tomorrow";
-const DAY_AFTER_TOMORROW_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2"/><path d="m6 4 2-2 2 2"/><path d="M16 10V2"/><path d="m14 4 2-2 2 2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>`;
+// Obsidian 的 addIcon 会创建 viewBox="0 0 100 100" 的 svg 并填充传入片段，
+// 因此这里只放内部图形，用 24→100 的缩放保持与内置 Lucide 图标一致的比例。
+const DAY_AFTER_TOMORROW_ICON_SVG = `<g transform="scale(4.1666667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2"/><path d="m6 4 2-2 2 2"/><path d="M16 10V2"/><path d="m14 4 2-2 2 2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/></g>`;
 
 export function registerDidaSyncIcons(): void {
     addIcon(DIDASYNC_ICON_DAY_AFTER_TOMORROW, DAY_AFTER_TOMORROW_ICON_SVG);
