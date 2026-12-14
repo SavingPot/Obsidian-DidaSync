@@ -9941,3 +9941,9 @@ body.is-mobile .dida-time-block-resize-handle::before {
     font-weight: 500;
     pointer-events: none;
 }
+
+/* 拖动新建任务草稿块时 top/height 随每次 mousemove 更新，
+   .dida-time-block-task 的 height 0.2s 过渡会让边界滞后于光标。 */
+.dida-time-block-task.dida-time-block-temp {
+    transition: none;
+}
