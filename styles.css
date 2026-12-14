@@ -9801,6 +9801,21 @@ body.is-mobile .dida-time-block-resize-handle::before {
     box-shadow: 0 0 0 2px var(--interactive-accent), 0 6px 18px rgb(0 0 0 / 22%);
 }
 
+/* 个别 WebView 不看父级 user-select，标题节点再显式声明一次不可选字；
+   时间块标题进入编辑态（:focus）后上面的规则会恢复可选 */
+.dida-time-block-task .dida-time-block-task-title:not(:focus) {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
+.dida-time-block-all-day .dida-time-block-task-text,
+.dida-time-block-all-day .dida-task-title,
+.dida-time-block-all-day .dida-task-completed,
+.dida-time-block-all-day .dida-time-block-parent-label {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
 /* 未安排任务拖入时间表的跟手预览：任务块克隆（同色同宽高，看起来就是任务本身被拎起）。
    .dida-time-block-item 自带 transition: all，克隆跟手必须关掉，否则 left/top 有 0.2s 滞后；
    子任务克隆会带着内联 marginLeft，用 !important 复位；子元素全部禁用指针事件。 */

@@ -4316,6 +4316,8 @@ export class TaskView extends ItemView {
             // 长按达标立即给触感反馈，用户不必继续等系统长按（约 500ms 后系统开始选字/弹菜单，
             // 反而会把手势抢走）。不支持 Vibration API 时静默跳过，视觉高亮兜底。
             try { navigator.vibrate?.(8); } catch (e) { }
+            // 部分 WebView 无视 user-select，长按仍可能起选；激活时顺手清掉已有选区
+            try { window.getSelection()?.removeAllRanges(); } catch (e) { }
             window.addEventListener("contextmenu", touchContextMenuBlocker, true);
             handlers.down({ x: touchStartX, y: touchStartY });
         };
@@ -4333,6 +4335,13 @@ export class TaskView extends ItemView {
             if (!touchTracking) return;
             event.preventDefault();
             event.stopPropagation();
+        });
+
+        // 长按拖拽期间禁止起选：个别 WebView 对 contenteditable / 文本节点会无视
+        // 父级 user-select，仍启动系统选字并打断手势。
+        el.addEventListener("selectstart", (event) => {
+            if (!touchTracking) return;
+            event.preventDefault();
         });
 
         el.addEventListener("touchstart", (event) => {
@@ -4423,6 +4432,15 @@ export class TaskView extends ItemView {
                 return `${fmt(startMins)} - ${fmt(startMins + 60)}`;
             };
 
+            // 落点规则：手指在网格上的位置是 60 分钟区间的「中点」，起点 = 手指 - 30 分钟。
+            // 贴住网格窗口上下边缘时把区间压进窗口（不再居中），避免落到窗口外。
+            const dropRangeStartAt = (clientY: number, gridRect: DOMRect): number => {
+                const startHour = this.plugin.settings.timeBlockStartHour || 0;
+                const centerMins = this.calculateMinutesFromY(clientY, gridRect, startHour);
+                const windowStart = startHour * 60;
+                return clampMinutes(centerMins - 30, windowStart, windowStart + 1440 - 60);
+            };
+
             const updateGhost = () => {
                 if (!ghost) return;
                 // 按住的位置在块内保持不动：克隆块相对手指的偏移与按下时一致
@@ -4438,17 +4456,17 @@ export class TaskView extends ItemView {
                     return;
                 }
                 const startHour = this.plugin.settings.timeBlockStartHour || 0;
-                const startMins = this.calculateMinutesFromY(lastY, rect, startHour);
+                const startMins = dropRangeStartAt(lastY, rect);
                 if (ghostTime) {
                     ghostTime.setCssStyles({ left: `${lastX + 14}px`, top: `${lastY + 18}px` });
                     ghostTime.textContent = formatRange(startMins);
                 }
-                // 上下辅助线：目标区间（60 分钟）的起止时刻；跨过网格末尾时终点线贴底
-                const relStart = ((startMins - startHour * 60) % 1440 + 1440) % 1440;
+                // 上下辅助线贴住目标区间（60 分钟）的起止时刻；startMins 已限制在窗口内，无需再环绕
+                const relStart = startMins - startHour * 60;
                 this.updateTimeDropGuides(
                     timeGrid,
                     rect.top + (relStart / 1440) * rect.height,
-                    rect.top + (Math.min(relStart + 60, 1440) / 1440) * rect.height,
+                    rect.top + ((relStart + 60) / 1440) * rect.height,
                     startMins,
                     startMins + 60
                 );
@@ -4518,7 +4536,7 @@ export class TaskView extends ItemView {
                         && point.y >= rect.top && point.y <= rect.bottom;
                     cleanupDrag();
                     if (dragged && over && rect) {
-                        const startMins = this.calculateMinutesFromY(point.y, rect, this.plugin.settings.timeBlockStartHour || 0);
+                        const startMins = dropRangeStartAt(point.y, rect);
                         const endMins = startMins + 60;
                         const sDate = dateAtMinutes(this.selectedDate!, startMins);
                         const eDate = dateAtMinutes(this.selectedDate!, endMins);
@@ -5088,7 +5106,17 @@ export class TaskView extends ItemView {
                 });
             }
             this.renderTimeBlockChildToggle(block, task);
-            titleDiv.contentEditable = "true";
+            // 手机端标题默认不可编辑（不可长按选字），点一下才进入编辑态：
+            // contenteditable 会让系统长按优先选字，拖拽就永远抢不到手势。
+            titleDiv.contentEditable = Platform.isMobile ? "false" : "true";
+            if (Platform.isMobile) {
+                titleDiv.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (titleDiv.isContentEditable) return;
+                    titleDiv.contentEditable = "true";
+                    titleDiv.focus();
+                });
+            }
             titleDiv.setCssStyles({
                 outline: "none",
                 cursor: "text",
@@ -5118,6 +5146,7 @@ export class TaskView extends ItemView {
                 } else if (!newTitle) {
                     titleDiv.textContent = originalTitle || "";
                 }
+                if (Platform.isMobile) titleDiv.contentEditable = "false";
             };
             titleDiv.onkeydown = (e) => {
                 if (e.key === "Enter") {
