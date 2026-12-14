@@ -4253,6 +4253,7 @@ export class TaskView extends ItemView {
         let mouseDragged = false;
         let mouseStartX = 0;
         let mouseStartY = 0;
+        let lastTouchAt = 0;
 
         const onMouseMove = (event: MouseEvent) => {
             if (!mouseActive) return;
@@ -4276,6 +4277,11 @@ export class TaskView extends ItemView {
         };
         el.addEventListener("mousedown", (event) => {
             if (mouseActive || event.button !== 0) return;
+            // 触摸设备 tap 之后浏览器会补发一轮合成鼠标事件（mousedown/mouseup/click）：
+            // 它会把鼠标拖拽路径整套走一遍——时间块的 up 会保存设置并重建列表，把随后
+            // 长按要用的块节点在激活前换掉，表现为「点过之后（阴影还在时）长按拖不动」。
+            // 触摸拖拽由下方 touch 分支负责，忽略紧跟触摸的合成鼠标事件。
+            if (Date.now() - lastTouchAt < 800) return;
             const target = event.target as HTMLElement | null;
             if (!target || !handlers.allow(target, event)) return;
             event.preventDefault();
@@ -4351,6 +4357,7 @@ export class TaskView extends ItemView {
         });
 
         el.addEventListener("touchstart", (event) => {
+            lastTouchAt = Date.now();
             if (touchTracking || event.touches.length !== 1) return;
             const target = event.target as HTMLElement | null;
             if (!target || !handlers.allow(target, event)) return;
@@ -5315,13 +5322,15 @@ export class TaskView extends ItemView {
                     dragLastClientY = point.y;
                     applyBlockMove(point.y);
                 },
-                up: async () => {
+                up: async (_point, dragged) => {
                     const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                     endBlockDrag();
-                    if (!parentHeight) return;
+                    // 没真正拖动过（纯点击）不落定，避免无谓的保存 + 重建列表
+                    if (!dragged || !parentHeight) return;
                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
                     const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
                     const deltaMs = (newSegmentStart - segment.start) * 60000;
+                    if (!deltaMs) return;
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     if (idx !== -1) {
                         const startDate = new Date(start.getTime() + deltaMs);
@@ -5506,7 +5515,11 @@ export class TaskView extends ItemView {
                     lastClientY = point.y;
                     applyResize(point.y);
                 },
-                up: () => { void finishResize(); },
+                up: (_point, dragged) => {
+                    // 纯点击不落定（否则会白保存一次 + 重建列表）
+                    if (!dragged) { stopResize(); return; }
+                    void finishResize();
+                },
                 cancel: stopResize,
                 longPressMs: 0,
                 threshold: 0
