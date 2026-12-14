@@ -9286,9 +9286,7 @@ body:has(.dida-task-context-menu) .tooltip {
     flex: 0 0 auto;
 }
 
-body.is-mobile .dida-task-selection-bar {
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-}
+
 
 /* 手机端右键菜单：覆盖新建任务输入条的全宽面板（二级菜单同宽叠放在下方） */
 .dida-task-context-menu.is-mobile-sheet {
@@ -9726,26 +9724,32 @@ body.is-mobile .dida-task-view {
     --dida-task-surface: var(--background-primary);
 }
 
-/* 多选底栏吸底后下方漏出滚动内容（与 §4 第 26 条同坑）：sticky 被钳在滚动容器
-   .view-content 的内容盒内，而它的 padding-bottom 是 max(--safe-area-inset-bottom,
-   --size-4-8 = 32px)，底栏的 -16px 负外边距盖不满，滚动中的任务行会从底栏下方
-   透出来。用伪元素把底栏底色向下补满这条内边距带（高度与 Obsidian 的公式一致；
-   超出滚动容器的部分会被自动裁掉）。 */
-.dida-task-selection-bar::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    height: max(var(--safe-area-inset-bottom, 0px), var(--size-4-8, 32px));
-    background: inherit;
-    pointer-events: none;
+/* 底栏下方的补缝不再用 ::after（绝对定位的伪元素会把滚动容器的 scrollHeight
+   撑大，滚到底时底栏反而悬起一截），改由多选规则里的实心 box-shadow 完成。 */
+
+/* 多选底栏的「高度」问题：sticky 只钳上不推下——列表很短时底栏停在列表末尾悬在
+   半空；即使贴底，它也被钳在滚动容器内容盒内（下方多出 32px padding-bottom 带），
+   手机端规则又叠了一层 env(safe-area-inset-bottom) 内边距，按钮行下方一大截空白
+   让底栏显得特别高。改为多选期间把滚动容器变成纵向 flex：列表 flex:1 撑满剩余
+   空间，底栏自然落在面板底边（短列表也贴底，长列表滚动时仍由 sticky 钳住）；
+   容器下内边距只留安全区（无安全区时 6px），底栏自身底内边距固定 6px、去掉负
+   底边距，可见高度就是按钮行 + 12px；安全区那条仍由 ::after 用底色补满。 */
+.dida-task-view.is-task-selecting {
+    --dida-task-selection-bottom-gap: max(var(--safe-area-inset-bottom, 0px), 6px);
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--dida-task-selection-bottom-gap);
 }
 
-/* 多选底栏在列表很短时停在列表末尾（sticky bottom: 0 只钳上不推下，元素原位可见时
-   不产生偏移），看起来悬在屏幕中间。多选期间（is-task-selecting）让列表至少撑满
-   滚动视口：底栏的自然位置落到折叠线以下后，sticky 就会把它钳在内容盒底边，
-   再由上面的 ::after 补满底部内边距带。 */
 .dida-task-view.is-task-selecting > .dida-task-list {
-    min-height: 100%;
+    flex: 1 0 auto;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar {
+    flex: 0 0 auto;
+    margin: 0 -16px;
+    padding-bottom: 6px;
+    /* 底栏被 sticky 钳在内容盒底、与面板底之间隔着容器下内边距带；用与内边距
+       等高的向下实心投影补满（不参与布局，任何滚动位置都跟着底栏移动）。 */
+    box-shadow: 0 var(--dida-task-selection-bottom-gap) 0 var(--dida-task-surface, var(--background-secondary));
 }
