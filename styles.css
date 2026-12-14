@@ -9359,23 +9359,6 @@ body:has(.dida-task-context-menu) .tooltip {
 }
 
 /* 顶部多选栏右侧的「取消」 */
-.dida-task-selection-header .dida-task-selection-cancel {
-    margin-left: auto;
-    padding: 4px 10px;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-accent);
-    font-size: 14px;
-    min-height: 32px;
-    border-radius: 6px;
-    cursor: pointer;
-}
-
-.dida-task-selection-header .dida-task-selection-cancel:hover {
-    background: var(--background-modifier-hover);
-}
-
 /* 手机端右键面板的黑色遮罩：点按遮罩关闭（attachBackdropDismiss：touchstart preventDefault + close） */
 .dida-task-menu-backdrop {
     position: fixed;
@@ -9752,4 +9735,27 @@ body.is-mobile .dida-task-view {
     /* 底栏被 sticky 钳在内容盒底、与面板底之间隔着容器下内边距带；用与内边距
        等高的向下实心投影补满（不参与布局，任何滚动位置都跟着底栏移动）。 */
     box-shadow: 0 var(--dida-task-selection-bottom-gap) 0 var(--dida-task-surface, var(--background-secondary));
+}
+
+/* 多选底栏「取消」按钮：放在「全选」右侧、红色。原先靠「全选」的
+   margin-right: auto 把图标组推到最右，现在改由取消按钮承担这个分隔。 */
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-text {
+    margin-right: 0;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-cancel {
+    margin-right: auto;
+    padding: 4px 10px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-error);
+    font-size: 14px;
+    min-height: 32px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-cancel:hover {
+    background: color-mix(in srgb, var(--text-error) 12%, transparent);
 }

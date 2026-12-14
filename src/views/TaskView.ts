@@ -5275,13 +5275,6 @@ export class TaskView extends ItemView {
         };
         const countLabel = header.createDiv("dida-task-selection-count");
         countLabel.setText(this.t("taskView.selectionCount", { count: this.selectedTaskKeys.size }));
-        const cancelBtn = header.createEl("button", { cls: "dida-task-selection-cancel" });
-        cancelBtn.setText(this.t("common.cancel"));
-        cancelBtn.onclick = (event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            this.exitTaskSelection();
-        };
 
         // 底部：左侧「全选」，右侧日期 / 移动 / 删除 / 更多（更多里放完成与优先级）。
         if (!bar) {
@@ -5294,6 +5287,13 @@ export class TaskView extends ItemView {
             event.stopPropagation();
             event.preventDefault();
             this.selectAllRenderedTasks();
+        };
+        const cancelBtn = bar.createEl("button", { cls: "dida-task-selection-cancel" });
+        cancelBtn.setText(this.t("common.cancel"));
+        cancelBtn.onclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            this.exitTaskSelection();
         };
         const addIconAction = (icon: string, label: string, onClick: (event: MouseEvent) => void, extraClass?: string) => {
             const btn = (bar as HTMLElement).createEl("button", { cls: "dida-task-selection-icon" });
