@@ -4313,6 +4313,12 @@ export class TaskView extends ItemView {
             if (!touchTracking) return;
             touchDragging = true;
             el.classList.add("is-block-drag-armed");
+            // 长按即拖动：块内正在编辑的标题先失焦提交，否则它会长期保持聚焦
+            // （点按标题进入编辑后焦点不会自己释放），后续长按全被当成编辑手势拖不动。
+            const activeEl = document.activeElement as HTMLElement | null;
+            if (activeEl && activeEl !== el && el.contains(activeEl) && activeEl.isContentEditable) {
+                activeEl.blur();
+            }
             // 长按达标立即给触感反馈，用户不必继续等系统长按（约 500ms 后系统开始选字/弹菜单，
             // 反而会把手势抢走）。不支持 Vibration API 时静默跳过，视觉高亮兜底。
             try { navigator.vibrate?.(8); } catch (e) { }
@@ -4489,9 +4495,11 @@ export class TaskView extends ItemView {
             };
 
             this.attachBlockDrag(item, {
-                allow: (target) => {
+                allow: (target, event) => {
                     if (target.closest("input, button, .dida-task-due-date")) return false;
-                    if (target.closest('[contenteditable="true"]')) return false;
+                    // 触摸时标题即使处于编辑态也允许长按拖拽（激活时先失焦提交编辑）；
+                    // 桌面鼠标仍把编辑中的标题留给光标定位 / 选词。
+                    if (event.type !== "touchstart" && target.closest('[contenteditable="true"]')) return false;
                     return true;
                 },
                 down: (point) => {
@@ -5276,10 +5284,11 @@ export class TaskView extends ItemView {
                     if (target === cb || target === deleteBtn || deleteBtn.contains(target)) return false;
                     if (target.closest(".dida-time-block-resize-handle")) return false;
                     if (target === titleDiv || titleDiv.contains(target)) {
-                        // 桌面鼠标：标题区留给光标定位 / 选词；触摸：标题正在编辑时留给系统选字，
-                        // 未编辑时长按标题就是拖任务（手机上图块大部分面积就是标题文字，
-                        // 排除标题会导致「不是每次都能拖起来」）。
-                        if (event.type !== "touchstart" || titleDiv.contains(document.activeElement)) return false;
+                        // 桌面鼠标：标题区留给光标定位 / 选词；触摸：长按标题就是拖任务
+                        // （手机上图块大部分面积就是标题文字）。标题编辑态不再排除触摸：
+                        // 点按标题会进入编辑并长期保持焦点，若排除，点过标题的任务就再也拖不动；
+                        // 拖拽激活时会先失焦提交编辑（见 attachBlockDrag.activateTouch）。
+                        if (event.type !== "touchstart") return false;
                     }
                     return true;
                 },
