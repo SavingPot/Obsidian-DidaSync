@@ -49,6 +49,8 @@ export class TaskView extends ItemView {
     /** 详情浮层当前对应的任务（重建后按它重新挂载，实现「刷新而不是关闭」）。 */
     private taskDetailsTask: DidaTask | null = null;
     private taskDetailsTab = "task-tab";
+    /** 浮层内容对应的数据签名：同步刷新时签名不变就完全不重绘，避免文字闪烁。 */
+    private taskDetailsSignature = "";
     private parkedTaskDetails: {
         task: DidaTask;
         tab: string;
@@ -1595,6 +1597,7 @@ export class TaskView extends ItemView {
                 text: field.value
             });
         });
+        this.taskDetailsSignature = this.buildCompletedTaskDetailsSignature(task);
     }
 
     renderQuickDateFilterTabs(container: HTMLElement) {
@@ -5363,19 +5366,33 @@ export class TaskView extends ItemView {
         }
         // 空闲态：同一个浮层元素原位重绘（不销毁不重建 → 不重放弹入动画、不清浮层内部滚动位置），
         // 内容用同步后的最新数据。若先关后开，120ms 的入场动画会在每次同步刷新时重放，看起来就是闪烁。
+        // 数据签名没变时连内容都不重绘：同步大多数刷新都走到这里，DOM 完全不动，文字不会闪。
         const previousPopupScrollTop = popup.el.scrollTop;
         popup.retarget(anchor);
-        popup.el.empty();
         if (parked.completedInfo) {
+            const signature = this.buildCompletedTaskDetailsSignature(parked.task);
+            if (signature === this.taskDetailsSignature) {
+                this.taskDetailsTask = parked.task;
+                return;
+            }
+            popup.el.empty();
             this.taskDetailsTask = parked.task;
             this.mountCompletedTaskDetailsContent(popup, parked.task);
-        } else {
-            const liveIndex = this.resolveTaskOriginalIndex(parked.task);
-            const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : parked.task;
+            popup.el.scrollTop = previousPopupScrollTop;
+            return;
+        }
+        const liveIndex = this.resolveTaskOriginalIndex(parked.task);
+        const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : parked.task;
+        if (this.buildTaskDetailsSignature(liveTask) === this.taskDetailsSignature) {
+            // 数据一致：只把任务引用换成同步后的活对象，面板 DOM 保持原样。
             this.taskDetailsTask = liveTask;
             this.taskDetailsTab = parked.tab;
-            this.mountTaskDetailsPanel(popup, anchor, liveTask, parked.tab);
+            return;
         }
+        popup.el.empty();
+        this.taskDetailsTask = liveTask;
+        this.taskDetailsTab = parked.tab;
+        this.mountTaskDetailsPanel(popup, anchor, liveTask, parked.tab);
         popup.el.scrollTop = previousPopupScrollTop;
     }
 
@@ -5492,7 +5509,10 @@ export class TaskView extends ItemView {
                 const mainRow = row.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
+                this.refreshTaskDetailsSignature(task);
             },
+            // 检查项改动后面板 DOM 已自身更新，签名跟着刷新，避免下一次同步刷新误判数据变化而重绘。
+            onCheckItemsChanged: () => this.refreshTaskDetailsSignature(task),
             onPriorityChange: async (target, priority) => {
                 const index = this.resolveTaskOriginalIndex(target);
                 if (index === -1) {
@@ -5516,6 +5536,40 @@ export class TaskView extends ItemView {
         });
         popup.setFlushHandler(() => panel.flush());
         popup.reposition();
+        this.taskDetailsSignature = this.buildTaskDetailsSignature(task);
+    }
+
+    /** 详情面板渲染到的字段签名：数据没变时同步刷新不重绘，避免文字重建闪烁。 */
+    private buildTaskDetailsSignature(task: DidaTask): string {
+        return JSON.stringify([
+            task.title ?? "",
+            task.content ?? "",
+            task.desc ?? "",
+            task.kind ?? "",
+            task.status ?? 0,
+            task.priority ?? 0,
+            task.projectId ?? "",
+            task.projectName ?? "",
+            task.startDate ?? "",
+            task.dueDate ?? "",
+            task.isAllDay === true,
+            task.repeatFlag ?? "",
+            (task.items || []).map((item: any) => [item?.title ?? "", item?.status ?? 0])
+        ]);
+    }
+
+    private buildCompletedTaskDetailsSignature(task: DidaTask): string {
+        return JSON.stringify([
+            task.completedTime ?? "",
+            task.dueDate ?? "",
+            task.projectName ?? "",
+            task.projectId ?? ""
+        ]);
+    }
+
+    /** 面板自身落盘后同步签名：DOM 已经是最新状态，下一次同步刷新不必再重绘。 */
+    private refreshTaskDetailsSignature(fallback: DidaTask) {
+        this.taskDetailsSignature = this.buildTaskDetailsSignature(this.taskDetailsTask || fallback);
     }
 
     async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {

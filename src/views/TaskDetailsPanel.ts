@@ -278,7 +278,9 @@ export class TaskDetailsPanel {
             this.relayout();
         };
         titleInput.addEventListener("input", autoGrowTitle);
-        window.setTimeout(autoGrowTitle, 0);
+        // 必须在挂载时同步撑开：延后到 setTimeout 会先按单行高度绘制一帧再跳成多行，
+        // 同步刷新重绘时看起来就是文字闪一下。
+        autoGrowTitle();
 
         // ---- 检查项 ----
         const checkSection = container.createDiv("dida-task-detail-check-items");
@@ -388,7 +390,8 @@ export class TaskDetailsPanel {
             this.relayout();
         };
         contentTextarea.addEventListener("input", autoGrowTextarea);
-        window.setTimeout(autoGrowTextarea, 0);
+        // 同标题：同步撑开，避免重建后先绘制塌缩状态导致文字闪。
+        autoGrowTextarea();
 
         // ---- 底部：清单 / 优先级 / 日期 ----
         const footer = container.createDiv("dida-task-detail-footer");
