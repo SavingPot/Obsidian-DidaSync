@@ -525,6 +525,7 @@ export class TaskActionMenu {
         picker.renderActions(body, {
             primaryLabel: this.plugin.t("common.confirm"),
             onCancel: () => this.renderMainMenu(),
+            clearSubmits: true,
             onSubmit: async value => {
                 this.close();
                 this.onAction("date", {

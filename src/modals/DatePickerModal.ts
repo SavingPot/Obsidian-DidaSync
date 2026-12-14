@@ -64,6 +64,7 @@ export class DatePickerModal {
             picker.renderActions(container, {
                 primaryLabel: this.plugin ? this.plugin.t("common.confirm") : translateDefault("common.confirm"),
                 onCancel: () => this.close(),
+                clearSubmits: true,
                 onSubmit: async value => {
                     await this.onDateSelect(value);
                     this.close();

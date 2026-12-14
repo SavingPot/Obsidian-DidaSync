@@ -32,6 +32,8 @@ export interface TaskScheduleActions {
     onSubmit: (value: TaskScheduleValue) => void | boolean | Promise<void | boolean>;
     /** 取消：由调用方决定关闭弹窗还是返回上一级菜单。 */
     onCancel: () => void;
+    /** 点「清除」直接按提交处理（清空即生效），不再需要再点主按钮。新建任务等「清除只改表单」的宿主不要传。 */
+    clearSubmits?: boolean;
 }
 
 type PickerPopoverKind = "calendar" | "time";
@@ -707,9 +709,19 @@ export class TaskSchedulePicker {
         // 主要动作：清除（红字）/ 确定（实心强调色）
         const mainRow = footer.createDiv("dida-task-schedule-main");
         const clearButton = mainRow.createEl("button", { text: this.t("schedule.clear"), cls: "dida-task-schedule-clear" });
-        clearButton.onclick = () => {
+        clearButton.onclick = async () => {
             clearTaskSchedule(this.state);
             this.updateVisibility();
+            if (!actions.clearSubmits) return;
+            // 点清除即清空并生效（与点主按钮提交清空后的值等价），不再要求二次确认。
+            clearButton.disabled = true;
+            try {
+                const result = await actions.onSubmit(taskScheduleStateToValue(this.state));
+                if (result === false) clearButton.disabled = false;
+            } catch (error) {
+                clearButton.disabled = false;
+                throw error;
+            }
         };
         const primary = mainRow.createEl("button", { text: actions.primaryLabel, cls: "mod-cta dida-task-schedule-primary" });
         primary.onclick = async () => {
