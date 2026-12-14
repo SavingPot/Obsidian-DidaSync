@@ -23,7 +23,7 @@ import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
@@ -1251,6 +1251,13 @@ export class TaskView extends ItemView {
         return this.plugin.getUiLanguage();
     }
 
+    private getRelativeDayLabelOptions() {
+        return {
+            language: this.getLanguage(),
+            translate: (key: MessageKey, params?: MessageParams) => this.t(key, params)
+        };
+    }
+
     /** `周一` / `Mon` — matches the wording used in date summaries. */
     private getWeekdayTitle(date: Date): string {
         const language = this.getLanguage();
@@ -1447,10 +1454,7 @@ export class TaskView extends ItemView {
             return `${formatMonthDay(start, this.getLanguage())}–${formatMonthDay(dueValue, this.getLanguage())}`;
         }
 
-        const dateLabel = formatRelativeDayLabel(start, {
-            language: this.getLanguage(),
-            translate: (key, params) => this.t(key, params)
-        });
+        const dateLabel = formatRelativeDayLabel(start, this.getRelativeDayLabelOptions());
         if (schedule?.isAllDay) return dateLabel;
         return `${dateLabel} ${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
     }
@@ -5090,14 +5094,12 @@ export class TaskView extends ItemView {
                 }
             };
             const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
+            const labelOptions = this.getRelativeDayLabelOptions();
             const timeLabel = content.createDiv("dida-time-block-task-time");
             // 标签显示任务真实起止，不按网格窗口裁剪：日起始 05:00 时 04:15~05:50
             // 的块画在网格顶部（05:00 起），标签仍应是 04:15 - 05:50；跨天任务在开始
             // 时间前带日期（近日期用昨天/前天/周几等相对说法）。
-            const timeRangeLabel = getTimeGridTaskTimeLabel(task, {
-                language: this.getLanguage(),
-                translate: (key, params) => this.t(key, params)
-            }) || "";
+            const timeRangeLabel = getTimeGridTaskTimeLabel(task, labelOptions) || "";
             timeLabel.textContent = timeRangeLabel;
             timeLabel.onclick = (e) => {
                 e.stopPropagation();
@@ -5263,11 +5265,20 @@ export class TaskView extends ItemView {
                     if (startMin < 0) startMin = 0;
                     if (endMin < 0) endMin = 0;
                     if (timeLabel) {
-                        const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
-                        const sm = (startMin % 60).toString().padStart(2, "0");
-                        const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
-                        const em = (endMin % 60).toString().padStart(2, "0");
-                        timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
+                        // 预览标签与落定公式一致：基于当前任务真实区间整体平移，不能用
+                        // 网格窗口裁剪后的块几何（跨天 / 日起始前的任务会显示成 05:00）。
+                        const newSegmentStart = Math.round((block.offsetTop / parentHeight) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                        const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                        const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
+                        const currentRange = getTimeGridTaskRange(currentTask);
+                        const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
+                        if (currentRange && currentSegment) {
+                            const deltaMs = (newSegmentStart - currentSegment.start) * 60000;
+                            timeLabel.textContent = getTimeGridTaskRangeLabel({
+                                start: new Date(currentRange.start.getTime() + deltaMs),
+                                due: new Date(currentRange.due.getTime() + deltaMs)
+                            }, labelOptions);
+                        }
                     }
                     // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
                     const blockRect = block.getBoundingClientRect();
@@ -5376,6 +5387,7 @@ export class TaskView extends ItemView {
         let scrollListener: (() => void) | null = null;
         const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
         const resizeGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
+        const labelOptions = this.getRelativeDayLabelOptions();
 
         const getScrollDelta = () => (scrollHost ? scrollHost.scrollTop - startScrollTop : 0);
 
@@ -5391,12 +5403,18 @@ export class TaskView extends ItemView {
             if (endMin >= 1440) endMin -= 1440;
             if (startMin < 0) startMin = 0;
             if (endMin < 0) endMin = 0;
-            if (timeLabel) {
-                const sh = Math.floor(startMin / 60).toString().padStart(2, "0");
-                const sm = (startMin % 60).toString().padStart(2, "0");
-                const eh = Math.floor(endMin / 60).toString().padStart(2, "0");
-                const em = (endMin % 60).toString().padStart(2, "0");
-                timeLabel.textContent = `${sh}:${sm} - ${eh}:${em}`;
+            if (timeLabel && activeHandle) {
+                // 预览标签用与 finishResize 相同的落定公式（当前任务区间 + 被拖端偏移），
+                // 避免用块几何重算时把跨天任务的开始时间裁成网格窗口起点。
+                const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
+                const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
+                const currentRange = getTimeGridTaskRange(currentTask);
+                if (currentRange) {
+                    const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
+                    const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
+                    const previewRange = computeTimeGridResizeDates(currentRange, activeHandle, windowStart, newStartOffset, newEndOffset);
+                    timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
+                }
             }
             return { startMin, endMin };
         };
@@ -6621,10 +6639,7 @@ export class TaskView extends ItemView {
     }
 
     formatTaskRowDateLabel(value: string | null | undefined): string {
-        return formatRelativeDayLabel(value, {
-            language: this.getLanguage(),
-            translate: (key, params) => this.t(key, params)
-        });
+        return formatRelativeDayLabel(value, this.getRelativeDayLabelOptions());
     }
 
     /** 任务的日期跨度（都在当天 0 点）；开始日期缺失时视为单日。 */
@@ -6645,10 +6660,7 @@ export class TaskView extends ItemView {
         const span = this.getTaskDateSpan(task);
         if (!span) return "";
         if (span.startTime === span.dueTime) return this.formatTaskRowDateLabel(task.dueDate || task.startDate);
-        const options = {
-            language: this.getLanguage(),
-            translate: (key: MessageKey, params?: MessageParams) => this.t(key, params)
-        };
+        const options = this.getRelativeDayLabelOptions();
         const startLabel = formatRelativeDayLabel(new Date(span.startTime), options);
         const dueLabel = formatRelativeDayLabel(new Date(span.dueTime), options);
         return `${startLabel}–${dueLabel}`;

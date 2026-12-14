@@ -166,6 +166,19 @@ export function getTimeGridTaskTimeLabel(task: TimeGridTaskLike, options: Relati
     return `${start} - ${end}`;
 }
 
+/** 由真实时间区间生成与 `getTimeGridTaskTimeLabel` 同样的标签（拖动/缩放预览用）。 */
+export function getTimeGridTaskRangeLabel(
+    range: { start: Date; due: Date } | null | undefined,
+    options: RelativeDayLabelOptions
+): string {
+    if (!range) return "";
+    return getTimeGridTaskTimeLabel({
+        startDate: range.start.toISOString(),
+        dueDate: range.due.toISOString(),
+        isAllDay: false
+    }, options) || "";
+}
+
 /**
  * 缩放把手落定后的新起止。基准必须是「当前」任务区间而不是渲染时快照：
  * 上一次手势保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期

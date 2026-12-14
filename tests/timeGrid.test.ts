@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -217,6 +217,55 @@ assertEqual(
     getTimeGridTaskTimeLabel(dueOnlyCrossMidnight, { language: "zh", now: labelNow }),
     "23:50 - 00:05",
     "due-only synthetic minimum block does not get a date prefix"
+);
+
+// 拖动 / 缩放预览标签基于真实任务区间：跨天任务和日起始前的任务都不能被网格窗口裁成 05:00
+const previewCrossDayRange = {
+    start: new Date(2026, 11, 13, 20, 45),
+    due: new Date(2026, 11, 14, 9)
+};
+const previewWindowStart = new Date(2026, 11, 14, 5).getTime();
+assertEqual(
+    getTimeGridTaskRangeLabel(
+        computeTimeGridResizeDates(previewCrossDayRange, "bottom", previewWindowStart, 0, 5 * 60),
+        { language: "zh", now: labelNow }
+    ),
+    "昨天 20:45 - 10:00",
+    "bottom resize preview keeps the real cross-day start instead of the grid window start"
+);
+assertEqual(
+    getTimeGridTaskRangeLabel(
+        computeTimeGridResizeDates(
+            { start: new Date(2026, 11, 13, 20, 45), due: new Date(2026, 11, 14, 9) },
+            "top",
+            new Date(2026, 11, 13, 5).getTime(),
+            15 * 60,
+            0
+        ),
+        { language: "zh", now: labelNow }
+    ),
+    "昨天 20:00 - 09:00",
+    "top resize preview keeps the real cross-day range"
+);
+const previewClippedRange = {
+    start: new Date(2026, 11, 14, 4, 15),
+    due: new Date(2026, 11, 14, 6, 15)
+};
+assertEqual(
+    getTimeGridTaskRangeLabel(
+        computeTimeGridResizeDates(previewClippedRange, "bottom", previewWindowStart, 0, 90),
+        { language: "zh", now: labelNow }
+    ),
+    "04:15 - 06:30",
+    "bottom resize preview keeps a start time before the grid window"
+);
+assertEqual(
+    getTimeGridTaskRangeLabel({
+        start: new Date(previewCrossDayRange.start.getTime() + 30 * 60000),
+        due: new Date(previewCrossDayRange.due.getTime() + 30 * 60000)
+    }, { language: "zh", now: labelNow }),
+    "昨天 21:15 - 09:30",
+    "whole-block move preview keeps the real cross-day start"
 );
 
 const yearEndRange = getTimeGridRange(new Date(2026, 11, 31), 6);
