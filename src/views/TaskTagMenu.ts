@@ -17,6 +17,8 @@ export interface TaskTagMenuOptions {
     anchorRect: TaskTagMenuAnchor;
     /** "right" 时浮层右边对齐锚点，便于挂在输入框右侧按钮下方。 */
     align?: "left" | "right";
+    /** "top" 时浮层上沿与锚点上沿重叠（右键菜单里的标签入口），默认开在锚点下方。 */
+    verticalAlign?: "below" | "top";
     /** 该按钮在浮层打开时点它仍然是"开关"，不会先被外部点击关掉。 */
     anchorEl?: HTMLElement | null;
     initialTags: string[];
@@ -291,9 +293,17 @@ export class TaskTagMenu {
             left = window.innerWidth - rect.width - margin;
         }
         if (left < margin) left = margin;
-        let top = anchor.bottom + 6;
-        if (top + rect.height > window.innerHeight - margin) {
-            top = Math.max(margin, anchor.top - rect.height - 6);
+        let top: number;
+        if (this.options.verticalAlign === "top") {
+            top = Math.max(margin, anchor.top);
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, window.innerHeight - rect.height - margin);
+            }
+        } else {
+            top = anchor.bottom + 6;
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, anchor.top - rect.height - 6);
+            }
         }
         root.style.left = `${Math.max(margin, left)}px`;
         root.style.top = `${Math.max(margin, top)}px`;

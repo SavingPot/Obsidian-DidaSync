@@ -380,6 +380,7 @@ export class TaskContextMenu extends TaskMenuBase {
         new TaskTagMenu({
             plugin: this.view.plugin,
             anchorRect: anchorRect || { left: 0, right: 0, top: 0, bottom: 0 },
+            verticalAlign: "top",
             initialTags: task.tags || [],
             existingTags: collectExistingTags(this.view.plugin),
             onChange: (tags) => void applyTags(tags),
