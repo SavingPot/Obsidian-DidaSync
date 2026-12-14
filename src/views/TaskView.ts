@@ -5382,23 +5382,44 @@ export class TaskView extends ItemView {
         if (!tasks.length) return;
         const anchorTask = tasks.find((task) => !!(task.dueDate || task.startDate)) || tasks[0];
         const anchorIndex = this.resolveTaskOriginalIndex(anchorTask);
-        new DatePickerModal(
+        const picker = new DatePickerModal(
             this.app,
             anchorTask.dueDate || anchorTask.startDate || null,
             async (value) => {
+                // 确认后立即关窗：退出多选会移除操作条（浮层锚点），继续等待批量更新
+                // 会让浮层吊在原地约一秒。
+                picker.close();
                 const targets = this.getSelectedTasksInRowOrder();
                 this.exitTaskSelection();
+                const updatedTasks: DidaTask[] = [];
                 for (const task of targets) {
                     const index = this.resolveTaskOriginalIndex(task);
                     if (index === -1) continue;
-                    await this.updateTaskSchedule(index, value);
+                    const current = this.plugin.settings.tasks[index];
+                    if (!current) continue;
+                    this.applyTaskScheduleValue(current, value);
+                    updatedTasks.push(current);
+                }
+                if (!updatedTasks.length) return;
+                // 批量路径：一次保存 + 一次渲染，markdown 行统一一次全库扫描（原来逐任务各扫一遍，约 1 秒）。
+                await this.plugin.saveSettings();
+                await this.renderTaskList({ preserveScroll: true });
+                await this.updateNativeTaskDueDatesBatch(updatedTasks);
+                if (this.plugin.settings.accessToken) {
+                    for (const task of updatedTasks) {
+                        if (!task.didaId) continue;
+                        setTimeout(async () => {
+                            try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
+                        }, 0);
+                    }
                 }
             },
             event.currentTarget as HTMLElement,
             this.plugin,
             anchorIndex === -1 ? null : anchorIndex,
             { popupClass: "dida-sidebar-date-popup" }
-        ).open();
+        );
+        picker.open();
     }
 
     private moveSelectedTasks(event: MouseEvent) {
@@ -5962,10 +5983,8 @@ export class TaskView extends ItemView {
         if (this.syncButtonEl?.isConnected) this.applySyncButtonState(this.syncButtonEl);
     }
 
-    async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
-        const task = this.plugin.settings.tasks[index];
-        if (!task) return;
-
+    /** 只把日期选择结果写进任务对象（内存），返回原日期；单个与批量更新共用。 */
+    private applyTaskScheduleValue(task: DidaTask, value: TaskScheduleValue | null): string | null {
         const oldDate = task.dueDate || task.startDate || null;
         if (!value || (!value.startDate && !value.dueDate)) {
             task.startDate = null as any;
@@ -5991,6 +6010,14 @@ export class TaskView extends ItemView {
         }
 
         task.updatedAt = new Date().toISOString();
+        return oldDate;
+    }
+
+    async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
+        const task = this.plugin.settings.tasks[index];
+        if (!task) return;
+
+        const oldDate = this.applyTaskScheduleValue(task, value);
         await this.plugin.saveSettings();
         if (task.didaId) {
             await this.updateNativeTaskDueDate(task, oldDate, task.dueDate || null);
@@ -6296,6 +6323,46 @@ export class TaskView extends ItemView {
                             });
                             updated = lines[i] !== line;
                         }
+                    }
+                    if (updated) {
+                        await this.app.vault.modify(file, lines.join("\n"));
+                    }
+                } catch (e) { }
+            }
+        } catch (e) { }
+        finally {
+            this.plugin._isUpdatingNativeTaskStatus = false;
+        }
+    }
+
+    /** 批量版：一次扫描 vault 更新多个任务的 markdown 行（多选改日期时避免逐任务全库扫描）。 */
+    async updateNativeTaskDueDatesBatch(tasks: DidaTask[]) {
+        const tasksByDidaId = new Map<string, DidaTask>();
+        for (const task of tasks) {
+            if (task.didaId && !tasksByDidaId.has(task.didaId)) tasksByDidaId.set(task.didaId, task);
+        }
+        if (!tasksByDidaId.size) return;
+        try {
+            this.plugin._isUpdatingNativeTaskStatus = true;
+            for (const file of this.app.vault.getMarkdownFiles()) {
+                try {
+                    const lines = (await this.app.vault.read(file)).split("\n");
+                    let updated = false;
+                    for (let i = 0; i < lines.length; i++) {
+                        const line = lines[i];
+                        const parsed = parseTaskLine(line);
+                        const didaId = (parsed && parsed.didaId)
+                            || (line.match(/\[🔗Dida\]\(obsidian:\/\/dida-task\?didaId=([^)]+)\)/) || [])[1];
+                        const task = didaId ? tasksByDidaId.get(didaId) : undefined;
+                        if (!task) continue;
+                        lines[i] = formatTaskLine(line, {
+                            startDate: task.startDate || null,
+                            dueDate: task.dueDate || null,
+                            isAllDay: task.isAllDay,
+                            priority: task.priority || 0,
+                            repeatFlag: task.repeatFlag || null
+                        }, this.t("common.untitledTask"));
+                        if (lines[i] !== line) updated = true;
                     }
                     if (updated) {
                         await this.app.vault.modify(file, lines.join("\n"));

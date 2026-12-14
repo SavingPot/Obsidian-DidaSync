@@ -114,6 +114,9 @@ export class ScopedPopup {
 
     position(): void {
         if (!this.container) return;
+        // 触发元素被列表重建 / 多选操作条移除后 getBoundingClientRect 全为 0，
+        // 会把浮层甩到宿主左上角；已经定位过的浮层保持原地不动。
+        if (this.triggerElement && !this.triggerElement.isConnected && this.container.style.left) return;
         const scope = this.getScopeRect();
         this.container.setCssStyles({
             maxWidth: `${Math.max(240, scope.width - 16)}px`,
