@@ -182,6 +182,15 @@ export class TimelineViewModal {
         this.renderTimelineTasks(this.contentEl);
     }
 
+    private shiftSelectedDay(delta: number): void {
+        const next = new Date(this.selectedDate);
+        next.setDate(next.getDate() + delta);
+        this.selectedDate = next;
+        this.displayYear = next.getFullYear();
+        this.displayMonth = next.getMonth();
+        this.renderTimelineView();
+    }
+
     renderDateSelector(container: HTMLElement) {
         const selector = container.createDiv("dida-timeline-date-selector");
         const nav = selector.createDiv("dida-timeline-month-nav");
@@ -189,6 +198,10 @@ export class TimelineViewModal {
             text: "<",
             cls: "dida-timeline-nav-btn"
         }).onclick = () => {
+            if (!this.isCalendarExpanded) {
+                this.shiftSelectedDay(-1);
+                return;
+            }
             this.displayMonth--;
             if (this.displayMonth < 0) {
                 this.displayMonth = 11;
@@ -211,6 +224,10 @@ export class TimelineViewModal {
             text: ">",
             cls: "dida-timeline-nav-btn"
         }).onclick = () => {
+            if (!this.isCalendarExpanded) {
+                this.shiftSelectedDay(1);
+                return;
+            }
             this.displayMonth++;
             if (this.displayMonth > 11) {
                 this.displayMonth = 0;
