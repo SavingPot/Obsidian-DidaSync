@@ -1559,6 +1559,12 @@ export class TaskView extends ItemView {
         const popup = this.openTaskDetailsPopup(taskItem, "dida-completed-task-details");
         this.taskDetailsTask = task;
         this.taskDetailsTab = "task-tab";
+        this.mountCompletedTaskDetailsContent(popup, task);
+        popup.reposition();
+    }
+
+    /** 完成信息浮层内容（只读快照；首次打开与同步刷新原位重绘共用，容器需已清空）。 */
+    private mountCompletedTaskDetailsContent(popup: TaskDetailsPopup, task: DidaTask) {
         const fields = [
             {
                 label: this.t("taskView.details.completedAt"),
@@ -1589,8 +1595,6 @@ export class TaskView extends ItemView {
                 text: field.value
             });
         });
-
-        popup.reposition();
     }
 
     renderQuickDateFilterTabs(container: HTMLElement) {
@@ -5357,9 +5361,22 @@ export class TaskView extends ItemView {
             popup.retarget(anchor);
             return;
         }
-        // 空闲态：用最新数据原位重开（同一调用栈内先关后开，没有绘制间隔，不闪）。
-        if (parked.completedInfo) this.toggleCompletedTaskDetails(anchor, parked.task);
-        else this.toggleTaskDetails(anchor, parked.task, parked.tab);
+        // 空闲态：同一个浮层元素原位重绘（不销毁不重建 → 不重放弹入动画、不清浮层内部滚动位置），
+        // 内容用同步后的最新数据。若先关后开，120ms 的入场动画会在每次同步刷新时重放，看起来就是闪烁。
+        const previousPopupScrollTop = popup.el.scrollTop;
+        popup.retarget(anchor);
+        popup.el.empty();
+        if (parked.completedInfo) {
+            this.taskDetailsTask = parked.task;
+            this.mountCompletedTaskDetailsContent(popup, parked.task);
+        } else {
+            const liveIndex = this.resolveTaskOriginalIndex(parked.task);
+            const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : parked.task;
+            this.taskDetailsTask = liveTask;
+            this.taskDetailsTab = parked.tab;
+            this.mountTaskDetailsPanel(popup, anchor, liveTask, parked.tab);
+        }
+        popup.el.scrollTop = previousPopupScrollTop;
     }
 
     /** 任务被远端删除 / 放弃（或被当前筛选排除）后列表里没有它的行，保留的菜单就失去了对象，关掉。 */
@@ -5457,16 +5474,21 @@ export class TaskView extends ItemView {
         const popup = this.openTaskDetailsPopup(taskItem);
         this.taskDetailsTask = currentTask;
         this.taskDetailsTab = tab;
+        this.mountTaskDetailsPanel(popup, taskItem, currentTask, tab);
+    }
+
+    /** 把详情面板内容挂进浮层（首次打开与同步刷新原位重绘共用，容器需已清空）。 */
+    private mountTaskDetailsPanel(popup: TaskDetailsPopup, anchorRow: HTMLElement, task: DidaTask, tab: string) {
         const panel = new TaskDetailsPanel({
             app: this.app,
             plugin: this.plugin,
-            task: currentTask,
+            task,
             container: popup.el,
             tab,
             onLayout: () => popup.reposition(),
             onTitleSaved: (title) => {
                 // 行可能已被同步刷新重建（编辑中浮层只换锚点不重建），按任务重新定位。
-                const row = this.findTaskRowElement(currentTask) || taskItem;
+                const row = this.findTaskRowElement(this.taskDetailsTask || task) || anchorRow;
                 const mainRow = row.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
@@ -5486,9 +5508,10 @@ export class TaskView extends ItemView {
             onMenuClose: () => this.endSecondaryOverlay(),
             onMoreActions: (event) => {
                 // 同上：浮层可能已挂到重建后的新行上，菜单按当前行定位。
-                const row = this.findTaskRowElement(currentTask) || taskItem;
+                const liveTask = this.taskDetailsTask || task;
+                const row = this.findTaskRowElement(liveTask) || anchorRow;
                 this.closeTaskDetailsPopup();
-                this.openTaskContextMenu(currentTask, row, event);
+                this.openTaskContextMenu(liveTask, row, event);
             }
         });
         popup.setFlushHandler(() => panel.flush());
