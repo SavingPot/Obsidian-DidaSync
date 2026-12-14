@@ -24,7 +24,8 @@ export class TaskContextMenu extends TaskMenuBase {
     constructor(
         private view: TaskView,
         private task: DidaTask,
-        private taskItem: HTMLElement
+        private taskItem: HTMLElement,
+        private onClosed?: () => void
     ) {
         super();
     }
@@ -44,6 +45,7 @@ export class TaskContextMenu extends TaskMenuBase {
         if (this.releasedOverlay) return;
         this.releasedOverlay = true;
         this.view.endSecondaryOverlay();
+        this.onClosed?.();
     }
 
     /** 菜单对应的任务（宿主在重建后据此判断任务是否还在列表里）。 */

@@ -9765,3 +9765,28 @@ body.is-mobile .dida-task-view {
 body:not(.is-mobile) .dida-task-selection-bar {
     display: none;
 }
+
+/* 左键打开任务详情 / 右键打开任务菜单时，目标任务底色加深（行、日历 chip、跨天长条）。
+   选中态行再叠加时用更深的强调色，避免右键目标被普通的灰色盖住。 */
+.dida-task-item.is-task-active {
+    background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+}
+
+.dida-task-item.is-task-active:hover {
+    background-color: color-mix(in srgb, var(--text-normal) 14%, transparent);
+}
+
+.dida-task-item.is-task-selected.is-task-active {
+    background-color: color-mix(in srgb, var(--text-accent) 20%, transparent);
+}
+
+.dida-task-item.is-task-selected.is-task-active:hover {
+    background-color: color-mix(in srgb, var(--text-accent) 26%, transparent);
+}
+
+/* chip / 长条用内联 backgroundColor 铺任务颜色，改用不透明的深色渐变叠层加深
+   （background-image 叠在 inline background-color 之上，不动文字颜色）。 */
+.dida-calendar-task-chip.is-task-active,
+.dida-calendar-month-span-bar.is-task-active {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12));
+}

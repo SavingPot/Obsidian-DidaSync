@@ -1571,6 +1571,7 @@ export class TaskView extends ItemView {
         this.taskDetailsTab = "task-tab";
         this.mountCompletedTaskDetailsContent(popup, task);
         popup.reposition();
+        this.syncTaskActiveHighlight();
     }
 
     /** 完成信息浮层内容（只读快照；首次打开与同步刷新原位重绘共用，容器需已清空）。 */
@@ -2597,6 +2598,7 @@ export class TaskView extends ItemView {
             this.overlayReflowGraceUntil = Date.now() + 250;
             this.restoreTaskDetailsAfterRender();
             this.closeOrphanedTaskContextMenu();
+            this.syncTaskActiveHighlight();
             this.restoreTaskListInputFocus(focusSnapshot);
             this.activeTaskListRenders--;
         }
@@ -5261,6 +5263,24 @@ export class TaskView extends ItemView {
         this.renderTaskSelectionBar();
     }
 
+    /** 详情浮层 / 右键菜单指向的任务：所在行（或日历 chip / 跨天长条）加深底色。 */
+    private syncTaskActiveHighlight() {
+        const host = this.containerEl?.children?.[1] as HTMLElement | null;
+        if (!host) return;
+        const matches = (el: HTMLElement, task: DidaTask | null): boolean => {
+            if (!task) return false;
+            const key = getDidaTaskTreeKey(task);
+            if (key && el.getAttribute("data-task-key") === key) return true;
+            const id = task.id || "";
+            return !!id && el.getAttribute("data-task-id") === id;
+        };
+        const detailsTask = this.taskDetailsTask;
+        const menuTask: DidaTask | null = this.taskContextMenu ? this.taskContextMenu.getTask() : null;
+        host.querySelectorAll<HTMLElement>(".dida-task-item, .dida-calendar-task-chip, .dida-calendar-month-span-bar").forEach((el) => {
+            el.classList.toggle("is-task-active", matches(el, detailsTask) || matches(el, menuTask));
+        });
+    }
+
     private renderTaskSelectionBar() {
         const host = this.containerEl.children[1] as HTMLElement | null;
         if (!host) return;
@@ -5667,7 +5687,10 @@ export class TaskView extends ItemView {
 
     openTaskContextMenu(task: DidaTask, taskItem: HTMLElement, event: MouseEvent) {
         this.closeTaskContextMenu();
-        const menu = new TaskContextMenu(this, task, taskItem);
+        const menu = new TaskContextMenu(this, task, taskItem, () => {
+            if (this.taskContextMenu === menu) this.taskContextMenu = null;
+            this.syncTaskActiveHighlight();
+        });
         this.taskContextMenu = menu;
         // 菜单打开期间同步刷新只排队（见 renderTaskList 顶部）；关闭路径统一走 close() → onMenuClosed。
         this.beginSecondaryOverlay();
@@ -5677,6 +5700,7 @@ export class TaskView extends ItemView {
             this.closeTaskContextMenu();
             throw error;
         }
+        this.syncTaskActiveHighlight();
     }
 
     openComposerMenu(
@@ -5738,6 +5762,7 @@ export class TaskView extends ItemView {
             this.taskContextMenu.close();
             this.taskContextMenu = null;
         }
+        this.syncTaskActiveHighlight();
     }
 
     private closeTaskDetailsPopup() {
@@ -5745,6 +5770,7 @@ export class TaskView extends ItemView {
         this.taskDetailsPopup = null;
         this.taskDetailsTask = null;
         popup?.close();
+        this.syncTaskActiveHighlight();
     }
 
     /** 重建列表前记住打开的详情浮层（重建会把锚点行替换掉，浮层必须先关后挂）。 */
@@ -5894,7 +5920,11 @@ export class TaskView extends ItemView {
             extraClass,
             onDismiss: () => {
                 dismissed = true;
-                if (this.taskDetailsPopup === popup) this.taskDetailsPopup = null;
+                if (this.taskDetailsPopup === popup) {
+                    this.taskDetailsPopup = null;
+                    this.taskDetailsTask = null;
+                    this.syncTaskActiveHighlight();
+                }
             }
         });
         this.taskDetailsPopup = dismissed ? null : popup;
@@ -5916,6 +5946,7 @@ export class TaskView extends ItemView {
         this.taskDetailsTask = currentTask;
         this.taskDetailsTab = tab;
         this.mountTaskDetailsPanel(popup, taskItem, currentTask, tab);
+        this.syncTaskActiveHighlight();
     }
 
     /** 把详情面板内容挂进浮层（首次打开与同步刷新原位重绘共用，容器需已清空）。 */
