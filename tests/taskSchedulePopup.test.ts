@@ -24,6 +24,20 @@ class FakeElement {
     className = "";
     styles: Record<string, string> = {};
     onclick: ((event?: unknown) => void) | null = null;
+    listeners = new Map<string, Set<(event?: unknown) => void>>();
+
+    addEventListener(type: string, listener: (event?: unknown) => void, _options?: unknown) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)!.add(listener);
+    }
+
+    removeEventListener(type: string, listener: (event?: unknown) => void) {
+        this.listeners.get(type)?.delete(listener);
+    }
+
+    dispatch(type: string, event: unknown = {}) {
+        for (const listener of this.listeners.get(type) || []) listener(event);
+    }
 
     createDiv(className: string = "") {
         const child = new FakeElement();
@@ -147,5 +161,12 @@ assert.equal(ScopedPopup.activePopup, null);
 assert.equal(listeners.get("pointerdown")?.size || 0, 0, "outside-click listeners should be removed after close");
 assert.equal(listeners.get("visibilitychange")?.size || 0, 0, "visibility listeners should be removed after close");
 assert.equal(windowListeners.get("blur")?.size || 0, 0, "window blur listeners should be removed after close");
+
+// 遮罩点按关闭（attachBackdropDismiss：touchstart 先 preventDefault 再关闭）
+const backdropPopup = new ScopedPopup(null, scope as any);
+backdropPopup.open(container => container.createDiv("calendar-content"));
+const backdropEl = body.children[0] as FakeElement;
+backdropEl.dispatch("touchstart", { preventDefault() { } });
+assert.equal(body.children.length, 0, "tapping the overlay should close the popup");
 
 console.log("Task schedule popup tests passed");

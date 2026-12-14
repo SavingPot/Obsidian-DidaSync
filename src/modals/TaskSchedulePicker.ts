@@ -1,6 +1,6 @@
 import { App, Platform } from "obsidian";
 import DidaSyncPlugin from "../main";
-import { setIconElement, translateRepeatFlag } from "../utils";
+import { setIconElement, translateRepeatFlag, attachBackdropDismiss } from "../utils";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
 import { renderScheduleCalendar } from "./ScheduleCalendar";
 import {
@@ -73,7 +73,8 @@ export class ScopedPopup {
         try {
             render(this.container);
             this.position();
-            if (this.overlay) this.overlay.onclick = () => this.close();
+            // 与右键菜单遮罩同一套「点按关闭」行为（见 attachBackdropDismiss）。
+            if (this.overlay) attachBackdropDismiss(this.overlay, () => this.close());
             this.container.onclick = event => event.stopPropagation();
             this.escapeHandler = event => {
                 if (event.key === "Escape") this.close();
@@ -82,6 +83,8 @@ export class ScopedPopup {
             this.outsidePointerHandler = event => {
                 const target = event.target as Node | null;
                 if (!target || !this.container || this.container.contains(target)) return;
+                // 遮罩上的点按交给 attachBackdropDismiss（防止 pointerdown 提前关层导致点击穿透）。
+                if (this.overlay && this.overlay.contains(target)) return;
                 const targetElement = target instanceof Element ? target : target.parentElement;
                 if (targetElement?.closest(".dida-compact-repeat-overlay")) return;
                 if (targetElement?.closest(".dida-schedule-calendar-popover")) return;

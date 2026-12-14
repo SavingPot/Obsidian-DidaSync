@@ -85,7 +85,10 @@ export function createTaskScheduleState(options: TaskScheduleStateOptions = {}):
     let isAllDay = options.isAllDay !== undefined ? options.isAllDay : true;
     if (start && due) {
         if (options.isAllDay === undefined) isAllDay = isMidnight(start) && isMidnight(due);
-        mode = isAllDay && isSameDay(start, due) ? "date" : "range";
+        // 滴答会把「只有一个时刻」的任务回成 start == due：这是单点时间，按
+        // 「单一日期 + 时刻」回填，不要当成时间段（否则结束时刻会被补成 +1 小时）。
+        const sameInstant = start.getTime() === due.getTime();
+        mode = sameInstant || (isAllDay && isSameDay(start, due)) ? "date" : "range";
     } else if (start && !due) {
         if (options.isAllDay === undefined) isAllDay = isMidnight(start);
         mode = "range";

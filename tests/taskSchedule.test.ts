@@ -41,6 +41,21 @@ const legacyAllDay = createTaskScheduleState({
 });
 assert.equal(legacyAllDay.mode, "date");
 
+// 滴答把单点时间回成 start == due：按「单一日期 + 时刻」回填，不补成 1 小时时间段
+const pointTime = createTaskScheduleState({
+    now,
+    startDate: new Date(2026, 5, 26, 15, 15),
+    dueDate: new Date(2026, 5, 26, 15, 15),
+    isAllDay: false
+});
+assert.equal(pointTime.mode, "date");
+assert.equal(pointTime.isAllDay, false);
+assert.equal(pointTime.endMinutes, 15 * 60 + 15);
+const pointTimeValue = taskScheduleStateToValue(pointTime);
+assert.equal(pointTimeValue.startDate, null);
+assert.equal(pointTimeValue.dueDate?.getHours(), 15);
+assert.equal(pointTimeValue.dueDate?.getMinutes(), 15);
+
 const unscheduled = createTaskScheduleState({
     now,
     defaultDate: new Date(2026, 5, 30, 0, 0, 0, 0),

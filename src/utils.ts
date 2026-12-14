@@ -136,6 +136,25 @@ export function setIconElement(element: HTMLElement, icon: IconName) {
     setIcon(element, icon);
 }
 
+/**
+ * 给遮罩元素挂「点按关闭」（右键菜单遮罩、日期/时间选择遮罩共用）。
+ *
+ * touchstart 里先 preventDefault 再关闭：吞掉后续合成 click，避免遮罩被移除后
+ * 点击穿透到底下的任务行 / 输入框；鼠标与触控笔走 click。
+ * 调用方若另有 pointerdown 的外部点击关闭逻辑，要跳过该遮罩元素，把关闭交给这里。
+ */
+export function attachBackdropDismiss(el: HTMLElement, close: () => void): void {
+    el.addEventListener("touchstart", (event) => {
+        event.preventDefault();
+        close();
+    }, { capture: true, passive: false });
+    el.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+    }, true);
+}
+
 export function setTextWithIcon(
     element: HTMLElement,
     text: string,
