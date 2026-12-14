@@ -80,6 +80,12 @@ export class TaskView extends ItemView {
     private activeTaskListRenders = 0;
     /** 打开的二级菜单数（详情里的优先级 / 清单原生菜单、行右键菜单）：期间暂停列表重建。 */
     private secondaryOverlayCount = 0;
+    /** 进行中的时间块触摸手势数（长按待激活 / 拖动 / 缩放）：期间暂停列表重建。
+     *  重建会把手指正按着的块节点换掉——随后激活的拖拽作用在已脱离文档的旧节点上
+     *  （蓝框画不出来、拖动无效），表现为「拖完后 hover 阴影还在时再长按拖不动」。 */
+    private blockGestureCount = 0;
+    /** 手势防泄漏截止时间：万一 touchend / touchcancel 丢失，超时后重建自行恢复。 */
+    private blockGestureUntil = 0;
     /** 二级菜单打开期间被推迟的重建请求（多次合并为一次）。 */
     private pendingTaskListRender: { preserveSearch?: boolean; preserveScroll?: boolean } | null = null;
     private selectedTaskKeys = new Set<string>();
@@ -2555,7 +2561,9 @@ export class TaskView extends ItemView {
         // 二级菜单（优先级 / 清单 / 右键菜单）打开期间不重建列表：菜单挂在浮层/行上，
         // 重建会让详情与菜单脱节（菜单还指着旧状态，浮层已经刷新）。先排队，全部关闭后合并刷新一次。
         // 输入法组字期间同理：重建会销毁正在组字的输入框，组字缓冲随之丢失。组字结束后合并刷新。
-        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) {
+        // 时间块触摸手势（长按 / 拖动 / 缩放）进行中同理：重建会把手指按着的块节点换掉，
+        // 手势随之失效。手势结束后合并刷新。
+        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput() || this.hasActiveBlockGesture()) {
             this.pendingTaskListRender = options;
             return;
         }
@@ -4318,6 +4326,7 @@ export class TaskView extends ItemView {
             longPressTimer = null;
             if (!touchTracking) return;
             touchDragging = true;
+            this.touchBlockGestureAlive();
             el.classList.add("is-block-drag-armed");
             // 长按即拖动：块内正在编辑的标题先失焦提交，否则它会长期保持聚焦
             // （点按标题进入编辑后焦点不会自己释放），后续长按全被当成编辑手势拖不动。
@@ -4335,6 +4344,7 @@ export class TaskView extends ItemView {
         };
         const resetTouch = () => {
             clearLongPress();
+            if (touchTracking) this.endBlockGesture();
             touchTracking = false;
             touchDragging = false;
             el.classList.remove("is-block-drag-armed");
@@ -4364,6 +4374,7 @@ export class TaskView extends ItemView {
             const touch = event.touches[0];
             touchTracking = true;
             touchDragging = false;
+            this.beginBlockGesture();
             touchStartX = touch.clientX;
             touchStartY = touch.clientY;
             if (longPressMs <= 0) activateTouch();
@@ -4382,6 +4393,7 @@ export class TaskView extends ItemView {
                 return;
             }
             event.preventDefault();
+            this.touchBlockGestureAlive();
             handlers.move({ x: touch.clientX, y: touch.clientY });
         }, { passive: false });
 
@@ -6259,8 +6271,29 @@ export class TaskView extends ItemView {
         this.flushPendingTaskListRender();
     }
 
+    /** 时间块触摸手势开始（与 attachBlockDrag 的 touchstart / resetTouch 成对调用）。 */
+    beginBlockGesture(): void {
+        this.blockGestureCount++;
+        this.blockGestureUntil = Date.now() + 4000;
+    }
+
+    /** 手势活动中续期：长时间停留（拖动中停顿）也不让截止时间提前失效。 */
+    touchBlockGestureAlive(): void {
+        if (this.blockGestureCount > 0) this.blockGestureUntil = Date.now() + 4000;
+    }
+
+    /** 手势结束：把期间排队的重建合并执行一次。 */
+    endBlockGesture(): void {
+        if (this.blockGestureCount > 0) this.blockGestureCount--;
+        this.flushPendingTaskListRender();
+    }
+
+    private hasActiveBlockGesture(): boolean {
+        return this.blockGestureCount > 0 && Date.now() < this.blockGestureUntil;
+    }
+
     private flushPendingTaskListRender(): void {
-        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) return;
+        if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput() || this.hasActiveBlockGesture()) return;
         const options = this.pendingTaskListRender;
         if (!options) return;
         this.pendingTaskListRender = null;
@@ -6269,7 +6302,7 @@ export class TaskView extends ItemView {
         const generation = this.taskListRenderGeneration;
         window.setTimeout(() => {
             if (this.taskListRenderGeneration !== generation) return;
-            if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput()) {
+            if (this.secondaryOverlayCount > 0 || this.isComposingTaskListInput() || this.hasActiveBlockGesture()) {
                 this.pendingTaskListRender = options;
                 return;
             }
