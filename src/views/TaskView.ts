@@ -4107,7 +4107,6 @@ export class TaskView extends ItemView {
         tasks.forEach(task => {
             const item = grid.createDiv("dida-time-block-item dida-time-block-all-day");
             item.setAttribute("data-task-id", task.id);
-            item.setAttribute("draggable", "true");
             item.setCssStyles({ backgroundColor: this.getTaskColor(task) });
             const depth = this.getTimeBlockDepth(task);
             if (depth > 0) {
@@ -4115,21 +4114,104 @@ export class TaskView extends ItemView {
                 item.setCssStyles({ marginLeft: `${18 * depth}px`, width: `calc(100% - ${18 * depth}px)` });
             }
 
-            item.addEventListener("dragstart", (e) => {
+            // 未安排任务拖入时间表改了实现：原生 HTML5 拖放期间浏览器不派发滚轮滚动，
+            // 拖拽中没法用滚轮。改为 mousedown/mousemove 自绘拖拽（同时间块拖动）：
+            // 滚轮照常滚动列表，落点按松手时的光标位置计算。
+            let suppressDragClickUntil = 0;
+            item.addEventListener("mousedown", (e) => {
+                if (e.button !== 0) return;
                 const target = e.target as HTMLElement;
-                if (target && target.isContentEditable) {
-                    e.preventDefault();
-                    return;
-                }
-                if (e.dataTransfer) {
-                    e.dataTransfer.setData("text/plain", task.id);
-                    e.dataTransfer.effectAllowed = "move";
-                }
-                item.classList.add("dragging");
-            });
+                if (!target) return;
+                if (target.closest("input, button, .dida-task-due-date")) return;
+                if (target.closest('[contenteditable="true"]')) return;
 
-            item.addEventListener("dragend", () => {
-                item.classList.remove("dragging");
+                e.preventDefault();
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const scrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+                let dragging = false;
+                let ghost: HTMLElement | null = null;
+                let ghostTime: HTMLElement | null = null;
+                let timeGrid: HTMLElement | null = null;
+                let lastX = startX;
+                let lastY = startY;
+
+                const formatRange = (startMins: number) => {
+                    const fmt = (mins: number) => {
+                        const wrapped = ((mins % 1440) + 1440) % 1440;
+                        return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
+                    };
+                    return `${fmt(startMins)} - ${fmt(startMins + 60)}`;
+                };
+
+                const updateGhost = () => {
+                    if (!ghost) return;
+                    ghost.setCssStyles({ left: `${lastX + 12}px`, top: `${lastY + 14}px` });
+                    const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
+                    const over = !!rect
+                        && lastX >= rect.left && lastX <= rect.right
+                        && lastY >= rect.top && lastY <= rect.bottom;
+                    if (timeGrid) timeGrid.classList.toggle("is-task-drop-active", over);
+                    if (ghostTime) {
+                        ghostTime.classList.toggle("is-hidden", !over);
+                        if (over && rect) {
+                            const startMins = this.calculateMinutesFromY(lastY, rect, this.plugin.settings.timeBlockStartHour || 0);
+                            ghostTime.textContent = formatRange(startMins);
+                        }
+                    }
+                };
+
+                const onMove = (ev: MouseEvent) => {
+                    lastX = ev.clientX;
+                    lastY = ev.clientY;
+                    if (!dragging) {
+                        if (Math.abs(lastX - startX) + Math.abs(lastY - startY) < 5) return;
+                        dragging = true;
+                        item.classList.add("dragging");
+                        timeGrid = this.containerEl.querySelector(".dida-time-block-time-grid") as HTMLElement | null;
+                        ghost = document.body.createDiv("dida-time-block-drag-ghost");
+                        ghost.createDiv({ cls: "dida-time-block-drag-ghost-title", text: task.title || this.t("common.untitledTask") });
+                        ghostTime = ghost.createDiv("dida-time-block-drag-ghost-time");
+                    }
+                    updateGhost();
+                };
+
+                // 拖拽中滚轮滚动会移动网格：按最后一次光标位置重算目标时间与高亮
+                const onScroll = () => {
+                    if (dragging) updateGhost();
+                };
+
+                const cleanup = () => {
+                    document.removeEventListener("mousemove", onMove);
+                    document.removeEventListener("mouseup", onUp);
+                    if (scrollHost) scrollHost.removeEventListener("scroll", onScroll);
+                    item.classList.remove("dragging");
+                    if (timeGrid) timeGrid.classList.remove("is-task-drop-active");
+                    if (ghost && ghost.parentElement) ghost.parentElement.removeChild(ghost);
+                    ghost = null;
+                    ghostTime = null;
+                };
+
+                const onUp = (ev: MouseEvent) => {
+                    const wasDragging = dragging;
+                    if (wasDragging) suppressDragClickUntil = Date.now() + 400;
+                    const rect = timeGrid ? timeGrid.getBoundingClientRect() : null;
+                    const over = !!rect
+                        && ev.clientX >= rect.left && ev.clientX <= rect.right
+                        && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
+                    cleanup();
+                    if (wasDragging && over && rect) {
+                        const startMins = this.calculateMinutesFromY(ev.clientY, rect, this.plugin.settings.timeBlockStartHour || 0);
+                        const endMins = startMins + 60;
+                        const sDate = dateAtMinutes(this.selectedDate!, startMins);
+                        const eDate = dateAtMinutes(this.selectedDate!, endMins);
+                        void this.handleTaskTimeRescheduling(task.id, sDate, eDate);
+                    }
+                };
+
+                document.addEventListener("mousemove", onMove);
+                document.addEventListener("mouseup", onUp);
+                if (scrollHost) scrollHost.addEventListener("scroll", onScroll, { passive: true });
             });
 
             const checkbox = item.createEl("input", { type: "checkbox" });
@@ -4167,6 +4249,8 @@ export class TaskView extends ItemView {
 
             titleSpan.onclick = (e) => {
                 e.stopPropagation();
+                // 本次拖拽松手后的合成 click 不进入编辑态
+                if (Date.now() < suppressDragClickUntil) return;
                 if (titleSpan.contentEditable !== "true") {
                     titleSpan.contentEditable = "true";
                     titleSpan.setCssStyles({ cursor: "text" });
@@ -4263,6 +4347,7 @@ export class TaskView extends ItemView {
             };
 
             item.onclick = (e) => {
+                if (Date.now() < suppressDragClickUntil) return;
                 if (e.target !== checkbox && e.target !== titleSpan && e.target !== deleteBtn && !deleteBtn.contains(e.target as Node)) {
                     e.stopPropagation();
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
@@ -4342,27 +4427,8 @@ export class TaskView extends ItemView {
             line.setCssStyles({ top: topPercent + "%" });
         }
 
-        // Handle Drag and Drop for scheduling "All Day" tasks
-        grid.addEventListener("dragover", (e) => {
-            e.preventDefault(); // allow drop
-            if (e.dataTransfer) {
-                e.dataTransfer.dropEffect = "move";
-            }
-        });
-
-        grid.addEventListener("drop", async (e) => {
-            e.preventDefault();
-            const taskId = e.dataTransfer?.getData("text/plain");
-            if (!taskId) return;
-
-            const rect = grid.getBoundingClientRect();
-            const startMins = this.calculateMinutesFromY(e.clientY, rect, startHour);
-            const endMins = startMins + 60; // Default 1 hour duration
-            const sDate = dateAtMinutes(this.selectedDate!, startMins);
-            const eDate = dateAtMinutes(this.selectedDate!, endMins);
-
-            await this.handleTaskTimeRescheduling(taskId, sDate, eDate);
-        });
+        // 未安排任务拖入时间表由全天块的 mousedown 自绘拖拽处理（原生 HTML5 拖放
+        // 期间浏览器不派发滚轮，拖拽中无法滚动），这里不再需要 dragover / drop。
 
         // Mouse events for creating tasks
         grid.addEventListener("mousedown", (e) => {
