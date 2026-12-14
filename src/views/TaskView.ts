@@ -2278,6 +2278,16 @@ export class TaskView extends ItemView {
                 this.enterTaskSelectionFromRow(task);
                 return;
             }
+            // 多选期间右键：菜单对整组选中任务生效；被右键的任务不在选中集里时先加入。
+            if (this.isTaskSelectionActive()) {
+                const clickedKey = getDidaTaskTreeKey(task);
+                if (clickedKey && !this.selectedTaskKeys.has(clickedKey)) {
+                    this.selectedTaskKeys.add(clickedKey);
+                    this.selectionAnchorKey = clickedKey;
+                    this.taskSelectionMode = true;
+                    this.syncTaskSelectionUI();
+                }
+            }
             this.openTaskContextMenu(task, taskItem, event);
         });
         taskItem.addEventListener("click", (event) => this.handleTaskRowSelectionClick(event, task), true);
@@ -5203,7 +5213,12 @@ export class TaskView extends ItemView {
         this.syncTaskSelectionUI();
     }
 
-    private getSelectedTasksInRowOrder(): DidaTask[] {
+    /** 多选是否处于活动状态（右键菜单据此切换为批量菜单）。 */
+    isTaskSelectionActive(): boolean {
+        return this.taskSelectionMode || this.selectedTaskKeys.size > 0;
+    }
+
+    getSelectedTasksInRowOrder(): DidaTask[] {
         if (!this.selectedTaskKeys.size || !this.lastRenderedTaskRowKeys.length) return [];
         const taskByKey = this.buildTaskKeyMap();
         const tasks: DidaTask[] = [];
@@ -5306,7 +5321,7 @@ export class TaskView extends ItemView {
                 onClick(event);
             };
         };
-        addIconAction("calendar", this.t("taskView.selectionSetDate"), (event) => this.setSelectedTasksSchedule(event));
+        addIconAction("calendar", this.t("taskView.selectionSetDate"), (event) => this.setSelectedTasksSchedule(event.currentTarget as HTMLElement));
         addIconAction("arrow-right", this.t("taskView.selectionMove"), (event) => this.moveSelectedTasks(event));
         addIconAction("trash-2", this.t("taskView.selectionDelete"), () => this.deleteSelectedTasks(), "is-danger");
         addIconAction("more-vertical", this.t("taskView.moreActions"), (event) => this.openSelectionMoreMenu(event));
@@ -5339,13 +5354,7 @@ export class TaskView extends ItemView {
                     .setIcon("flag")
                     .setChecked(commonPriority === option.value)
                     .onClick(async () => {
-                        const targets = this.getSelectedTasksInRowOrder();
-                        this.exitTaskSelection();
-                        for (const task of targets) {
-                            const index = this.resolveTaskOriginalIndex(task);
-                            if (index === -1) continue;
-                            await this.setTaskPriority(index, option.value);
-                        }
+                        await this.applyPriorityToSelectedTasks(option.value);
                     }));
             }
         }, (open) => {
@@ -5360,7 +5369,7 @@ export class TaskView extends ItemView {
         this.syncTaskSelectionUI();
     }
 
-    private async toggleSelectedTasksCompletion() {
+    async toggleSelectedTasksCompletion() {
         const tasks = this.getSelectedTasksInRowOrder();
         if (!tasks.length) return;
         const completeTarget = tasks.some((task) => task.status !== 2);
@@ -5377,7 +5386,7 @@ export class TaskView extends ItemView {
         await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
     }
 
-    private setSelectedTasksSchedule(event: MouseEvent) {
+    setSelectedTasksSchedule(anchor: HTMLElement) {
         const tasks = this.getSelectedTasksInRowOrder();
         if (!tasks.length) return;
         const anchorTask = tasks.find((task) => !!(task.dueDate || task.startDate)) || tasks[0];
@@ -5389,37 +5398,67 @@ export class TaskView extends ItemView {
                 // 确认后立即关窗：退出多选会移除操作条（浮层锚点），继续等待批量更新
                 // 会让浮层吊在原地约一秒。
                 picker.close();
-                const targets = this.getSelectedTasksInRowOrder();
-                this.exitTaskSelection();
-                const updatedTasks: DidaTask[] = [];
-                for (const task of targets) {
-                    const index = this.resolveTaskOriginalIndex(task);
-                    if (index === -1) continue;
-                    const current = this.plugin.settings.tasks[index];
-                    if (!current) continue;
-                    this.applyTaskScheduleValue(current, value);
-                    updatedTasks.push(current);
-                }
-                if (!updatedTasks.length) return;
-                // 批量路径：一次保存 + 一次渲染，markdown 行统一一次全库扫描（原来逐任务各扫一遍，约 1 秒）。
-                await this.plugin.saveSettings();
-                await this.renderTaskList({ preserveScroll: true });
-                await this.updateNativeTaskDueDatesBatch(updatedTasks);
-                if (this.plugin.settings.accessToken) {
-                    for (const task of updatedTasks) {
-                        if (!task.didaId) continue;
-                        setTimeout(async () => {
-                            try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
-                        }, 0);
-                    }
-                }
+                await this.applyScheduleToSelectedTasks(() => value);
             },
-            event.currentTarget as HTMLElement,
+            anchor,
             this.plugin,
             anchorIndex === -1 ? null : anchorIndex,
             { popupClass: "dida-sidebar-date-popup" }
         );
         picker.open();
+    }
+
+    /**
+     * 批量更新选中任务的日期：一次保存 + 一次渲染，markdown 行统一一次全库扫描
+     *（原来逐任务各扫一遍，约 1 秒）。resolveValue 按任务给出新值（可保留各自的重复规则）。
+     */
+    async applyScheduleToSelectedTasks(resolveValue: (task: DidaTask) => TaskScheduleValue | null) {
+        const targets = this.getSelectedTasksInRowOrder();
+        this.exitTaskSelection();
+        const updatedTasks: DidaTask[] = [];
+        for (const task of targets) {
+            const index = this.resolveTaskOriginalIndex(task);
+            if (index === -1) continue;
+            const current = this.plugin.settings.tasks[index];
+            if (!current) continue;
+            this.applyTaskScheduleValue(current, resolveValue(current));
+            updatedTasks.push(current);
+        }
+        if (!updatedTasks.length) return;
+        await this.plugin.saveSettings();
+        await this.renderTaskList({ preserveScroll: true });
+        await this.updateNativeTaskDueDatesBatch(updatedTasks);
+        if (this.plugin.settings.accessToken) {
+            for (const task of updatedTasks) {
+                if (!task.didaId) continue;
+                setTimeout(async () => {
+                    try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
+                }, 0);
+            }
+        }
+    }
+
+    async applyPriorityToSelectedTasks(priority: number) {
+        const targets = this.getSelectedTasksInRowOrder();
+        this.exitTaskSelection();
+        for (const task of targets) {
+            const index = this.resolveTaskOriginalIndex(task);
+            if (index === -1) continue;
+            await this.setTaskPriority(index, priority);
+        }
+    }
+
+    async moveSelectedTasksToProject(project: { id: string; name: string }) {
+        const targets = this.getSelectedTasksInRowOrder();
+        this.exitTaskSelection();
+        for (const task of targets) {
+            try {
+                await this.plugin.moveTaskToProject(task, project.id);
+            } catch (error: any) {
+                new Notice(error?.message || this.t("taskView.moveFailed"));
+            }
+        }
+        await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
     }
 
     private moveSelectedTasks(event: MouseEvent) {
@@ -5428,16 +5467,7 @@ export class TaskView extends ItemView {
         showToggleMenu(event.currentTarget as HTMLElement, (menu) => {
             for (const project of this.plugin.getAvailableProjectConfigs()) {
                 menu.addItem((item) => item.setTitle(this.plugin.getProjectDisplayName(project.name)).onClick(async () => {
-                    const targets = this.getSelectedTasksInRowOrder();
-                    this.exitTaskSelection();
-                    for (const task of targets) {
-                        try {
-                            await this.plugin.moveTaskToProject(task, project.id);
-                        } catch (error: any) {
-                            new Notice(error?.message || this.t("taskView.moveFailed"));
-                        }
-                    }
-                    await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                    await this.moveSelectedTasksToProject(project);
                 }));
             }
         }, (open) => {
@@ -5446,7 +5476,7 @@ export class TaskView extends ItemView {
         });
     }
 
-    private deleteSelectedTasks() {
+    deleteSelectedTasks() {
         const tasks = this.getSelectedTasksInRowOrder();
         if (!tasks.length) return;
         new DeleteConfirmModal(this.containerEl, {

@@ -61,6 +61,57 @@ export class TaskContextMenu extends TaskMenuBase {
     openAt(event: MouseEvent): void {
         const root = this.createRoot("dida-task-context-menu");
 
+        if (this.view.isTaskSelectionActive()) {
+            this.renderSelectionMenu(root);
+        } else {
+            this.renderSingleTaskMenu(root);
+        }
+
+        // 手机端：作为覆盖输入框（新建任务条）的全宽面板展开，并压一层黑色遮罩；
+        // 桌面端仍贴着点击位置。
+        if (Platform.isMobile) {
+            this.placeOverComposer(root);
+            this.enableMobileBackdrop();
+        } else {
+            this.placeAtPoint(root, event.clientX, event.clientY);
+        }
+        this.activateRoot(root);
+    }
+
+    /** 多选期间：整组操作（日期 / 优先级 / 完成 / 移动 / 删除），桌面上替代底部操作条。 */
+    private renderSelectionMenu(root: HTMLElement): void {
+        this.renderDateSection(root);
+        this.renderPrioritySection(root);
+
+        const tasks = this.view.getSelectedTasksInRowOrder();
+        const allCompleted = tasks.length > 0 && tasks.every((task) => task.status === 2);
+
+        this.addSeparator(root);
+        this.addMenuItem(root, {
+            icon: allCompleted ? "circle" : "check-circle",
+            label: allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"),
+            onClick: () => {
+                this.close();
+                void this.view.toggleSelectedTasksCompletion();
+            }
+        });
+        this.addMenuItem(root, {
+            icon: "folder-input",
+            label: this.t("taskContextMenu.moveTo"),
+            submenu: "move"
+        });
+        this.addMenuItem(root, {
+            icon: "trash-2",
+            label: this.t("taskContextMenu.delete"),
+            danger: true,
+            onClick: () => {
+                this.close();
+                this.view.deleteSelectedTasks();
+            }
+        });
+    }
+
+    private renderSingleTaskMenu(root: HTMLElement): void {
         this.renderDateSection(root);
         this.renderPrioritySection(root);
 
@@ -115,16 +166,6 @@ export class TaskContextMenu extends TaskMenuBase {
             danger: true,
             onClick: () => this.deleteTask()
         });
-
-        // 手机端：作为覆盖输入框（新建任务条）的全宽面板展开，并压一层黑色遮罩；
-        // 桌面端仍贴着点击位置。
-        if (Platform.isMobile) {
-            this.placeOverComposer(root);
-            this.enableMobileBackdrop();
-        } else {
-            this.placeAtPoint(root, event.clientX, event.clientY);
-        }
-        this.activateRoot(root);
     }
 
     /** 手机端面板：顶部对齐新建任务输入条并覆盖它，宽度铺满内容区。 */
@@ -200,6 +241,11 @@ export class TaskContextMenu extends TaskMenuBase {
             getLabel: (project) => this.view.plugin.getProjectDisplayName(project.name),
             getIcon: (project) => this.view.plugin.getProjectIconName(project.id, project.name),
             onSelect: async (project) => {
+                if (this.view.isTaskSelectionActive()) {
+                    this.close();
+                    await this.view.moveSelectedTasksToProject(project);
+                    return;
+                }
                 const index = this.resolveIndexOrNotify();
                 if (index === -1) return;
                 const liveTask = this.view.plugin.settings.tasks[index];
@@ -249,6 +295,24 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyQuickDate(kind: QuickDateKind): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            if (kind === "clear") {
+                await this.view.applyScheduleToSelectedTasks(() => null);
+                return;
+            }
+            const date = startOfDay(new Date());
+            if (kind === "tomorrow") date.setDate(date.getDate() + 1);
+            if (kind === "nextWeek") date.setTime(nextMonday(date).getTime());
+            await this.view.applyScheduleToSelectedTasks((task) => ({
+                startDate: null,
+                dueDate: new Date(date),
+                isAllDay: true,
+                repeatFlag: task.repeatFlag || null
+            }));
+            return;
+        }
+
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
@@ -268,6 +332,12 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private openCustomDate(): void {
+        if (this.view.isTaskSelectionActive()) {
+            const anchor = this.resolveTaskItem();
+            this.close();
+            this.view.setSelectedTasksSchedule(anchor);
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();
@@ -288,6 +358,11 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyPriority(priority: number): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            await this.view.applyPriorityToSelectedTasks(priority);
+            return;
+        }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
         this.close();

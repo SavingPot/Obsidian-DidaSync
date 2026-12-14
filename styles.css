@@ -9759,3 +9759,9 @@ body.is-mobile .dida-task-view {
 .dida-task-view.is-task-selecting > .dida-task-selection-bar .dida-task-selection-cancel:hover {
     background: color-mix(in srgb, var(--text-error) 12%, transparent);
 }
+
+/* 桌面端多选不显示底栏：批量操作改走右键菜单（菜单对整组选中任务生效）。
+   顶部选择头部（返回 + 计数）保留，Esc / 返回箭头照常退出多选。 */
+body:not(.is-mobile) .dida-task-selection-bar {
+    display: none;
+}
