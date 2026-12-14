@@ -1,6 +1,5 @@
 import { Notice, Platform } from "obsidian";
-import { getCalendarDateKey } from "../calendarMonth";
-import { addDays, nextMonday, startOfDay } from "../dateUtils";
+import { nextMonday, startOfDay } from "../dateUtils";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
 import type { MessageKey, MessageParams } from "../i18n";
@@ -212,20 +211,14 @@ export class TaskContextMenu extends TaskMenuBase {
         const row = root.createDiv("dida-task-context-quick-row");
         row.addEventListener("pointerenter", () => this.closeSubmenu());
 
-        const due = this.task.startDate || this.task.dueDate;
-        const dueKey = due ? getCalendarDateKey(new Date(due)) : "";
-        const today = startOfDay(new Date());
-        const tomorrow = addDays(today, 1);
-        const dayAfterTomorrow = addDays(today, 2);
-        const monday = nextMonday(today);
         const hasScheduledDate = this.view.isTaskSelectionActive()
             ? this.view.getSelectedTasksInRowOrder().some((task) => hasExplicitSchedule(task))
             : hasExplicitSchedule(this.task);
 
-        this.addIconButton(row, "sun", this.t("taskContextMenu.today"), dueKey === getCalendarDateKey(today), () => this.applyQuickDate("today"));
-        this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), dueKey === getCalendarDateKey(tomorrow), () => this.applyQuickDate("tomorrow"));
-        this.addIconButton(row, "fast-forward", this.t("taskContextMenu.dayAfterTomorrow"), dueKey === getCalendarDateKey(dayAfterTomorrow), () => this.applyQuickDate("dayAfterTomorrow"));
-        this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), dueKey === getCalendarDateKey(monday), () => this.applyQuickDate("nextWeek"));
+        this.addIconButton(row, "sun", this.t("taskContextMenu.today"), false, () => this.applyQuickDate("today"));
+        this.addIconButton(row, "sunrise", this.t("taskContextMenu.tomorrow"), false, () => this.applyQuickDate("tomorrow"));
+        this.addIconButton(row, "fast-forward", this.t("taskContextMenu.dayAfterTomorrow"), false, () => this.applyQuickDate("dayAfterTomorrow"));
+        this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), false, () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         if (hasScheduledDate) {
             this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
