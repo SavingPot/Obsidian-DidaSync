@@ -4712,9 +4712,17 @@ export class TaskView extends ItemView {
     /**
      * 拖动 / 缩放任务时，在时间网格上画出起点与终点的水平辅助线（带时刻标签），
      * 明确显示松手后时间会被设成多少。startY / endY 为视口坐标；
-     * 线跨越整个网格宽度，超出网格可见范围时单独隐藏。
+     * 线跨越整个网格宽度，超出网格可见范围时单独隐藏；任务真实边界超出当前
+     * 显示窗口（跨逻辑日被裁剪）时，该端边界不是可设置的时刻，也不显示。
      */
-    private updateTimeDropGuides(grid: HTMLElement | null, startY: number, endY: number, startMinutes: number, endMinutes: number): void {
+    private updateTimeDropGuides(
+        grid: HTMLElement | null,
+        startY: number,
+        endY: number,
+        startMinutes: number,
+        endMinutes: number,
+        boundaryVisibility?: { hideStart?: boolean; hideEnd?: boolean }
+    ): void {
         if (!grid) {
             this.hideTimeDropGuides();
             return;
@@ -4733,16 +4741,16 @@ export class TaskView extends ItemView {
         }
         const viewTop = Math.max(rect.top, 0);
         const viewBottom = Math.min(rect.bottom, window.innerHeight);
-        const place = (line: HTMLElement | null, label: HTMLElement | null, y: number, minutes: number) => {
+        const place = (line: HTMLElement | null, label: HTMLElement | null, y: number, minutes: number, hide?: boolean) => {
             if (!line || !label) return;
-            const visible = y >= viewTop && y <= viewBottom;
+            const visible = !hide && y >= viewTop && y <= viewBottom;
             line.classList.toggle("is-hidden", !visible);
             if (!visible) return;
             line.setCssStyles({ left: `${rect.left}px`, width: `${rect.width}px`, top: `${y}px` });
             label.textContent = this.formatClockMinutes(minutes);
         };
-        place(this.timeDropGuideStart, this.timeDropGuideStartLabel, startY, startMinutes);
-        place(this.timeDropGuideEnd, this.timeDropGuideEndLabel, endY, endMinutes);
+        place(this.timeDropGuideStart, this.timeDropGuideStartLabel, startY, startMinutes, boundaryVisibility?.hideStart);
+        place(this.timeDropGuideEnd, this.timeDropGuideEndLabel, endY, endMinutes, boundaryVisibility?.hideEnd);
     }
 
     private hideTimeDropGuides(): void {
@@ -5255,6 +5263,7 @@ export class TaskView extends ItemView {
                     const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
                     const currentRange = getTimeGridTaskRange(currentTask);
                     const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
+                    const boundaryVisibility = { hideStart: false, hideEnd: false };
                     if (currentRange && currentSegment) {
                         const deltaMinutes = newSegmentStart - currentSegment.start;
                         dragState.deltaMinutes = deltaMinutes;
@@ -5263,6 +5272,12 @@ export class TaskView extends ItemView {
                             start: new Date(currentRange.start.getTime() + deltaMs),
                             due: new Date(currentRange.due.getTime() + deltaMs)
                         };
+                        const windowRange = getTimeGridRange(this.selectedDate!, startHour);
+                        const windowStartMs = windowRange.start.getTime();
+                        const windowEndMs = windowRange.end.getTime();
+                        // 真实边界落在当前显示窗口外（跨逻辑日被裁剪）时，该端辅助线隐藏
+                        boundaryVisibility.hideStart = previewRange.start.getTime() < windowStartMs || previewRange.start.getTime() > windowEndMs;
+                        boundaryVisibility.hideEnd = previewRange.due.getTime() < windowStartMs || previewRange.due.getTime() > windowEndMs;
                         // 预览块必须和落定后重新渲染的裁剪结果一致：跨逻辑日 / 出现在日起始
                         // 时刻之前的任务，平移真实区间后仍要按当前网格窗口裁剪，不能把原来
                         // 的裁剪可见段整体平移（否则 12/6 21:15 - 今天 08:00 这类任务拖 45
@@ -5292,7 +5307,7 @@ export class TaskView extends ItemView {
                     if (endMin < 0) endMin = 0;
                     // 上下辅助线贴住吸附后的块边缘：明确显示松手后会被设成的时间
                     const blockRect = block.getBoundingClientRect();
-                    this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin);
+                    this.updateTimeDropGuides(dragGrid, blockRect.top, blockRect.bottom, startMin, endMin, boundaryVisibility);
                 }
             };
             const onDragScroll = () => {
@@ -5404,7 +5419,7 @@ export class TaskView extends ItemView {
 
         const getScrollDelta = () => (scrollHost ? scrollHost.scrollTop - startScrollTop : 0);
 
-        const updateTimeLabel = (): { startMin: number; endMin: number } | null => {
+        const updateTimeLabel = (): { startMin: number; endMin: number; hideStart: boolean; hideEnd: boolean } | null => {
             const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
             if (!parentHeight) return null;
             const startPct = block.offsetTop / parentHeight * 100;
@@ -5416,7 +5431,8 @@ export class TaskView extends ItemView {
             if (endMin >= 1440) endMin -= 1440;
             if (startMin < 0) startMin = 0;
             if (endMin < 0) endMin = 0;
-            if (timeLabel && activeHandle) {
+            const boundaryVisibility = { hideStart: false, hideEnd: false };
+            if (activeHandle) {
                 // 预览标签用与 finishResize 相同的落定公式（当前任务区间 + 被拖端偏移），
                 // 避免用块几何重算时把跨天任务的开始时间裁成网格窗口起点。
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
@@ -5426,17 +5442,24 @@ export class TaskView extends ItemView {
                     const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
                     const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
                     const previewRange = computeTimeGridResizeDates(currentRange, activeHandle, windowStart, newStartOffset, newEndOffset);
-                    timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
+                    if (timeLabel) timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
+                    const windowEnd = getTimeGridRange(this.selectedDate!, startHour).end.getTime();
+                    // 真实边界落在当前显示窗口外（跨逻辑日被裁剪）时，该端辅助线隐藏
+                    boundaryVisibility.hideStart = previewRange.start.getTime() < windowStart || previewRange.start.getTime() > windowEnd;
+                    boundaryVisibility.hideEnd = previewRange.due.getTime() < windowStart || previewRange.due.getTime() > windowEnd;
                 }
             }
-            return { startMin, endMin };
+            return { startMin, endMin, ...boundaryVisibility };
         };
 
         const updateResizeGuides = () => {
             const range = updateTimeLabel();
             if (!range) return;
             const blockRect = block.getBoundingClientRect();
-            this.updateTimeDropGuides(resizeGrid, blockRect.top, blockRect.bottom, range.startMin, range.endMin);
+            this.updateTimeDropGuides(resizeGrid, blockRect.top, blockRect.bottom, range.startMin, range.endMin, {
+                hideStart: range.hideStart,
+                hideEnd: range.hideEnd
+            });
         };
 
         const stopResize = () => {
