@@ -2529,7 +2529,9 @@ export class TaskView extends ItemView {
     }
 
     private async renderTaskListContent(options: { preserveSearch?: boolean; preserveScroll?: boolean } = {}) {
-        this.closeTaskDetailsPopup();
+        // 详情浮层不随重建关闭：renderTaskList 已先 park，重建后由 restoreTaskDetailsAfterRender
+        // 把同一浮层挂到新行上（编辑中只换锚点，保住焦点与草稿）；没有 park 时才关。
+        if (!this.parkedTaskDetails) this.closeTaskDetailsPopup();
         // 右键菜单不随重建关闭：它是 body 级浮层、动作按任务 id 解析，
         // 同步刷新后应保持打开（锚点行动作会经 findTaskRowElement 重新定位）。
         this.closeComposerMenu();
@@ -5329,15 +5331,33 @@ export class TaskView extends ItemView {
         };
     }
 
-    /** 重建完成后把详情浮层挂到新行上（刷新而不是关闭）；行不在了（被筛掉/删除/切视图）就维持关闭。 */
+    /** 重建完成后把详情浮层挂到新行上（刷新而不是关闭）；行不在了（被筛掉/删除/切视图）就关闭。 */
     private restoreTaskDetailsAfterRender(): void {
         const parked = this.parkedTaskDetails;
         this.parkedTaskDetails = null;
         if (!parked) return;
-        if (this.taskDetailsPopup) return;
-        if (parked.viewMode !== this.viewMode || parked.taskStatusFilter !== this.taskStatusFilter) return;
+        if (parked.viewMode !== this.viewMode || parked.taskStatusFilter !== this.taskStatusFilter) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
         const anchor = this.findTaskRowElement(parked.task);
-        if (!anchor) return;
+        if (!anchor) {
+            this.closeTaskDetailsPopup();
+            return;
+        }
+        const popup = this.taskDetailsPopup;
+        if (!popup) return;
+        if (popup.isAnchoredTo(anchor)) {
+            popup.reposition();
+            return;
+        }
+        if (popup.isEditing()) {
+            // 正在输入（标题/描述/检查项）：只换锚点，内容 DOM 不重建，
+            // 焦点/光标/未保存草稿原样保留；落盘仍走失焦 / 回车 / 关闭时的常规 flush。
+            popup.retarget(anchor);
+            return;
+        }
+        // 空闲态：用最新数据原位重开（同一调用栈内先关后开，没有绘制间隔，不闪）。
         if (parked.completedInfo) this.toggleCompletedTaskDetails(anchor, parked.task);
         else this.toggleTaskDetails(anchor, parked.task, parked.tab);
     }
@@ -5445,7 +5465,9 @@ export class TaskView extends ItemView {
             tab,
             onLayout: () => popup.reposition(),
             onTitleSaved: (title) => {
-                const mainRow = taskItem.querySelector(".dida-task-main-row");
+                // 行可能已被同步刷新重建（编辑中浮层只换锚点不重建），按任务重新定位。
+                const row = this.findTaskRowElement(currentTask) || taskItem;
+                const mainRow = row.querySelector(".dida-task-main-row");
                 const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
             },
@@ -5463,8 +5485,10 @@ export class TaskView extends ItemView {
             onMenuOpen: () => this.beginSecondaryOverlay(),
             onMenuClose: () => this.endSecondaryOverlay(),
             onMoreActions: (event) => {
+                // 同上：浮层可能已挂到重建后的新行上，菜单按当前行定位。
+                const row = this.findTaskRowElement(currentTask) || taskItem;
                 this.closeTaskDetailsPopup();
-                this.openTaskContextMenu(currentTask, taskItem, event);
+                this.openTaskContextMenu(currentTask, row, event);
             }
         });
         popup.setFlushHandler(() => panel.flush());
