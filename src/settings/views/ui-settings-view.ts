@@ -15,7 +15,7 @@ export class UISettingsView extends AbstractSettingsView {
 
     render(containerEl: HTMLElement): void {
         const t = (key: MessageKey, params?: MessageParams) => this.t(key, params);
-        new Setting(containerEl)
+        const languageSetting = new Setting(containerEl)
             .setName(t("settings.language.name"))
             .setDesc(t("settings.language.desc"))
             .addDropdown(dropdown => dropdown
@@ -28,6 +28,7 @@ export class UISettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                     new Notice(t("settings.language.reloadNotice"));
                 }));
+        this.addReloadNote(languageSetting, t("settings.reloadNote.change"));
         containerEl.createEl("h3", { text: t("settings.views.sidebarHeading") });
         new Setting(containerEl).setName(t("settings.views.defaultViewMode.name")).setDesc(t("settings.views.defaultViewMode.desc")).addDropdown(d => d.addOption("task", t("settings.views.viewMode.task")).addOption("timeblock", t("settings.views.viewMode.timeblock")).setValue(this.plugin.settings.defaultViewMode || "task").onChange(async value => {
             this.plugin.settings.defaultViewMode = value as any;
@@ -222,10 +223,10 @@ export class UISettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                     this.app.workspace.getLeavesOfType("dida-task-view").forEach((leaf) => {
                         const view: any = leaf.view;
-                        if (view?.pomodoroState && view.pomodoroState.phase === "shortBreak" && !view.pomodoroState.isRunning) {
-                            view.resetPomodoroPhase("shortBreak");
-                            view.renderPomodoroPanel();
-                            view.updatePomodoroUI();
+                        if (view?.pomodoro?.pomodoroState && view.pomodoro.pomodoroState.phase === "shortBreak" && !view.pomodoro.pomodoroState.isRunning) {
+                            view.pomodoro.resetPomodoroPhase("shortBreak");
+                            view.pomodoro.renderPomodoroPanel();
+                            view.pomodoro.updatePomodoroUI();
                         }
                     });
                 })
@@ -251,10 +252,10 @@ export class UISettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                     this.app.workspace.getLeavesOfType("dida-task-view").forEach((leaf) => {
                         const view: any = leaf.view;
-                        if (view?.pomodoroState && view.pomodoroState.phase === "longBreak" && !view.pomodoroState.isRunning) {
-                            view.resetPomodoroPhase("longBreak");
-                            view.renderPomodoroPanel();
-                            view.updatePomodoroUI();
+                        if (view?.pomodoro?.pomodoroState && view.pomodoro.pomodoroState.phase === "longBreak" && !view.pomodoro.pomodoroState.isRunning) {
+                            view.pomodoro.resetPomodoroPhase("longBreak");
+                            view.pomodoro.renderPomodoroPanel();
+                            view.pomodoro.updatePomodoroUI();
                         }
                     });
                 })

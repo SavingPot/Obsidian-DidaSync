@@ -55,6 +55,20 @@ export abstract class TaskMenuBase {
         return false;
     }
 
+    /** 子类可覆盖：某些点按目标不算「菜单外部」（例如行内菜单的编辑器触发按钮）。 */
+    protected ignoreOutsideTarget(_target: Element): boolean {
+        return false;
+    }
+
+    /** 子类可覆盖：根菜单滚动/缩放时的策略（默认关闭；行内菜单需要跟随重定位）。 */
+    protected onRootScroll(): void {
+        this.close();
+    }
+
+    protected onRootResize(): void {
+        this.close();
+    }
+
     /** 创建根节点（会先清理上一次的残留，不触发关闭回调）。 */
     protected createRoot(cls: string, anchorEl: HTMLElement | null = null): HTMLElement {
         this.teardown();
@@ -70,12 +84,13 @@ export abstract class TaskMenuBase {
             zIndex: LAYER_Z.menu,
             elements: () => [this.rootEl, this.backdropEl, this.submenuEl],
             anchors: () => [this.anchorEl],
+            ignoreOutsideTarget: (target) => this.ignoreOutsideTarget(target),
             outsidePointer: "dismiss",
             escape: "dismiss",
             escapePreventDefault: true,
-            scroll: "dismiss",
+            scroll: () => this.onRootScroll(),
             shouldIgnoreScroll: () => this.shouldIgnoreScrollEvent(),
-            resize: "dismiss",
+            resize: () => this.onRootResize(),
             onDismiss: () => this.close()
         });
         return root;
@@ -139,6 +154,27 @@ export abstract class TaskMenuBase {
         }
         this.backdropEl?.remove();
         this.backdropEl = null;
+    }
+
+    /** 手机端统一面板定位：按锚点（任务视图输入条 / 编辑器区域等）铺成不超出视口的表单宽度。 */
+    protected placeMobileSheet(root: HTMLElement, anchor: HTMLElement | null): void {
+        root.addClass("is-mobile-sheet");
+        const margin = 8;
+        const rect = anchor?.getBoundingClientRect() || null;
+        if (rect) {
+            const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
+            const left = Math.min(Math.max(margin, rect.left), window.innerWidth - margin - width);
+            const top = Math.max(margin, rect.top);
+            root.style.left = `${left}px`;
+            root.style.top = `${top}px`;
+            root.style.width = `${width}px`;
+            root.style.maxHeight = `${Math.max(200, window.innerHeight - top - margin)}px`;
+            return;
+        }
+        root.style.left = `${margin}px`;
+        root.style.top = `${margin}px`;
+        root.style.width = `${Math.max(200, window.innerWidth - margin * 2)}px`;
+        root.style.maxHeight = `${Math.max(200, window.innerHeight - margin * 2)}px`;
     }
 
     // ---------------------------------------------------------------- content
@@ -242,8 +278,8 @@ export abstract class TaskMenuBase {
         this.submenuAnchor = null;
     }
 
-    /** 二级菜单内容由子类按 kind 生成。 */
-    protected abstract buildSubmenu(kind: string, submenu: HTMLElement): void;
+    /** 二级菜单内容由子类按 kind 生成；不需要二级菜单的宿主可以空实现/不覆盖。 */
+    protected buildSubmenu(_kind: string, _submenu: HTMLElement): void {}
 
     protected openSubmenu(anchor: HTMLElement, kind: string): void {
         if (this.submenuEl?.dataset.kind === kind) return;
@@ -343,7 +379,7 @@ export abstract class TaskMenuBase {
                 return;
             }
             if (event.key === "ArrowRight") {
-                const active = document.activeElement as HTMLElement | null;
+                const active = this.getCurrentKeyboardItem();
                 const kind = active?.dataset?.submenu;
                 if (active && kind) {
                     event.preventDefault();
@@ -359,10 +395,17 @@ export abstract class TaskMenuBase {
                 return;
             }
             if (event.key === "Enter" || event.key === " ") {
-                const active = document.activeElement as HTMLElement | null;
-                if (active?.classList.contains("dida-task-context-menu-item")) {
+                if (event.key === " ") {
+                    const target = event.target as HTMLElement | null;
+                    if (target && typeof target.closest === "function"
+                        && target.closest("input, textarea, [contenteditable='true']")) {
+                        return;
+                    }
+                }
+                const item = this.getCurrentKeyboardItem();
+                if (item) {
                     event.preventDefault();
-                    active.click();
+                    this.activateKeyboardItem(item);
                 }
             }
         };
@@ -374,15 +417,37 @@ export abstract class TaskMenuBase {
         this.keyHandler = null;
     }
 
+    /** 键盘导航作用项；默认是右键/创建菜单的菜单项，子类可覆盖（如行内菜单的 selectedIndex 列表）。 */
+    protected getKeyboardItems(scope: HTMLElement | null): HTMLElement[] {
+        return Array.from(scope?.querySelectorAll<HTMLElement>(".dida-task-context-menu-item:not(.is-disabled)") || []);
+    }
+
+    protected getActiveKeyboardIndex(items: HTMLElement[]): number {
+        return items.indexOf(document.activeElement as HTMLElement);
+    }
+
+    protected focusKeyboardItem(item: HTMLElement, _index: number): void {
+        item.focus({ preventScroll: true });
+    }
+
+    protected getCurrentKeyboardItem(): HTMLElement | null {
+        const active = document.activeElement as HTMLElement | null;
+        return active?.classList.contains("dida-task-context-menu-item") ? active : null;
+    }
+
+    protected activateKeyboardItem(item: HTMLElement): void {
+        item.click();
+    }
+
     private moveFocus(delta: number): void {
         const scope = this.submenuEl || this.rootEl;
-        const items = Array.from(scope?.querySelectorAll<HTMLElement>(".dida-task-context-menu-item:not(.is-disabled)") || []);
+        const items = this.getKeyboardItems(scope);
         if (items.length === 0) return;
-        const current = items.indexOf(document.activeElement as HTMLElement);
+        const current = this.getActiveKeyboardIndex(items);
         const next = current === -1
             ? (delta > 0 ? 0 : items.length - 1)
             : (current + delta + items.length) % items.length;
-        items[next].focus({ preventScroll: true });
+        this.focusKeyboardItem(items[next], next);
     }
 }
 

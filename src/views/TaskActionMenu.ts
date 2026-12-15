@@ -1,83 +1,74 @@
-import { App, Editor, EditorPosition } from "obsidian";
+import { App, Editor, EditorPosition, Platform } from "obsidian";
 import { RRuleParser } from "../core/RRuleParser";
-import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
+import { nextMonday, startOfDay } from "../dateUtils";
 import DidaSyncPlugin from "../main";
-import { TaskSchedulePicker } from "../modals/TaskSchedulePicker";
+import { DatePickerModal } from "../modals/DatePickerModal";
+import { shiftTaskScheduleDates } from "../taskSchedule";
 import { parseTaskLine, tasksRepeatToRRule } from "../taskLineFormat";
-import { isTaskAbandoned } from "../taskStatus";
+import { TaskMenuBase } from "./TaskMenuBase";
 
-export class TaskActionMenu {
+type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "clear";
+
+export class TaskActionMenu extends TaskMenuBase {
     app: App;
     plugin: DidaSyncPlugin;
     editor: Editor | null;
     cursor: EditorPosition | null;
     onAction: (action: string, data?: any) => void;
-    showingDateMenu: boolean;
     menuElement: HTMLElement | null;
     isOpen: boolean;
-    selectedIndex: number;
-    menuItems: HTMLElement[];
     initialTaskInfo: any;
-    keyHandler: ((e: KeyboardEvent) => void) | null = null;
-    layer: LayerHandle | null = null;
+    private suppressCloseSync = false;
 
     constructor(app: App, plugin: DidaSyncPlugin, editor: Editor, cursor: EditorPosition, onAction: (action: string, data?: any) => void) {
+        super();
         this.app = app;
         this.plugin = plugin;
         this.editor = editor;
         this.cursor = cursor;
         this.onAction = onAction;
-        this.showingDateMenu = false;
         this.menuElement = null;
         this.isOpen = false;
-        this.selectedIndex = 0;
-        this.menuItems = [];
         this.initialTaskInfo = this.extractInitialTaskInfo();
+    }
+
+    open() {
+        if (this.isOpen && this.rootEl) return;
+
+        document.querySelectorAll(".task-action-menu-inline").forEach(el => {
+            if (el !== this.rootEl) el.remove();
+        });
+
+        const root = this.createRoot("task-action-menu-inline dida-task-context-menu");
+        this.menuElement = root;
+        this.isOpen = true;
+        if (Platform.isMobile) {
+            root.addClass("is-mobile-sheet");
+            this.placeMobileSheet(root, this.getMobileSheetAnchor());
+            this.enableMobileBackdrop();
+        }
+        this.renderMainMenu();
+        this.activateRoot(root);
     }
 
     extractInitialTaskInfo() {
         try {
             if (!this.editor || !this.cursor) return null;
-            var lineContent = this.editor.getLine(this.cursor.line);
+            const lineContent = this.editor.getLine(this.cursor.line);
             if (!lineContent) return null;
             const parsed = parseTaskLine(lineContent);
-            if (parsed && parsed.didaId) {
-                let didaId = parsed.didaId;
-                var task = this.plugin.settings.tasks.find(t => t.didaId === didaId);
-                if (!task) return null;
-                var title = task.title || "";
-                let date = null;
-                if (task.dueDate) {
-                    const dateMatch = task.dueDate.match(/(\d{4}-\d{2}-\d{2})/);
-                    date = dateMatch ? dateMatch[1] : null;
-                }
-                var status = task.status || 0;
-                return {
-                    didaId: didaId,
-                    title: title,
-                    date: date,
-                    status: status,
-                    line: this.cursor.line
-                };
-            }
-            var match = lineContent.match(/\[🔗Dida\]\(obsidian:\/\/dida-task\?didaId=([a-f0-9]+)\)/);
-            if (!match) return null;
-            let didaId = match[1];
-            var task = this.plugin.settings.tasks.find(t => t.didaId === didaId);
+            const didaId = parsed?.didaId
+                || lineContent.match(/\[🔗Dida\]\(obsidian:\/\/dida-task\?didaId=([a-f0-9]+)\)/)?.[1];
+            if (!didaId) return null;
+            const task = this.plugin.settings.tasks.find(t => t.didaId === didaId);
             if (!task) return null;
-
-            var title = task.title || "";
-            let date = null;
-            if (task.dueDate) {
-                const dateMatch = task.dueDate.match(/(\d{4}-\d{2}-\d{2})/);
-                date = dateMatch ? dateMatch[1] : null;
-            }
-            var status = task.status || 0;
+            // 以菜单打开瞬间的行内容为快照，避免任务设置里的 dueDate 字符串（如 UTC 格式）与本地行日期不一致时被误判为变更。
+            const dateMatch = parsed?.dueDate ? parsed.dueDate.match(/(\d{4}-\d{2}-\d{2})/) : null;
             return {
-                didaId: didaId,
-                title: title,
-                date: date,
-                status: status,
+                didaId,
+                title: parsed?.title || "",
+                date: dateMatch ? dateMatch[1] : null,
+                status: parsed?.checkbox === "x" ? 2 : 0,
                 line: this.cursor.line
             };
         } catch (t) {
@@ -113,39 +104,50 @@ export class TaskActionMenu {
         return !!parsed && parsed.checkbox === " ";
     }
 
-    open() {
-        if (this.isOpen && this.menuElement) return;
-
-        document.querySelectorAll(".task-action-menu-inline").forEach(el => {
-            if (el !== this.menuElement) el.remove();
-        });
-
-        this.createMenuElement();
-        // 外部点按 / Esc / 滚动重定位统一交给浮层管理器；编辑器行尾的触发按钮不算外部，
-        // 点它时保持菜单打开（按钮自身会 stopPropagation，与旧行为一致）。
-        this.layer = layerManager.open({
-            kind: "menu",
-            name: "editor-task-action-menu",
-            zIndex: LAYER_Z.menu,
-            elements: () => [this.menuElement],
-            ignoreOutsideTarget: (target) => !!target.closest(".dida-native-task-action-widget"),
-            outsidePointer: "dismiss",
-            escape: "dismiss",
-            scroll: () => this.positionMenu(),
-            resize: () => this.positionMenu(),
-            onDismiss: () => this.close()
-        });
-        this.positionMenu();
-        this.bindEvents();
-        this.isOpen = true;
-        this.showingDateMenu = false;
-        this.renderMainMenu();
+    protected ignoreOutsideTarget(target: Element): boolean {
+        return !!target.closest(".dida-native-task-action-widget");
     }
 
-    createMenuElement() {
-        this.menuElement = document.createElement("div");
-        this.menuElement.addClass("task-action-menu-inline");
-        document.body.appendChild(this.menuElement);
+    /** 菜单骨架钩子：编辑器滚动/缩放时跟随重定位，而不是直接关闭。 */
+
+    protected onRootScroll(): void {
+        this.positionMenu();
+    }
+
+    protected onRootResize(): void {
+        this.positionMenu();
+    }
+
+    /** 菜单骨架钩子：行内菜单沿用 selectedIndex 高亮模型，不移动 DOM focus。 */
+
+    protected onMenuClosed(): void {
+        if (!this.suppressCloseSync) this.detectAndSyncChanges();
+        if (this.plugin && this.plugin.currentTaskActionMenu === this) {
+            this.plugin.currentTaskActionMenu = null;
+        }
+        this.menuElement = null;
+        this.isOpen = false;
+    }
+
+    close(): void {
+        if (!this.isOpen && !this.rootEl) return;
+        super.close();
+    }
+
+    /** 菜单自身动作触发的关闭不把「关闭前的旧行内容」当成用户手改去延迟同步。 */
+    private closeForAction(): void {
+        this.suppressCloseSync = true;
+        try {
+            this.close();
+        } finally {
+            this.suppressCloseSync = false;
+        }
+    }
+
+    private getMobileSheetAnchor(): HTMLElement | null {
+        const editorEl = this.getEditorElement();
+        const host = editorEl?.closest(".cm-editor, .workspace-leaf-content, .modal") as HTMLElement | null;
+        return host || editorEl || (document.querySelector(".workspace-leaf-content") as HTMLElement | null);
     }
 
     getEditorElement() {
@@ -199,13 +201,13 @@ export class TaskActionMenu {
         return lineEl?.getBoundingClientRect() || editorEl.getBoundingClientRect();
     }
 
-    resetMenuVariantClasses() {
-        if (!this.menuElement) return;
-        this.menuElement.removeClass("task-action-menu-with-calendar", "task-action-menu-with-search");
-    }
-
     positionMenu() {
         if (!this.menuElement || !this.editor || !this.cursor) return;
+
+        if (this.menuElement.classList.contains("is-mobile-sheet")) {
+            this.placeMobileSheet(this.menuElement, this.getMobileSheetAnchor());
+            return;
+        }
 
         try {
             this.menuElement.setCssStyles({
@@ -239,107 +241,19 @@ export class TaskActionMenu {
                 left: `${Math.round(nextLeft)}px`,
                 top: `${Math.round(nextTop)}px`
             });
-            if (Date.now() >= 0) return;
-            if (false) {
-                let editorEl: HTMLElement | null = null;
-                // @ts-ignore
-                if (this.editor.cm && this.editor.cm.dom) editorEl = this.editor.cm.dom;
-                // @ts-ignore
-                else if (this.editor.getInputField && typeof this.editor.getInputField === "function") editorEl = this.editor.getInputField();
-                // @ts-ignore
-                else if (this.editor.dom) editorEl = this.editor.dom;
-                if (!editorEl) return;
-                const lines = editorEl.querySelectorAll(".cm-line");
-                const currentLine = this.editor.getLine(this.cursor.line);
-                let lineEl: Element | null = null;
-                for (let i = 0; i < lines.length; i++) {
-                    if (lines[i].textContent.replace(/📅\s*\d{4}-\d{2}-\d{2}/, "").replace(/\[\[.*?\]\]/g, "").trim() === currentLine.replace(/📅\s*\d{4}-\d{2}-\d{2}/, "").replace(/\[\[.*?\]\]/g, "").trim()) {
-                        lineEl = lines[i];
-                        break;
-                    }
-                }
-                if (lineEl) {
-                    const rect = (lineEl as HTMLElement).getBoundingClientRect();
-                    this.menuElement.setCssStyles({
-                        left: `${rect.left}px`,
-                        top: `${rect.bottom + 5}px`
-                    });
-                } else {
-                    const rect = editorEl.getBoundingClientRect();
-                    this.menuElement.setCssStyles({
-                        left: `${rect.left}px`,
-                        top: `${rect.bottom + 5}px`
-                    });
-                }
-            }
-
-            var rect = this.menuElement.getBoundingClientRect();
-            var winHeight = window.innerHeight;
-            var winWidth = window.innerWidth;
-
-            if (rect.bottom > winHeight) {
-                var top = rect.top;
-                this.menuElement.setCssStyles({ top: `${top - rect.height - 40}px` });
-            }
-            if (rect.right > winWidth) {
-                this.menuElement.setCssStyles({ left: `${winWidth - rect.width - 10}px` });
-            }
-            if (rect.left < 10) {
-                this.menuElement.setCssStyles({ left: "10px" });
-            }
         } catch (t) { }
-    }
-
-    bindEvents() {
-        // Esc / 外部点按 / 滚动由 layerManager 统一派发；这里只保留菜单内的键盘导航。
-        this.keyHandler = (e: KeyboardEvent) => {
-            if ("ArrowDown" === e.key) {
-                e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-                this.navigateDown();
-            } else if ("ArrowUp" === e.key) {
-                e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-                this.navigateUp();
-            } else if ("Enter" === e.key) {
-                e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-                this.selectCurrentItem();
-            }
-        };
-        document.addEventListener("keydown", this.keyHandler, true);
-    }
-
-    close() {
-        if (!this.isOpen) return;
-
-        this.detectAndSyncChanges();
-
-        if (this.layer) {
-            this.layer.dispose();
-            this.layer = null;
-        }
-        if (this.keyHandler) {
-            document.removeEventListener("keydown", this.keyHandler, true);
-            this.keyHandler = null;
-        }
-        if (this.menuElement) {
-            this.menuElement.remove();
-            this.menuElement = null;
-        }
-        if (this.plugin && this.plugin.currentTaskActionMenu === this) {
-            this.plugin.currentTaskActionMenu = null;
-        }
-        this.isOpen = false;
     }
 
     detectAndSyncChanges() {
         try {
-            if (this.plugin && this.plugin.settings && this.plugin.settings.enableNativeTaskSync && this.editor && this.cursor) {
+            if (this.plugin && this.plugin.settings && this.plugin.settings.enableNativeTaskSync && !this.plugin.isTaskActionInProgress && this.editor && this.cursor) {
                 const line = this.editor.getLine(this.cursor.line);
                 if (line) {
                     const parsed = parseTaskLine(line);
                     if (parsed && parsed.didaId) {
                         const didaId = parsed.didaId;
                         const status = parsed.checkbox === "x" ? 2 : 0;
-                        let title = parsed.title;
+                        const title = parsed.title;
                         const dateRegex = /^(\s*)-\s\[[ x]\]\s*(.+)📅\s*(\d{4}-\d{2}-\d{2})(.*)$/;
                         const dateMatch = line.match(dateRegex);
                         const newTitle = title;
@@ -358,19 +272,45 @@ export class TaskActionMenu {
                             titleChanged = !!title;
                             dateChanged = !!newDate;
                         }
+                        // 延迟回调执行前重新读当前行：期间若已被菜单动作改写，旧快照的同步必须放弃。
+                        const readCurrentLine = () => {
+                            try {
+                                if (this.plugin.isTaskActionInProgress) return null;
+                                const current = parseTaskLine(this.editor?.getLine(this.cursor?.line || 0) || "");
+                                if (!current || current.didaId !== didaId) return null;
+                                const currentDateMatch = current.dueDate ? current.dueDate.match(/(\d{4}-\d{2}-\d{2})/) : null;
+                                return {
+                                    title: current.title,
+                                    date: currentDateMatch ? currentDateMatch[1] : null,
+                                    status: current.checkbox === "x" ? 2 : 0
+                                };
+                            } catch (t) {
+                                return null;
+                            }
+                        };
                         if (titleChanged && title) {
                             setTimeout(() => {
-                                try { this.plugin.handleTitleChange(didaId, title); } catch (t) { }
+                                try {
+                                    const current = readCurrentLine();
+                                    if (!current || current.title !== title) return;
+                                    this.plugin.handleTitleChange(didaId, title);
+                                } catch (t) { }
                             }, 100);
                         }
                         if (dateChanged && newDate) {
                             setTimeout(() => {
-                                try { this.plugin.handleDateChange(didaId, newDate, newTitle); } catch (t) { }
+                                try {
+                                    const current = readCurrentLine();
+                                    if (!current || current.date !== newDate) return;
+                                    this.plugin.handleDateChange(didaId, newDate, newTitle);
+                                } catch (t) { }
                             }, 150);
                         }
                         if (statusChanged) {
                             setTimeout(async () => {
                                 try {
+                                    const current = readCurrentLine();
+                                    if (!current || current.status !== status) return;
                                     const task = this.plugin.settings.tasks.find(t => t.didaId === didaId);
                                     if (task) {
                                         if (status === 2 && RRuleParser.hasRepeatRule(task)) {
@@ -428,300 +368,193 @@ export class TaskActionMenu {
         }
     }
 
+    private getParsedCurrentLine() {
+        const line = this.editor?.getLine(this.cursor?.line || 0) || "";
+        return parseTaskLine(line);
+    }
+
+    private getDatePickerAnchor(): HTMLElement | null {
+        const editorEl = this.getEditorElement();
+        if (!editorEl) return null;
+        const lines = Array.from(editorEl.querySelectorAll<HTMLElement>(".cm-line"));
+        if (lines.length === 0) return editorEl;
+        const index = Math.max(0, Math.min(this.cursor?.line ?? 0, lines.length - 1));
+        return lines[index] || editorEl;
+    }
+
+    /** 行内菜单：与右键菜单一致的快捷日期 / 优先级旗标行 + 菜单项布局。 */
     renderMainMenu() {
         if (!this.menuElement) return;
         this.menuElement.empty();
-        this.resetMenuVariantClasses();
-        this.selectedIndex = 0;
-        this.menuItems = [];
-
-        this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.title");
-
-        const optionsDiv = this.menuElement.createEl("div", { cls: "task-action-menu-options" });
-
-        const syncOption = optionsDiv.createEl("div", { cls: "task-action-menu-option", text: this.plugin.t("actionMenu.syncToDida") });
-        syncOption.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.close();
-            this.onAction("sync");
+        this.closeSubmenu();
+        this.renderDateSection(this.menuElement);
+        this.renderPrioritySection(this.menuElement);
+        this.addSeparator(this.menuElement);
+        this.addMenuItem(this.menuElement, {
+            icon: "search",
+            label: this.plugin.t("actionMenu.linkSearch"),
+            onClick: () => {
+                this.closeForAction();
+                this.onAction("search");
+            }
         });
-        this.menuItems.push(syncOption);
-
-        const searchOption = optionsDiv.createEl("div", { cls: "task-action-menu-option", text: this.plugin.t("actionMenu.linkSearch") });
-        searchOption.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.renderSearchMenu();
+        this.addMenuItem(this.menuElement, {
+            icon: "repeat",
+            label: this.plugin.t("actionMenu.repeat"),
+            submenu: "repeat"
         });
-        this.menuItems.push(searchOption);
-
-        const dateOption = optionsDiv.createEl("div", { cls: "task-action-menu-option", text: this.plugin.t("actionMenu.dueDate") });
-        dateOption.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.renderScheduleMenu();
-        });
-        this.menuItems.push(dateOption);
-
-        const priorityOption = optionsDiv.createEl("div", { cls: "task-action-menu-option", text: this.plugin.t("actionMenu.priority") });
-        priorityOption.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.renderPriorityMenu();
-        });
-        this.menuItems.push(priorityOption);
-
-        const repeatOption = optionsDiv.createEl("div", { cls: "task-action-menu-option", text: this.plugin.t("actionMenu.repeat") });
-        repeatOption.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.renderRepeatMenu();
-        });
-        this.menuItems.push(repeatOption);
-
-        this.updateSelectedItem();
+        if (this.getParsedCurrentLine()?.didaId) {
+            this.addSeparator(this.menuElement);
+            this.addMenuItem(this.menuElement, {
+                icon: "unlink",
+                label: this.plugin.t("actionMenu.unlink"),
+                onClick: () => {
+                    this.closeForAction();
+                    this.onAction("unlink");
+                }
+            });
+            this.addMenuItem(this.menuElement, {
+                icon: "trash-2",
+                label: this.plugin.t("actionMenu.unlinkAndDelete"),
+                danger: true,
+                onClick: () => {
+                    this.closeForAction();
+                    this.onAction("unlinkDelete");
+                }
+            });
+        }
         this.positionMenu();
     }
 
-    renderScheduleMenu() {
-        if (!this.menuElement) return;
+    private renderDateSection(root: HTMLElement): void {
+        const parsed = this.getParsedCurrentLine();
+        const hasScheduled = !!(parsed?.startDate || parsed?.dueDate);
+        this.addLabel(root, this.plugin.t("taskContextMenu.date"));
+        const row = root.createDiv("dida-task-context-quick-row");
+        row.addEventListener("pointerenter", () => this.closeSubmenu());
+        this.addIconButton(row, "sun", this.plugin.t("taskContextMenu.today"), false, () => this.applyQuickDate("today"));
+        this.addIconButton(row, "sunrise", this.plugin.t("taskContextMenu.tomorrow"), false, () => this.applyQuickDate("tomorrow"));
+        this.addIconButton(row, "fast-forward", this.plugin.t("taskContextMenu.dayAfterTomorrow"), false, () => this.applyQuickDate("dayAfterTomorrow"));
+        this.addIconButton(row, "calendar-plus", this.plugin.t("taskContextMenu.nextWeek"), false, () => this.applyQuickDate("nextWeek"));
+        this.addIconButton(row, "calendar-days", this.plugin.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
+        if (hasScheduled) {
+            const actionRow = root.createDiv("dida-task-context-quick-row dida-task-context-schedule-actions");
+            actionRow.addEventListener("pointerenter", () => this.closeSubmenu());
+            const clearBtn = this.addIconButton(actionRow, "calendar-x", this.plugin.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+            clearBtn.addClass("is-clear-schedule");
+            const postponeBtn = this.addIconButton(actionRow, "square-arrow-right", this.plugin.t("taskContextMenu.postponeOneDay"), false, () => this.postponeOneDay());
+            postponeBtn.addClass("is-postpone-one-day");
+        }
+    }
 
-        const line = this.editor?.getLine(this.cursor?.line || 0) || "";
-        const parsed = parseTaskLine(line);
-
-        this.menuElement.empty();
-        this.resetMenuVariantClasses();
-        this.menuElement.addClass("task-action-menu-with-calendar");
-        this.selectedIndex = 0;
-        this.menuItems = [];
-
-        this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.dueDateSection");
-        this.renderBackButton();
-
-        const body = this.menuElement.createDiv("dida-task-action-schedule-body");
-        const picker = new TaskSchedulePicker(this.app, {
-            plugin: this.plugin,
-            startDate: parsed?.startDate || null,
-            dueDate: parsed?.dueDate || null,
-            isAllDay: typeof parsed?.isAllDay === "boolean" ? parsed.isAllDay : true,
-            repeatFlag: parsed?.repeatFlag || null,
-            isScheduled: !!(parsed?.startDate || parsed?.dueDate)
+    private renderPrioritySection(root: HTMLElement): void {
+        const parsed = this.getParsedCurrentLine();
+        const current = parsed?.priority ?? 0;
+        this.addLabel(root, this.plugin.t("taskContextMenu.priority"));
+        const row = root.createDiv("dida-task-context-quick-row");
+        row.addEventListener("pointerenter", () => this.closeSubmenu());
+        const options = [
+            { value: 5, labelKey: "actionMenu.priorityHigh", color: "is-priority-high" },
+            { value: 3, labelKey: "actionMenu.priorityMedium", color: "is-priority-medium" },
+            { value: 1, labelKey: "actionMenu.priorityLow", color: "is-priority-low" },
+            { value: 0, labelKey: "actionMenu.priorityNone", color: "is-priority-none" }
+        ] as const;
+        options.forEach((option) => {
+            const btn = this.addIconButton(row, "flag", this.plugin.t(option.labelKey), current === option.value, () => {
+                this.closeForAction();
+                this.onAction("priority", { priority: option.value });
+            });
+            btn.addClass(option.color);
         });
-        picker.render(body);
-        picker.renderActions(body, {
-            primaryLabel: this.plugin.t("common.confirm"),
-            onCancel: () => this.renderMainMenu(),
-            clearSubmits: true,
-            onSubmit: async value => {
-                this.close();
+    }
+
+    private resolveQuickDate(kind: Exclude<QuickDateKind, "clear">): Date {
+        const date = startOfDay(new Date());
+        if (kind === "tomorrow") date.setDate(date.getDate() + 1);
+        if (kind === "dayAfterTomorrow") date.setDate(date.getDate() + 2);
+        if (kind === "nextWeek") date.setTime(nextMonday(date).getTime());
+        return date;
+    }
+
+    private applyQuickDate(kind: QuickDateKind): void {
+        const parsed = this.getParsedCurrentLine();
+        const repeatFlag = parsed?.repeatFlag ?? null;
+        this.closeForAction();
+        if (kind === "clear") {
+            this.onAction("date", { startDate: null, dueDate: null, isAllDay: false, repeatFlag: null });
+            return;
+        }
+        this.onAction("date", {
+            startDate: null,
+            dueDate: this.resolveQuickDate(kind),
+            isAllDay: true,
+            repeatFlag
+        });
+    }
+
+    private postponeOneDay(): void {
+        const parsed = this.getParsedCurrentLine();
+        if (!parsed) return;
+        const value = shiftTaskScheduleDates({
+            startDate: parsed.startDate,
+            dueDate: parsed.dueDate,
+            isAllDay: parsed.isAllDay,
+            repeatFlag: parsed.repeatFlag
+        }, 1);
+        if (!value) return;
+        this.closeForAction();
+        this.onAction("date", value);
+    }
+
+    private openCustomDate(): void {
+        const parsed = this.getParsedCurrentLine();
+        const anchor = this.getDatePickerAnchor();
+        const initialSchedule = parsed ? {
+            startDate: parsed.startDate,
+            dueDate: parsed.dueDate,
+            isAllDay: parsed.isAllDay,
+            repeatFlag: parsed.repeatFlag
+        } : null;
+        const currentDate = parsed?.dueDate || parsed?.startDate || null;
+        this.closeForAction();
+        new DatePickerModal(
+            this.app,
+            currentDate,
+            async (value) => {
                 this.onAction("date", {
-                    startDate: value.startDate,
-                    dueDate: value.dueDate || value.startDate,
+                    startDate: value.startDate || null,
+                    dueDate: value.dueDate || value.startDate || null,
                     isAllDay: value.isAllDay,
                     repeatFlag: value.repeatFlag ?? null
                 });
-            }
-        });
-
-        const actionButtons = Array.from(body.querySelectorAll(".dida-task-schedule-actions button")) as HTMLElement[];
-        this.menuItems.push(...actionButtons);
-        this.updateSelectedItem();
-        this.positionMenu();
+            },
+            anchor,
+            this.plugin,
+            null,
+            { initialSchedule, popupClass: "dida-sidebar-date-popup" }
+        ).open();
     }
 
-    renderPriorityMenu() {
-        if (!this.menuElement) return;
-        this.menuElement.empty();
-        this.resetMenuVariantClasses();
-        this.selectedIndex = 0;
-        this.menuItems = [];
-        this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.choosePriority");
-        this.renderBackButton();
-        [
-            { label: this.plugin.t("actionMenu.priorityNone"), priority: 0 },
-            { label: this.plugin.t("actionMenu.priorityLow"), priority: 1 },
-            { label: this.plugin.t("actionMenu.priorityMedium"), priority: 3 },
-            { label: this.plugin.t("actionMenu.priorityHigh"), priority: 5 }
-        ].forEach(item => {
-            const el = this.menuElement!.createEl("div", { cls: "task-action-menu-option", text: item.label });
-            el.addEventListener("click", (e) => {
-                e.preventDefault(); e.stopPropagation();
-                this.close();
-                this.onAction("priority", { priority: item.priority });
+    protected buildSubmenu(kind: string, submenu: HTMLElement): void {
+        if (kind === "repeat") this.buildRepeatSubmenu(submenu);
+    }
+
+    private buildRepeatSubmenu(submenu: HTMLElement): void {
+        const options = [
+            { labelKey: "repeat.daily", text: "every day" },
+            { labelKey: "repeat.weekly", text: "every week" },
+            { labelKey: "repeat.monthly", text: "every month" },
+            { labelKey: "repeat.yearly", text: "every year" }
+        ] as const;
+        options.forEach((item) => {
+            this.addMenuItem(submenu, {
+                icon: "repeat",
+                label: this.plugin.t(item.labelKey),
+                onClick: () => {
+                    this.closeForAction();
+                    this.onAction("repeat", { repeatFlag: item.text ? tasksRepeatToRRule(item.text) : null });
+                }
             });
-            this.menuItems.push(el);
         });
-        this.updateSelectedItem();
-        this.positionMenu();
-    }
-
-    renderRepeatMenu() {
-        if (!this.menuElement) return;
-        this.menuElement.empty();
-        this.resetMenuVariantClasses();
-        this.selectedIndex = 0;
-        this.menuItems = [];
-        this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.chooseRepeat");
-        this.renderBackButton();
-        [
-            { label: this.plugin.t("repeat.daily"), text: "every day" },
-            { label: this.plugin.t("repeat.weekly"), text: "every week" },
-            { label: this.plugin.t("repeat.monthly"), text: "every month" },
-            { label: this.plugin.t("repeat.yearly"), text: "every year" }
-        ].forEach(item => {
-            const el = this.menuElement!.createEl("div", { cls: "task-action-menu-option", text: item.label });
-            el.addEventListener("click", (e) => {
-                e.preventDefault(); e.stopPropagation();
-                this.close();
-                this.onAction("repeat", { repeatFlag: item.text ? tasksRepeatToRRule(item.text) : null });
-            });
-            this.menuItems.push(el);
-        });
-        this.updateSelectedItem();
-        this.positionMenu();
-    }
-
-    renderBackButton() {
-        if (!this.menuElement) return;
-        const backBtn = this.menuElement.createEl("div", { cls: "task-action-menu-back", text: this.plugin.t("actionMenu.back") });
-        backBtn.addEventListener("click", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            this.renderMainMenu();
-        });
-        this.menuItems.push(backBtn);
-    }
-
-    renderSearchMenu() {
-        if (!this.menuElement || !this.editor || !this.cursor) return;
-
-        this.menuElement.empty();
-        this.resetMenuVariantClasses();
-        this.menuElement.addClass("task-action-menu-with-search");
-        this.selectedIndex = 0;
-        this.menuItems = [];
-
-        this.menuElement.createEl("div", { cls: "task-action-menu-title" }).textContent = this.plugin.t("actionMenu.linkSearch");
-
-        const backBtn = this.menuElement.createEl("div", { cls: "task-action-menu-back", text: this.plugin.t("actionMenu.back") });
-        backBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.showingDateMenu = false;
-            this.renderMainMenu();
-        });
-        this.menuItems.push(backBtn);
-
-        const searchContainer = this.menuElement.createEl("div", { cls: "dida-search-container" });
-        const searchInput = searchContainer.createEl("input", {
-            type: "text",
-            cls: "dida-search-input",
-            attr: { placeholder: this.plugin.t("taskView.searchTasks") }
-        });
-        searchInput.focus();
-
-        const resultsContainer = this.menuElement.createEl("div", { cls: "dida-suggestions-container" });
-
-        const tasks = (this.plugin.settings.tasks || []).filter(t => {
-            if (this.plugin.isTaskListItem && !this.plugin.isTaskListItem(t)) return false;
-            if (isTaskAbandoned(t)) return false;
-            if (t.parentId) return false;
-            const isCompleted = t.completed === true || (t.completed as unknown) === 2 || t.status === 2;
-            const isArchived = t.projectClosed === true;
-            if (isCompleted) return false;
-            if (!this.plugin.settings.showArchivedProjects && isArchived) return false;
-            return true;
-        }).sort((a, b) => {
-            const dateA = new Date(a.updatedAt || a.createdAt).getTime();
-            const dateB = new Date(b.updatedAt || b.createdAt).getTime();
-            return dateB - dateA;
-        });
-
-        const renderResults = (query: string) => {
-            resultsContainer.empty();
-            this.menuItems = [backBtn];
-
-            const filtered = query
-                ? tasks.filter(t => {
-                    const titleMatch = t.title && t.title.toLowerCase().includes(query.toLowerCase());
-                    const projectMatch = t.projectName && t.projectName.toLowerCase().includes(query.toLowerCase());
-                    return titleMatch || projectMatch;
-                })
-                : tasks;
-
-            if (filtered.length === 0) {
-                const noResult = resultsContainer.createEl("div", { cls: "dida-no-tasks", text: query ? this.plugin.t("suggestion.noMatch") : this.plugin.t("suggestion.noTasks") });
-                this.menuItems.push(noResult);
-            } else {
-                filtered.forEach((task, idx) => {
-                    const item = resultsContainer.createEl("div", { cls: "dida-suggestion-item" });
-                    item.setAttribute("data-index", idx.toString());
-
-                    const titleDiv = document.createElement("div");
-                    titleDiv.className = "dida-suggestion-title";
-                    titleDiv.textContent = task.title || this.plugin.t("common.untitledTask");
-                    if (task.completed) titleDiv.classList.add("completed");
-                    item.appendChild(titleDiv);
-
-                    if (task.projectName) {
-                        const projectDiv = document.createElement("div");
-                        projectDiv.className = "dida-suggestion-project";
-                        projectDiv.textContent = this.plugin.t("suggestion.projectLabel", { name: this.plugin.getProjectDisplayName(task.projectName) });
-                        item.appendChild(projectDiv);
-                    }
-
-                    item.addEventListener("click", (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (this.onAction) {
-                            this.onAction("selectTask", { task });
-                        }
-                        this.close();
-                    });
-
-                    this.menuItems.push(item);
-                });
-            }
-
-            this.updateSelectedItem();
-            this.positionMenu();
-        };
-
-        searchInput.addEventListener("input", (e) => {
-            const query = (e.target as HTMLInputElement).value;
-            renderResults(query);
-        });
-
-        renderResults("");
-
-        this.updateSelectedItem();
-        this.positionMenu();
-    }
-
-    navigateDown() {
-        if (this.menuItems.length === 0) return;
-        this.selectedIndex = (this.selectedIndex + 1) % this.menuItems.length;
-        this.updateSelectedItem();
-    }
-
-    navigateUp() {
-        if (this.menuItems.length === 0) return;
-        this.selectedIndex = (this.selectedIndex - 1 + this.menuItems.length) % this.menuItems.length;
-        this.updateSelectedItem();
-    }
-
-    updateSelectedItem() {
-        if (this.menuItems.length === 0) return;
-        this.menuItems.forEach(el => el.removeClass("task-action-menu-option-selected"));
-        const selected = this.menuItems[this.selectedIndex];
-        if (selected) {
-            selected.addClass("task-action-menu-option-selected");
-            selected.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        }
-    }
-
-    selectCurrentItem() {
-        if (this.menuItems.length > 0 && this.menuItems[this.selectedIndex]) {
-            this.menuItems[this.selectedIndex].click();
-        }
-    }
-
-    formatDate(date: Date) {
-        return date.getFullYear() + `-${String(date.getMonth() + 1).padStart(2, "0")}-` + String(date.getDate()).padStart(2, "0");
     }
 }

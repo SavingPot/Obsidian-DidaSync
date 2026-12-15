@@ -68,7 +68,7 @@ export class TaskContextMenu extends TaskMenuBase {
     openAt(event: MouseEvent): void {
         const root = this.createRoot("dida-task-context-menu");
 
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.renderSelectionMenu(root);
         } else {
             this.renderSingleTaskMenu(root);
@@ -90,7 +90,7 @@ export class TaskContextMenu extends TaskMenuBase {
         this.renderDateSection(root);
         this.renderPrioritySection(root);
 
-        const tasks = this.view.getSelectedTasksInRowOrder();
+        const tasks = this.view.selection.getSelectedTasksInRowOrder();
         const allCompleted = tasks.length > 0 && tasks.every((task) => task.status === 2);
 
         this.addSeparator(root);
@@ -99,7 +99,7 @@ export class TaskContextMenu extends TaskMenuBase {
             label: allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"),
             onClick: () => {
                 this.close();
-                void this.view.toggleSelectedTasksCompletion();
+                void this.view.selection.toggleSelectedTasksCompletion();
             }
         });
         this.addMenuItem(root, {
@@ -130,7 +130,7 @@ export class TaskContextMenu extends TaskMenuBase {
             onClick: (item) => {
                 const anchorRect = this.getConfirmAnchor(item);
                 if (Platform.isMobile) this.close();
-                const modal = this.view.deleteSelectedTasks(anchorRect);
+                const modal = this.view.selection.deleteSelectedTasks(anchorRect);
                 if (modal && !Platform.isMobile) this.pendingConfirm = modal;
             }
         });
@@ -195,20 +195,11 @@ export class TaskContextMenu extends TaskMenuBase {
 
     /** 手机端面板：顶部对齐新建任务输入条并覆盖它，宽度铺满内容区。 */
     private placeOverComposer(root: HTMLElement): void {
-        root.addClass("is-mobile-sheet");
         const host = this.view.containerEl?.children?.[1] as HTMLElement | null;
         const anchor = host?.querySelector<HTMLElement>(".dida-task-filter-bar")
             || (this.taskItem.closest(".dida-task-list") as HTMLElement | null)
             || this.taskItem;
-        const rect = anchor.getBoundingClientRect();
-        const margin = 8;
-        const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
-        const left = Math.min(Math.max(margin, rect.left), window.innerWidth - margin - width);
-        const top = Math.max(margin, rect.top);
-        root.style.left = `${left}px`;
-        root.style.top = `${top}px`;
-        root.style.width = `${width}px`;
-        root.style.maxHeight = `${Math.max(200, window.innerHeight - top - margin)}px`;
+        this.placeMobileSheet(root, anchor);
     }
 
     // ---------------------------------------------------------------- sections
@@ -218,8 +209,8 @@ export class TaskContextMenu extends TaskMenuBase {
         const row = root.createDiv("dida-task-context-quick-row");
         row.addEventListener("pointerenter", () => this.closeSubmenu());
 
-        const hasScheduledDate = this.view.isTaskSelectionActive()
-            ? this.view.getSelectedTasksInRowOrder().some((task) => hasExplicitSchedule(task))
+        const hasScheduledDate = this.view.selection.isTaskSelectionActive()
+            ? this.view.selection.getSelectedTasksInRowOrder().some((task) => hasExplicitSchedule(task))
             : hasExplicitSchedule(this.task);
 
         this.addIconButton(row, "sun", this.t("taskContextMenu.today"), false, () => this.applyQuickDate("today"));
@@ -272,9 +263,9 @@ export class TaskContextMenu extends TaskMenuBase {
             getLabel: (project) => this.view.plugin.getProjectDisplayName(project.name),
             getIcon: (project) => this.view.plugin.getProjectIconName(project.id, project.name),
             onSelect: async (project) => {
-                if (this.view.isTaskSelectionActive()) {
+                if (this.view.selection.isTaskSelectionActive()) {
                     this.close();
-                    await this.view.moveSelectedTasksToProject(project);
+                    await this.view.selection.moveSelectedTasksToProject(project);
                     return;
                 }
                 const index = this.resolveIndexOrNotify();
@@ -294,7 +285,7 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private buildFocusSubmenu(submenu: HTMLElement): void {
-        const presets = this.view.getPomodoroSettings().focusPresetMinutes || [25];
+        const presets = this.view.pomodoro.getPomodoroSettings().focusPresetMinutes || [25];
         presets.forEach((minutes) => {
             this.addMenuItem(submenu, {
                 icon: "timer",
@@ -302,10 +293,10 @@ export class TaskContextMenu extends TaskMenuBase {
                 onClick: async () => {
                     this.close();
                     try {
-                        await this.view.updatePomodoroSettings({ focusMinutes: minutes });
-                        this.view.resetPomodoroPhase("focus");
-                        await this.view.openPomodoroWindow();
-                        await this.view.startPomodoro();
+                        await this.view.pomodoro.updatePomodoroSettings({ focusMinutes: minutes });
+                        this.view.pomodoro.resetPomodoroPhase("focus");
+                        await this.view.pomodoro.openPomodoroWindow();
+                        await this.view.pomodoro.startPomodoro();
                     } catch (error: any) {
                         new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
                     }
@@ -334,14 +325,14 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyQuickDate(kind: QuickDateKind): Promise<void> {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.close();
             if (kind === "clear") {
-                await this.view.applyScheduleToSelectedTasks(() => null);
+                await this.view.selection.applyScheduleToSelectedTasks(() => null);
                 return;
             }
             const date = this.resolveQuickDate(kind);
-            await this.view.applyScheduleToSelectedTasks((task) => ({
+            await this.view.selection.applyScheduleToSelectedTasks((task) => ({
                 startDate: null,
                 dueDate: new Date(date),
                 isAllDay: true,
@@ -365,9 +356,9 @@ export class TaskContextMenu extends TaskMenuBase {
 
     /** 右键菜单：只把任务日期往后推一天，保留具体时间点；多选时逐项处理已设置时间的任务。 */
     private async postponeOneDay(): Promise<void> {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.close();
-            await this.view.applyScheduleToSelectedTasks((task) => shiftTaskScheduleDates(task, 1) || undefined);
+            await this.view.selection.applyScheduleToSelectedTasks((task) => shiftTaskScheduleDates(task, 1) || undefined);
             return;
         }
         const index = this.resolveIndexOrNotify();
@@ -381,10 +372,10 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private openCustomDate(): void {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             const anchor = this.resolveTaskItem();
             this.close();
-            this.view.setSelectedTasksSchedule(anchor);
+            this.view.selection.setSelectedTasksSchedule(anchor);
             return;
         }
         const index = this.resolveIndexOrNotify();
@@ -407,9 +398,9 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async applyPriority(priority: number): Promise<void> {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.close();
-            await this.view.applyPriorityToSelectedTasks(priority);
+            await this.view.selection.applyPriorityToSelectedTasks(priority);
             return;
         }
         const index = this.resolveIndexOrNotify();
@@ -439,11 +430,11 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private linkParent(): void {
-        if (this.view.isTaskSelectionActive()) {
-            const targets = this.view.getSelectedTasksInRowOrder();
+        if (this.view.selection.isTaskSelectionActive()) {
+            const targets = this.view.selection.getSelectedTasksInRowOrder();
             this.close();
             if (!targets.length) return;
-            this.view.exitTaskSelection();
+            this.view.selection.exitTaskSelection();
             new TaskParentPickerModal(this.view.app, this.view.plugin, targets).open();
             return;
         }
@@ -456,7 +447,7 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private async abandon(menuItem?: HTMLElement): Promise<void> {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.abandonSelectedTasks(menuItem);
             return;
         }
@@ -507,7 +498,7 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private abandonSelectedTasks(menuItem?: HTMLElement): void {
-        const targets = this.view.getSelectedTasksInRowOrder();
+        const targets = this.view.selection.getSelectedTasksInRowOrder();
         const anchorRect = this.getConfirmAnchor(menuItem);
         if (!targets.length) {
             this.close();
@@ -521,7 +512,7 @@ export class TaskContextMenu extends TaskMenuBase {
             anchorRect,
             onConfirm: async () => {
                 this.close();
-                this.view.exitTaskSelection();
+                this.view.selection.exitTaskSelection();
                 const updated: DidaTask[] = [];
                 for (const task of targets) {
                     const index = this.view.resolveTaskOriginalIndex(task);
@@ -560,7 +551,7 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private editTags(): void {
-        if (this.view.isTaskSelectionActive()) {
+        if (this.view.selection.isTaskSelectionActive()) {
             this.editSelectedTasksTags();
             return;
         }
@@ -611,11 +602,11 @@ export class TaskContextMenu extends TaskMenuBase {
      * 多选批量改标签：勾选状态为「所有选中任务共有标签」，确认后整组替换。
      */
     private editSelectedTasksTags(): void {
-        const targets = this.view.getSelectedTasksInRowOrder();
+        const targets = this.view.selection.getSelectedTasksInRowOrder();
         const anchorRect = this.rootEl?.getBoundingClientRect();
         this.close();
         if (!targets.length) return;
-        this.view.exitTaskSelection();
+        this.view.selection.exitTaskSelection();
 
         let initial = (targets[0].tags || []).slice();
         for (const task of targets.slice(1)) {

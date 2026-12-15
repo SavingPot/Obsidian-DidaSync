@@ -11,7 +11,7 @@ import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 /**
  * 任务详情浮层（外壳）。
  *
- * 侧边栏列表和时间线日历都用同一个浮层：挂在 document.body 上、跟随锚点行定位，
+ * 侧边栏列表和最近事项视图都用同一个浮层：挂在 document.body 上、跟随锚点行定位，
  * 点外部 / Esc / 滚动越界时关闭，关闭前先 flush 正在编辑的内容。
  * 面板内容由 `TaskDetailsPanel` 渲染，两边共用。
  */
@@ -42,10 +42,10 @@ export class TaskDetailsPopup {
         this.el = popup;
 
         // 浮层管理器统一处理外部点按 / Esc / 滚动 / 缩放：
-        // - 点 Obsidian 菜单、弹窗、时间线窗口里的内容，以及宿主视图顶栏（同步 / 视图切换按钮）
+        // - 点 Obsidian 菜单、弹窗、最近事项视图窗口里的内容，以及宿主视图顶栏（同步 / 视图切换按钮）
         //   不算「点外部」：否则点同步会先关掉浮层，看起来就像同步把详情关了；
         // - 日期 / 时间选择器等比详情更高的层由主管理器按栈序先处理，点在它们里面不会误关详情；
-        // - Esc 只派发给栈顶，关闭详情时不会连带关掉外层时间线窗口 / 其他键盘处理。
+        // - Esc 只派发给栈顶，关闭详情时不会连带关掉外层最近事项视图窗口 / 其他键盘处理。
         this.layer = layerManager.open({
             kind: "details",
             name: "task-details",
@@ -203,7 +203,7 @@ function applyPriorityButtonState(plugin: DidaSyncPlugin, button: HTMLElement, p
 /**
  * 任务详情面板内容：标题 / 检查项 / 描述 / 底部（清单 · 优先级 · 日期 · markdown 链接）。
  *
- * 侧边栏（TaskView）和时间线日历（TimelineViewModal）共用这一份实现，
+ * 侧边栏（TaskView）和最近事项视图（TimelineViewModal）共用这一份实现，
  * 改动只写一次，两个入口自动一致。宿主差异通过 options 回调注入。
  */
 export class TaskDetailsPanel {
@@ -482,8 +482,12 @@ export class TaskDetailsPanel {
         if (currentTask.didaId) {
             void plugin.findFilesWithDidaId(currentTask.didaId).then(files => {
                 if (files.length === 0) return;
-                const linkText = files.length === 1 ? "🔗 " + files[0].basename : "🔗 " + plugin.t("taskView.linkedFiles", { count: files.length });
-                const jumpBtn = footer.createEl("button", { text: linkText, cls: "dida-task-jump-btn dida-task-detail-link-btn" });
+                const linkText = files.length === 1 ? files[0].basename : plugin.t("taskView.linkedFiles", { count: files.length });
+                const jumpBtn = footer.createEl("button", { cls: "dida-task-jump-btn dida-task-detail-link-btn" });
+                jumpBtn.setAttribute("aria-label", linkText);
+                const linkIcon = jumpBtn.createSpan({ cls: "dida-task-detail-link-icon" });
+                setIconElement(linkIcon, "link");
+                jumpBtn.createSpan({ cls: "dida-task-detail-link-text", text: linkText });
                 jumpBtn.onclick = async () => {
                     await plugin.jumpToDidaIdInFile(currentTask.didaId!, jumpBtn);
                 };
