@@ -11,7 +11,8 @@ import { RemoteCommandExecutor } from "../sync/RemoteCommandExecutor";
 import { PersistentProjectionQueue } from "../sync/PersistentProjectionQueue";
 import { TaskRemoteSnapshotLoader } from "../sync/TaskRemoteSnapshotLoader";
 import { reconcileMissingRemoteTasks, RemoteTaskVerification, verifyMissingRemoteTask } from "../sync/RemoteTaskReconciler";
-import { DidaTask, INBOX_PROJECT_NAME, PendingPlacementOperationPayload, PendingSyncOperation, PendingSyncOperationType, SyncFailureDetail, SyncResult, SyncRunState } from "../types";
+import { isDefaultProjectColor, normalizeProjectColor } from "../projectColor";
+import { ColorFetchFailure, DidaTask, INBOX_PROJECT_NAME, PendingPlacementOperationPayload, PendingSyncOperation, PendingSyncOperationType, SyncFailureDetail, SyncResult, SyncRunState } from "../types";
 import { ensureTaskCompletedTime, isStatutoryRepeatFlag, normalizeRemoteCompletedTime, normalizeRemoteSortOrder } from "../utils";
 import { TASK_VIEW_TYPE, TaskView } from "../views/TaskView";
 
@@ -31,8 +32,6 @@ export class TaskSyncService {
     private projectionQueue: PersistentProjectionQueue;
     private remoteSnapshotLoader: TaskRemoteSnapshotLoader;
     private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
-    /** 颜色接口失败提示每次会话只弹一次，避免自动同步反复打扰。 */
-    private colorFetchWarned = false;
 
     constructor(plugin: DidaSyncPlugin) {
         this.plugin = plugin;
@@ -76,9 +75,10 @@ export class TaskSyncService {
         const failedScopes = [...current.failedScopes, ...next.failedScopes];
         const failedOperations = [...current.failedOperations, ...next.failedOperations];
         const failedDetails = [...(current.failedDetails || []), ...(next.failedDetails || [])];
+        const colorFetchFailures = [...(current.colorFetchFailures || []), ...(next.colorFetchFailures || [])];
         const outcome = current.outcome === "failed" || next.outcome === "failed"
             ? "failed"
-            : current.outcome === "partial" || next.outcome === "partial" || failedScopes.length > 0 || failedOperations.length > 0
+            : current.outcome === "partial" || next.outcome === "partial" || failedScopes.length > 0 || failedOperations.length > 0 || colorFetchFailures.length > 0
                 ? "partial"
                 : next.outcome === "skipped" && current.outcome === "skipped"
                     ? "skipped"
@@ -90,6 +90,7 @@ export class TaskSyncService {
             failedScopes,
             failedOperations,
             failedDetails,
+            colorFetchFailures,
             cleanupPerformed: current.cleanupPerformed || next.cleanupPerformed
         };
     }
@@ -137,6 +138,64 @@ export class TaskSyncService {
             return "inbox";
         }
         return projectId as string;
+    }
+
+    private getCachedRemoteInboxProjectId(): string {
+        const cached = typeof this.plugin.settings.remoteInboxProjectId === "string"
+            ? this.plugin.settings.remoteInboxProjectId.trim()
+            : "";
+        return cached && cached !== "inbox" && cached.startsWith("inbox") ? cached : "inbox";
+    }
+
+    private addCachedProjectToMap(projectMap: Map<string, any>, item: any) {
+        const rawId = typeof item?.id === "string" ? item.id.trim() : "";
+        if (!rawId || item.isLocalOnly === true) return;
+        const id = this.normalizeRemoteProjectId(rawId);
+        const name = typeof item?.name === "string" ? item.name.trim() : "";
+        const color = normalizeProjectColor(item?.color) || undefined;
+        const existing = projectMap.get(id);
+        if (!existing) {
+            projectMap.set(id, {
+                id,
+                name: name || (id === "inbox" ? INBOX_PROJECT_NAME : rawId),
+                color,
+                closed: item?.closed === true || item?.isArchived === true,
+                groupId: item?.groupId ?? null,
+                viewMode: typeof item?.viewMode === "string" ? item.viewMode : undefined,
+                permission: typeof item?.permission === "string" ? item.permission : undefined,
+                kind: typeof item?.kind === "string" ? item.kind : undefined
+            });
+            return;
+        }
+
+        if (!existing.name && name) existing.name = name;
+        if (existing.closed === undefined) existing.closed = item?.closed === true || item?.isArchived === true;
+        if (!existing.viewMode && typeof item?.viewMode === "string") existing.viewMode = item.viewMode;
+        if (!existing.permission && typeof item?.permission === "string") existing.permission = item.permission;
+        if (!existing.kind && typeof item?.kind === "string") existing.kind = item.kind;
+
+        const existingColor = normalizeProjectColor(existing.color);
+        if (color && (!existingColor || (isDefaultProjectColor(existingColor) && !isDefaultProjectColor(color)))) {
+            existing.color = color;
+        }
+    }
+
+    /** /project 超时或失败时，用本地清单目录与旧清单缓存补全 projectMap，避免随后的 catalog 合并把已有颜色整批抹掉。 */
+    private seedProjectMapFromCachedProjects(projectMap: Map<string, any>) {
+        const catalog = typeof (this.plugin as any).getProjectCatalog === "function"
+            ? (this.plugin as any).getProjectCatalog()
+            : [];
+        const cachedProjects = Array.isArray(this.plugin.settings.projects) ? this.plugin.settings.projects : [];
+        (Array.isArray(catalog) ? catalog : []).forEach((entry: any) => this.addCachedProjectToMap(projectMap, entry));
+        cachedProjects.forEach((entry: any) => this.addCachedProjectToMap(projectMap, entry));
+        this.addCachedProjectToMap(projectMap, {
+            id: "inbox",
+            name: INBOX_PROJECT_NAME,
+            closed: false,
+            viewMode: "list",
+            permission: "write",
+            kind: "TASK"
+        });
     }
 
     private clearPendingOperationsForNoteItems() {
@@ -597,9 +656,10 @@ export class TaskSyncService {
             const failedOperations = [...upload.failedOperations, ...download.failedOperations];
             const failedDetails = [...(upload.failedDetails || []), ...(download.failedDetails || [])];
             const failedScopes = [...download.failedScopes];
+            const colorFetchFailures = [...(download.colorFetchFailures || [])];
             const outcome = download.outcome === "failed"
                 ? "failed"
-                : failedOperations.length > 0 || download.outcome === "partial"
+                : failedOperations.length > 0 || download.outcome === "partial" || colorFetchFailures.length > 0
                     ? "partial"
                     : "success";
             const result: SyncResult = {
@@ -609,6 +669,7 @@ export class TaskSyncService {
                 failedScopes,
                 failedOperations,
                 failedDetails,
+                colorFetchFailures,
                 cleanupPerformed: download.cleanupPerformed
             };
             context.setPhase(
@@ -625,11 +686,30 @@ export class TaskSyncService {
         }
     }
 
-    /** 清单 / 标签颜色接口失败时提示一次（右上角 Notice），颜色标记可能缺失。 */
-    private notifyColorFetchFailed(): void {
-        if (this.colorFetchWarned) return;
-        this.colorFetchWarned = true;
-        new Notice(this.plugin.t("notice.colorFetchFailed"));
+    private addColorFetchFailure(result: SyncResult, target: ColorFetchFailure["target"], endpoint: string, reason: string): void {
+        const normalizedReason = (reason || "").trim() || this.plugin.t("error.snapshotFetchFailed");
+        result.colorFetchFailures = [...(result.colorFetchFailures || []), { target, endpoint, reason: normalizedReason }];
+    }
+
+    /** 读取清单 / 标签列表接口；非 2xx 或非法 JSON 都把具体状态与响应内容作为原因返回。 */
+    private async fetchColorList(path: string): Promise<{ list: any[] | null; reason: string }> {
+        const response = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl(path));
+        if (!response.ok) {
+            return {
+                list: null,
+                reason: `HTTP ${response.status}${await this.describeErrorResponse(response)}`
+            };
+        }
+        try {
+            const payload = await response.json();
+            if (Array.isArray(payload)) return { list: payload, reason: "" };
+            return {
+                list: null,
+                reason: this.plugin.t("error.snapshotInvalidResponse", { status: response.status })
+            };
+        } catch (error: any) {
+            return { list: null, reason: error?.message || String(error) };
+        }
     }
 
     async syncFromDidaList(lockHeld: boolean = false): Promise<SyncResult> {
@@ -651,75 +731,83 @@ export class TaskSyncService {
             const expectedProjects = new Set<string>();
             let updatedCount = 0;
             const projectMap = new Map<string, any>();
+            let projectFailureReason = "";
             try {
-                const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/project"));
-                if (res.ok) {
-                    const list = await res.json();
-                    if (Array.isArray(list)) {
-                        projectListSucceeded = true;
-                        const previousRemoteInboxProjectId = this.plugin.settings.remoteInboxProjectId || "";
-                        list.forEach(p => {
-                            const localProjectId = this.normalizeRemoteProjectId(p.id);
-                            if (!this.plugin.isNoteProjectLike(p)) expectedProjects.add(localProjectId);
-                            projectMap.set(localProjectId, {
-                                id: localProjectId,
-                                name: p.name,
-                                color: p.color,
-                                closed: p.closed,
-                                groupId: p.groupId,
-                                viewMode: p.viewMode,
-                                permission: p.permission,
-                                kind: p.kind
-                            });
+                const projectFetch = await this.fetchColorList("/project");
+                if (projectFetch.list) {
+                    const list = projectFetch.list;
+                    projectListSucceeded = true;
+                    const previousRemoteInboxProjectId = this.plugin.settings.remoteInboxProjectId || "";
+                    list.forEach(p => {
+                        const localProjectId = this.normalizeRemoteProjectId(p.id);
+                        if (!this.plugin.isNoteProjectLike(p)) expectedProjects.add(localProjectId);
+                        projectMap.set(localProjectId, {
+                            id: localProjectId,
+                            name: p.name,
+                            color: p.color,
+                            closed: p.closed,
+                            groupId: p.groupId,
+                            viewMode: p.viewMode,
+                            permission: p.permission,
+                            kind: p.kind
                         });
-                        if ((this.plugin.settings.remoteInboxProjectId || "") !== previousRemoteInboxProjectId) await this.plugin.saveSettings();
-                        if (!projectMap.has("inbox")) {
-                            projectMap.set("inbox", {
-                                id: "inbox",
-                                name: INBOX_PROJECT_NAME,
-                                closed: false,
-                                groupId: null,
-                                viewMode: "list",
-                                permission: "write",
-                                kind: "TASK"
-                            });
-                        }
-                        if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
-                            await this.plugin.saveSettings();
-                        }
-                        const taskProjects = list.filter(project => !this.plugin.isNoteProjectLike(project));
-                        const projectSnapshot = await this.remoteSnapshotLoader.fetchProjects(
-                            taskProjects,
-                            projectMap,
-                            projectId => this.normalizeRemoteProjectId(projectId)
-                        );
-                        tasks.push(...projectSnapshot.tasks);
-                        projectSnapshot.successfulProjectIds.forEach(projectId => successfulProjects.add(projectId));
-                        result.failedScopes.push(...projectSnapshot.failures);
+                    });
+                    if ((this.plugin.settings.remoteInboxProjectId || "") !== previousRemoteInboxProjectId) await this.plugin.saveSettings();
+                    if (!projectMap.has("inbox")) {
+                        projectMap.set("inbox", {
+                            id: "inbox",
+                            name: INBOX_PROJECT_NAME,
+                            closed: false,
+                            groupId: null,
+                            viewMode: "list",
+                            permission: "write",
+                            kind: "TASK"
+                        });
                     }
+                    if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
+                        await this.plugin.saveSettings();
+                    }
+                    const taskProjects = list.filter(project => !this.plugin.isNoteProjectLike(project));
+                    const projectSnapshot = await this.remoteSnapshotLoader.fetchProjects(
+                        taskProjects,
+                        projectMap,
+                        projectId => this.normalizeRemoteProjectId(projectId)
+                    );
+                    tasks.push(...projectSnapshot.tasks);
+                    projectSnapshot.successfulProjectIds.forEach(projectId => successfulProjects.add(projectId));
+                    result.failedScopes.push(...projectSnapshot.failures);
+                } else {
+                    projectFailureReason = projectFetch.reason;
                 }
-            } catch (e) { }
+            } catch (e: any) {
+                projectFailureReason = e?.message || String(e);
+            }
             if (!projectListSucceeded) {
+                // /project 偶发超时不能把本地已知的远端清单目录抹掉；先用 catalog/projects 缓存补齐，
+                // 后面的收集箱颜色补抓只会向这个 map 里追加或更新，不会触发全量目录重建丢数据。
+                this.seedProjectMapFromCachedProjects(projectMap);
                 result.failedScopes.push("projects");
-                this.notifyColorFetchFailed();
+                this.addColorFetchFailure(result, "projects", "/project", projectFailureReason);
             }
 
+            let tagFailureReason = "";
             try {
-                const tagRes = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/tag"));
-                if (tagRes.ok) {
-                    const tagList = await tagRes.json();
-                    if (Array.isArray(tagList) && this.plugin.mergeRemoteTagsIntoSettings(tagList)) {
+                const tagFetch = await this.fetchColorList("/tag");
+                if (tagFetch.list) {
+                    if (typeof this.plugin.mergeRemoteTagsIntoSettings === "function"
+                        && this.plugin.mergeRemoteTagsIntoSettings(tagFetch.list)) {
                         await this.plugin.saveSettings();
                     }
                 } else {
-                    this.notifyColorFetchFailed();
+                    tagFailureReason = tagFetch.reason;
                 }
-            } catch (e) {
-                this.notifyColorFetchFailed();
+            } catch (e: any) {
+                tagFailureReason = e?.message || String(e);
             }
+            if (tagFailureReason) this.addColorFetchFailure(result, "tags", "/tag", tagFailureReason);
 
             try {
-                const remoteInboxProjectId = await this.ensureRemoteInboxProjectId().catch(() => "inbox");
+                const remoteInboxProjectId = this.getCachedRemoteInboxProjectId();
                 const inboxSnapshot = await this.remoteSnapshotLoader.fetchInbox(
                     remoteInboxProjectId,
                     projectMap.get("inbox"),
@@ -727,6 +815,26 @@ export class TaskSyncService {
                     projectId => this.isInboxProjectId(projectId)
                 );
                 inboxSucceeded = inboxSnapshot.succeeded;
+                let inboxMetadataChanged = false;
+                if (this.cacheRemoteInboxProjectId(inboxSnapshot.discoveredInboxProjectId)) {
+                    inboxMetadataChanged = true;
+                }
+                if (inboxSnapshot.project) {
+                    const existingInbox = projectMap.get("inbox") || {};
+                    const mergedInbox: any = {
+                        ...existingInbox,
+                        ...inboxSnapshot.project,
+                        id: "inbox",
+                        name: existingInbox.name || inboxSnapshot.project.name || INBOX_PROJECT_NAME
+                    };
+                    // 收集箱颜色只来自设置里的手动颜色（开放 API 不提供），云端返回的颜色一律忽略
+                    delete mergedInbox.color;
+                    projectMap.set("inbox", mergedInbox);
+                    if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
+                        inboxMetadataChanged = true;
+                    }
+                }
+                if (inboxMetadataChanged) await this.plugin.saveSettings();
                 const ids = new Set(tasks.map(task => task.id));
                 tasks.push(...inboxSnapshot.tasks.filter(task => !ids.has(task.id)));
                 if (inboxSnapshot.failure) result.failedScopes.push(inboxSnapshot.failure);
@@ -967,7 +1075,7 @@ export class TaskSyncService {
                 this.plugin.refreshTaskView();
             }
             result.downloaded += updatedCount;
-            if (result.failedScopes.length > 0) {
+            if (result.failedScopes.length > 0 || (result.colorFetchFailures?.length || 0) > 0) {
                 result.outcome = "partial";
                 this.plugin.updateStatusBar(this.plugin.t("status.partialFailure"));
             } else {

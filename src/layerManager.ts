@@ -213,6 +213,12 @@ export class LayerManager {
     private readonly env: LayerEnvGetter;
     private nextId = 0;
     private listeners: AttachedListeners | null = null;
+    /** 已提权过的宿主原生菜单 / 移动端底部选择框遮罩：栈顶变化时要跟着重新提权。 */
+    private readonly elevatedHostMenus = new Set<HTMLElement>();
+    private readonly elevatedHostMenuBackdrops = new Set<HTMLElement>();
+    /** 提权前的内联 z-index，全部自定义层关闭后原样还回去。 */
+    private readonly hostMenuOriginalZ = new WeakMap<HTMLElement, string>();
+    private readonly hostBackdropOriginalZ = new WeakMap<HTMLElement, string>();
 
     constructor(env?: LayerEnvGetter) {
         this.env = env || defaultEnv;
@@ -280,23 +286,49 @@ export class LayerManager {
      * Obsidian 的 `.menu` 默认 z-index 是 `--layer-menu`(65)，低于详情浮层（900）等自定义层；
      * CSS 里有 `body.dida-layer-open .menu` 规则，这里再把内联 z-index 写到菜单元素上，
      * 这样即使移动端样式表未命中（或 body 类尚未生效）选择器也不会被详情浮层盖住。
+     * 菜单会登记下来，之后栈顶变化（打开更高层）时自动重新提权。
      * 移动端的 `.suggestion-bg` 遮罩是菜单的前一个兄弟节点，一并压到自定义层之上。
      */
     elevateHostMenuElement(menuEl: HTMLElement | null | undefined): void {
         if (!menuEl) return;
         const topZ = this.topZIndex();
         if (topZ <= HOST_LAYER_Z.menu) return;
-        const style = menuEl.style;
-        if (style && typeof style === "object" && "zIndex" in style) {
-            style.zIndex = String(topZ + 1);
+        if (!this.hostMenuOriginalZ.has(menuEl)) {
+            this.hostMenuOriginalZ.set(menuEl, menuEl.style.zIndex || "");
         }
+        this.elevatedHostMenus.add(menuEl);
         const sibling = menuEl.previousElementSibling as HTMLElement | null;
         if (sibling && sibling.classList && typeof sibling.classList.contains === "function"
             && sibling.classList.contains("suggestion-bg")) {
-            const bgStyle = sibling.style;
-            if (bgStyle && typeof bgStyle === "object" && "zIndex" in bgStyle) {
-                bgStyle.zIndex = String(topZ);
+            if (!this.hostBackdropOriginalZ.has(sibling)) {
+                this.hostBackdropOriginalZ.set(sibling, sibling.style.zIndex || "");
             }
+            this.elevatedHostMenuBackdrops.add(sibling);
+        }
+        this.applyHostMenuElevation();
+    }
+
+    /**
+     * 栈顶变化后重新提权已登记的宿主菜单。
+     * 若只在打开菜单时写一次内联 z-index，之后打开的高层（选择器 / 重复面板 / 行内菜单）
+     * 会把原生菜单重新盖住——手机端任务详情里打开优先级菜单后，再打开日期选择器即属此类。
+     */
+    private applyHostMenuElevation(): void {
+        const topZ = this.topZIndex();
+        const elevated = topZ > HOST_LAYER_Z.menu;
+        for (const menu of Array.from(this.elevatedHostMenus)) {
+            if ((menu as { isConnected?: boolean }).isConnected === false) {
+                this.elevatedHostMenus.delete(menu);
+                continue;
+            }
+            menu.style.zIndex = elevated ? String(topZ + 1) : (this.hostMenuOriginalZ.get(menu) || "");
+        }
+        for (const backdrop of Array.from(this.elevatedHostMenuBackdrops)) {
+            if ((backdrop as { isConnected?: boolean }).isConnected === false) {
+                this.elevatedHostMenuBackdrops.delete(backdrop);
+                continue;
+            }
+            backdrop.style.zIndex = elevated ? String(topZ) : (this.hostBackdropOriginalZ.get(backdrop) || "");
         }
     }
 
@@ -519,6 +551,7 @@ export class LayerManager {
             if (active) style.setProperty(LAYER_TOP_Z_CSS_VAR, String(topZ));
             else style.removeProperty(LAYER_TOP_Z_CSS_VAR);
         }
+        this.applyHostMenuElevation();
     }
 }
 

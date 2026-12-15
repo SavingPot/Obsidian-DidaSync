@@ -5357,7 +5357,6 @@ label+.dida-project-select {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
-    z-index: 1000 !important;
     animation: fadeInScale 0.15s ease-out;
     backdrop-filter: blur(8px);
     margin: 5px;
@@ -10263,4 +10262,642 @@ body.dida-layer-open .suggestion-bg {
     min-height: 26px;
     padding: 4px 10px;
     font-size: 12px;
+}
+
+/* ---- 周视图时间网格：与日视图共用 24 小时刻度线，左侧刻度 + 7 天时间列 ---- */
+.dida-week-time-head,
+.dida-week-time-all-day,
+.dida-week-time-body {
+    display: grid;
+    grid-template-columns: var(--dida-week-time-gutter-width, 44px) repeat(7, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dida-week-time-head {
+    border-top: 1px solid var(--background-modifier-border);
+    border-left: 1px solid var(--background-modifier-border);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+}
+
+.dida-week-time-head > *,
+.dida-week-time-body > * {
+    min-width: 0;
+}
+
+.dida-week-time-gutter {
+    border-right: 1px solid var(--background-modifier-border);
+}
+
+.dida-week-time-day-header {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 2px 6px;
+    border-right: 1px solid var(--background-modifier-border);
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.dida-week-time-day-header.is-selected {
+    background: var(--background-modifier-hover);
+}
+
+.dida-week-time-weekday {
+    font-size: 10px;
+    line-height: 1.2;
+    color: var(--text-muted);
+}
+
+.dida-week-time-day-header .dida-week-time-date {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    line-height: 22px;
+    font-size: 12px;
+}
+
+.dida-week-time-day-header.is-today .dida-week-time-date {
+    background: var(--interactive-accent) !important;
+    color: var(--text-on-accent);
+}
+
+.dida-week-time-day-header .dida-week-time-add {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    opacity: 0;
+}
+
+.dida-week-time-day-header:hover .dida-week-time-add,
+.dida-week-time-day-header .dida-week-time-add:focus-visible {
+    opacity: 1;
+}
+
+.dida-week-time-day-header .dida-week-time-add svg {
+    width: 12px;
+    height: 12px;
+}
+
+.dida-week-time-all-day {
+    border-left: 1px solid var(--background-modifier-border);
+}
+
+.dida-week-time-all-day-content {
+    position: relative;
+    grid-column: 2 / -1;
+    min-width: 0;
+    min-height: calc(var(--dida-week-time-bars, 0) * 22px);
+    border-right: 1px solid var(--background-modifier-border);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+}
+
+.dida-week-time-all-day-content .dida-calendar-month-week-bars {
+    top: 0;
+}
+
+.dida-week-time-all-day-cells {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    padding-top: calc(var(--dida-week-time-bars, 0) * 22px);
+}
+
+.dida-week-time-all-day-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    min-height: 0;
+    padding: 2px 3px;
+    box-sizing: border-box;
+}
+
+.dida-week-time-body {
+    border-left: 1px solid var(--background-modifier-border);
+    align-items: start;
+}
+
+.dida-week-time-ruler {
+    position: relative;
+    border-right: 1px solid var(--background-modifier-border);
+    box-sizing: border-box;
+}
+
+.dida-week-time-ruler .dida-time-block-hour-label {
+    left: 2px;
+    top: -8px;
+    width: 36px;
+    font-size: 10px;
+    line-height: 1.2;
+    background: transparent;
+}
+
+.dida-week-time-column.dida-time-block-time-grid {
+    position: relative;
+    min-height: 0;
+    padding: 0;
+    border-right: 1px solid var(--background-modifier-border);
+    box-sizing: border-box;
+}
+
+.dida-week-time-column.is-today {
+    background: var(--background-secondary);
+}
+
+.dida-week-time-column.is-selected {
+    box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.dida-week-time-column .dida-time-block-hour-line {
+    left: 0;
+    right: 0;
+}
+
+.dida-week-time-column .dida-time-block-quarter-line {
+    left: 0;
+    right: 0;
+}
+
+.dida-week-time-column .dida-time-block-now-line {
+    left: 0;
+    right: 0;
+    margin-left: 0;
+}
+
+.dida-week-time-column .dida-time-block-task {
+    padding: 3px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.dida-week-time-column .dida-time-block-task-content {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px 2px;
+}
+
+.dida-week-time-column .dida-time-block-task-content input[type="checkbox"] {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    flex: 0 0 auto;
+}
+
+.dida-week-time-column .dida-time-block-task-time {
+    max-width: 100%;
+    font-size: 9px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dida-week-time-column .dida-time-block-task-title {
+    padding-top: 2px;
+    font-size: 10px;
+    line-height: 1.25;
+    word-break: break-word;
+}
+
+.dida-week-time-column .dida-time-block-task .dida-task-delete {
+    top: 1px;
+    right: 1px;
+    width: 14px;
+    height: 14px;
+}
+
+.dida-week-time-column .dida-time-block-task .dida-task-delete svg {
+    width: 10px;
+    height: 10px;
+}
+
+.dida-week-time-column .dida-time-block-parent-label,
+.dida-week-time-column .dida-time-block-subtask-count {
+    font-size: 9px;
+}
+
+/* 日/周视图当前时间线：同一套全宽红线 + 左侧当前时刻胶囊；周视图线覆盖整个周网格（跨刻度与 7 天列）。
+   胶囊层级需高于整点刻度文字（.dida-time-block-hour-label 的 z-index 为 20）。 */
+.dida-week-time-body {
+    position: relative;
+}
+
+.dida-time-block-now-line {
+    z-index: 26;
+}
+
+.dida-time-block-now-label {
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    padding: 1px 4px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 15%, transparent);
+    color: var(--color-red, #e5534b);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.dida-time-block-now-label::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 4px solid color-mix(in srgb, var(--color-red, #e5534b) 15%, transparent);
+}
+
+/* 日历「显示方式」：工具栏入口 + 仿官方浮层（当前模式 / 说明 / 清单与标签图例）。
+   任务底色由 calendarColor.ts 按清单或标签颜色淡化后的内联 backgroundColor 提供；
+   这里只负责面板布局与控件样式。Obsidian 全局 button 样式优先级高于单类，按钮规则用复合选择器提权。 */
+.dida-calendar-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.dida-calendar-toolbar .dida-calendar-color-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    box-sizing: border-box;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-secondary);
+    box-shadow: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.dida-calendar-toolbar .dida-calendar-color-mode-btn:hover {
+    border-color: var(--background-modifier-border-hover);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+}
+
+.dida-calendar-color-mode-chevron,
+.dida-calendar-color-select-chevron,
+.dida-calendar-color-option-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+}
+
+.dida-calendar-color-mode-chevron svg,
+.dida-calendar-color-select-chevron svg,
+.dida-calendar-color-option-check svg {
+    width: 14px;
+    height: 14px;
+}
+
+.dida-calendar-color-panel {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    width: min(336px, calc(100vw - 16px));
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 14px;
+    background: var(--background-primary);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+    color: var(--text-normal);
+    font-size: 12px;
+}
+
+.dida-calendar-color-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--background-secondary);
+}
+
+.dida-calendar-color-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-normal);
+    white-space: nowrap;
+}
+
+.dida-calendar-color-select {
+    position: relative;
+    min-width: 0;
+}
+
+.dida-calendar-color-panel .dida-calendar-color-select-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: auto;
+    min-height: 24px;
+    padding: 2px 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.dida-calendar-color-panel .dida-calendar-color-select-trigger:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.dida-calendar-color-options {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 5;
+    min-width: 156px;
+    padding: 4px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 10px;
+    background: var(--background-primary);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.dida-calendar-color-options.is-open {
+    display: block;
+}
+
+.dida-calendar-color-panel .dida-calendar-color-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 6px 9px;
+    box-sizing: border-box;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-normal);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dida-calendar-color-panel .dida-calendar-color-option:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-calendar-color-panel .dida-calendar-color-option.is-selected {
+    color: var(--text-accent);
+    font-weight: 600;
+}
+
+.dida-calendar-color-panel-desc {
+    margin: 10px 2px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.dida-calendar-color-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: min(260px, 38vh);
+    padding: 6px;
+    box-sizing: border-box;
+    border-radius: 10px;
+    background: var(--background-secondary);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.dida-calendar-color-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 1px 4px;
+}
+
+.dida-calendar-color-legend-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    color: var(--text-muted);
+}
+
+.dida-calendar-color-legend-icon svg {
+    width: 14px;
+    height: 14px;
+}
+
+.dida-calendar-color-legend-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-normal);
+    font-size: 12px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-calendar-color-legend-dot {
+    width: 10px;
+    height: 10px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+@media (max-width: 640px) {
+    .dida-calendar-toolbar-actions {
+        align-self: flex-start;
+        justify-content: flex-start;
+    }
+}
+
+/* ---- 日/周视图当前时间指示器：左侧当前时刻胶囊 + 网格左边界红点 + 向右红线（对齐官方滴答）。
+   胶囊用不透明浅红底且位于网格刻度栏内，红线从红点向右铺开，不再穿过数字。 ---- */
+.dida-time-block-now-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    margin-left: 0;
+    background: transparent;
+    z-index: 26;
+    pointer-events: none;
+}
+
+.dida-time-block-now-bar {
+    position: absolute;
+    left: 50px;
+    right: 0;
+    top: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--color-red, #e5534b);
+    transform: translateY(-50%);
+}
+
+.dida-time-block-now-dot {
+    position: absolute;
+    left: 50px;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--color-red, #e5534b);
+    box-shadow: 0 0 0 2px var(--background-primary);
+    transform: translate(-50%, -50%);
+}
+
+.dida-time-block-now-line .dida-time-block-now-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 18px;
+    min-width: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 15%, var(--background-primary));
+    color: var(--color-red, #e5534b);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.dida-time-block-now-line .dida-time-block-now-label::after {
+    content: none;
+    display: none;
+}
+
+.dida-week-time-body .dida-time-block-now-bar,
+.dida-week-time-body .dida-time-block-now-dot {
+    left: var(--dida-week-time-gutter-width, 44px);
+}
+
+.dida-week-time-body .dida-time-block-now-line .dida-time-block-now-label {
+    left: 2px;
+    width: calc(var(--dida-week-time-gutter-width, 44px) - 10px);
+    height: 16px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 14px;
+}
+
+/* ---- 日视图时间块向上拖回「未设置时间」区域：松手取消时间设置 ---- */
+.dida-time-block-task.is-time-block-cancel-target {
+    opacity: 0.35;
+}
+
+.dida-time-block-task.is-block-drag-cancel-hidden {
+    visibility: hidden;
+}
+
+.dida-time-block-cancel-drop-hint {
+    position: fixed;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border: 1.5px dashed var(--color-red, #e5534b);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 10%, var(--background-primary));
+    color: var(--color-red, #e5534b);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    pointer-events: none;
+    z-index: 940;
+}
+
+.dida-time-block-cancel-drop-hint.is-visible {
+    display: flex;
+}
+
+
+/* ---- 取消时间提示跟随指针：气泡由 JS 按 clientX/clientY 定位并夹在视口内 ---- */
+.dida-time-block-cancel-drop-hint {
+    width: auto;
+    height: auto;
+    max-width: calc(100vw - 16px);
+    padding: 5px 10px;
+    white-space: nowrap;
+    border-radius: 8px;
+}
+
+/* 增大“松手取消时间设置”提示，避免跟随指针时显得过小、不易识别。 */
+.dida-time-block-cancel-drop-hint {
+    gap: 6px;
+    padding: 9px 14px;
+    border-width: 2px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+/* 月/周视图任务 chip 与跨天长条：比默认 400 略重一点（450），
+   否则同样近黑的字在 11px 常规字重下会显得发淡、比日视图“浅”。
+   已完成 chip 保留变淡的样式，不加粗。 */
+.dida-calendar-task-chip:not(.is-completed),
+.dida-calendar-month-span-bar {
+    font-weight: 450;
 }

@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridColumnCapacity, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridColumnCapacity, getTimeGridDay, getTimeGridNowIndicator, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -489,5 +489,66 @@ assertEqual(splitOverflow.overflowGroups.length, 2, "disjoint overflow tasks spl
 assertEqual(splitOverflow.overflowGroups[0].tasks.join(","), "b,e", "first overflow component groups overlapping tasks");
 assertEqual(splitOverflow.overflowGroups[1].tasks.join(","), "c", "second overflow component keeps separate task");
 assertEqual(splitOverflow.overflowGroups[0].interval.end <= splitOverflow.overflowGroups[1].interval.start, true, "overflow aggregate cards do not overlap vertically");
+
+// ---- 周视图单日列：无左侧刻度偏移、最多 2 列、孤立任务占满单列 ----
+assertEqual(
+    getTimeGridColumnCapacity(40, { baseColumns: 1, minimumCapacity: 2, leftOffsetPx: 0, gapPx: 2 }),
+    2,
+    "week column keeps base two-way split capacity even when narrow"
+);
+const weekIsolated = layoutTimeGridColumns(
+    ["solo"],
+    new Map([["solo", interval(540, 600)]]),
+    {
+        availableWidth: 40,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekIsolated.placements[0].columnCount, 1, "isolated week task uses full single column");
+const weekOverlap = layoutTimeGridColumns(
+    ["a", "b"],
+    new Map([["a", interval(540, 600)], ["b", interval(555, 615)]]),
+    {
+        availableWidth: 40,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekOverlap.placements.map(p => p.column).join(","), "0,1", "two overlapping week tasks split side by side");
+assertEqual(weekOverlap.placements.every(p => p.columnCount === 2), true, "overlapping week tasks share two columns");
+const weekOverflow = layoutTimeGridColumns(
+    threeOverlapTasks,
+    threeOverlapIntervals,
+    {
+        availableWidth: 300,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekOverflow.placements.length, 1, "week column keeps one regular task before overflow");
+assertEqual(weekOverflow.placements[0].column, 0, "week regular task uses first half column");
+assertEqual(weekOverflow.placements[0].columnCount, 2, "week regular task reserves second half column");
+assertEqual(weekOverflow.overflowGroups.length, 1, "extra overlapping week tasks collect into overflow group");
+assertEqual(weekOverflow.overflowGroups[0].column, 1, "week overflow group sits in second half column");
+
+// 当前时间线：位于网格窗口内时给出纵向百分比与 HH:mm 文案，窗口外不渲染
+const nowGridDate = new Date(2026, 5, 23);
+const nowAtAfternoon = new Date(2026, 5, 23, 16, 42, 0);
+const nowIndicator = getTimeGridNowIndicator(nowGridDate, 6, nowAtAfternoon);
+assertEqual(nowIndicator?.timeLabel, "16:42", "now line label uses local 24h HH:mm");
+const expectedNowTop = ((10 * 60 + 42) / 1440) * 100;
+assertEqual(!!nowIndicator && Math.abs(nowIndicator.topPercent - expectedNowTop) < 1e-6, true, "now line top percentage relative to grid window");
+assertEqual(getTimeGridNowIndicator(nowGridDate, 6, new Date(2026, 5, 23, 5, 59)), null, "now line hidden before grid window");
+assertEqual(getTimeGridNowIndicator(nowGridDate, 6, new Date(2026, 5, 24, 6, 0)), null, "now line hidden at next grid window boundary");
 
 console.log("timeGrid tests passed");

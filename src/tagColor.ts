@@ -49,12 +49,8 @@ export interface TagColorLookupEntry {
     color?: string;
 }
 
-/**
- * 从同步下来的标签目录里找真实颜色对应的色相。
- * 任务 `tags` 存的是标签 `name`（小写），同时兼容用 `label` 匹配；
- * 目录里没有该标签或标签没有颜色时返回 null，界面回落到哈希色。
- */
-export function findTagHueInCatalog(tag: string, catalog: TagColorLookupEntry[]): number | null {
+/** 从同步下来的标签目录里找对应条目；任务 `tags` 存的是标签 `name`（小写），同时兼容用 `label` 匹配。 */
+export function findTagCatalogEntry(tag: string, catalog: TagColorLookupEntry[]): TagColorLookupEntry | null {
     const normalized = String(tag || "").trim().toLowerCase();
     if (!normalized) return null;
     const entries = Array.isArray(catalog) ? catalog : [];
@@ -63,7 +59,15 @@ export function findTagHueInCatalog(tag: string, catalog: TagColorLookupEntry[])
         const label = typeof item?.label === "string" ? item.label.trim().toLowerCase() : "";
         return name === normalized || label === normalized;
     });
-    return getHueFromHexColor(entry?.color);
+    return entry || null;
+}
+
+/**
+ * 从同步下来的标签目录里找真实颜色对应的色相。
+ * 目录里没有该标签或标签没有颜色时返回 null，界面回落到哈希色。
+ */
+export function findTagHueInCatalog(tag: string, catalog: TagColorLookupEntry[]): number | null {
+    return getHueFromHexColor(findTagCatalogEntry(tag, catalog)?.color);
 }
 
 /** 把真实颜色色相写到元素上，覆盖 `getTagColorClass` 给出的哈希色相。 */

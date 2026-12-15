@@ -32,13 +32,14 @@ import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } f
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { elevateMenuAboveLayers, ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
-import { isDefaultProjectColor, normalizeProjectColor } from './projectColor';
+import { DEFAULT_INBOX_COLOR, isDefaultProjectColor, normalizeProjectColor } from './projectColor';
 import { normalizeHexColor } from './colorUtils';
 import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
 import { TaskStore } from './taskStore';
+import { LAYER_Z, layerManager } from './layerManager';
 
 const AUTO_SYNC_EDIT_PAUSE_MAX_MS = 36e4;
 const AUTO_SYNC_EDIT_RECHECK_MS = 6e4;
@@ -186,6 +187,8 @@ export default class DidaSyncPlugin extends Plugin {
     debouncedEditorChange: (editor: Editor, info: any) => void;
     statusBarItem: HTMLElement | null = null;
     lastSyncResult: SyncResult | null = null;
+    /** 自动同步里颜色接口失败弹窗每次会话只弹一次，避免重复打扰；手动同步仍会展示。 */
+    _colorFetchFailureModalShown: boolean = false;
     timelineRibbonIconEl: HTMLElement | null = null;
     isManualSyncing: boolean = false;
     _cachedTaskLeaf: any = null;
@@ -729,7 +732,10 @@ export default class DidaSyncPlugin extends Plugin {
         if (!entry || typeof entry !== "object") return null;
         const name = typeof entry.name === "string" ? entry.name.trim() : "";
         if (!name) return null;
-        const id = typeof entry.id === "string" ? entry.id.trim() : "";
+        const rawId = typeof entry.id === "string" ? entry.id.trim() : "";
+        // 收集箱在远端有 inbox 与 inbox<userId> 两种 id，目录里统一收敛成 inbox，
+        // 否则同一清单会出现两条条目，无色的那条可能先被匹配到，自定义色就显示不出来。
+        const id = rawId.toLowerCase().startsWith("inbox") ? "inbox" : rawId;
         return {
             id,
             name,
@@ -743,15 +749,26 @@ export default class DidaSyncPlugin extends Plugin {
 
     normalizeProjectCatalog(catalog: any[]): ProjectCatalogEntry[] {
         const normalized: ProjectCatalogEntry[] = [];
-        const seen = new Set<string>();
+        const byKey = new Map<string, ProjectCatalogEntry>();
         (Array.isArray(catalog) ? catalog : []).forEach((entry) => {
             const normalizedEntry = this.normalizeProjectCatalogEntry(entry);
             if (!normalizedEntry) return;
             const key = normalizedEntry.id
                 ? `id:${normalizedEntry.id.toLowerCase()}`
                 : `name:${normalizedEntry.name.trim().toLowerCase()}`;
-            if (seen.has(key)) return;
-            seen.add(key);
+            const existing = byKey.get(key);
+            if (existing) {
+                // 同一清单的重复条目合并：颜色优先保留用户自定义色，默认色不能盖掉它
+                const existingColor = normalizeProjectColor(existing.color);
+                const incomingColor = normalizeProjectColor(normalizedEntry.color);
+                if (incomingColor && (!existingColor || (isDefaultProjectColor(existingColor) && !isDefaultProjectColor(incomingColor)))) {
+                    existing.color = incomingColor;
+                }
+                if (!existing.viewMode && normalizedEntry.viewMode) existing.viewMode = normalizedEntry.viewMode;
+                if (!existing.kind && normalizedEntry.kind) existing.kind = normalizedEntry.kind;
+                return;
+            }
+            byKey.set(key, normalizedEntry);
             normalized.push(normalizedEntry);
         });
         return normalized;
@@ -1039,16 +1056,30 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     /**
-     * 任务所属清单的自定义颜色。
-     * 收集箱和未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
+     * 收集箱颜色手动覆盖（仅当「启用收集箱颜色显示」开启时生效）。
+     * 滴答开放 API 不返回收集箱自定义色（`/project/inbox/data` 无 color 字段、
+     * `POST /preference` 只有 timeZone），官方 App 走的是私有用户设置通道，
+     * 所以不向云端获取，只用用户在设置里手动指定的颜色。
+     */
+    private getInboxColorOverride(projectId: string): string | null {
+        if (projectId !== "inbox" || this.settings.showInboxColor !== true) return null;
+        // 没手动选过颜色时用默认收集箱色（#7BCAD3）
+        return normalizeProjectColor(this.settings.inboxColorOverride) || DEFAULT_INBOX_COLOR;
+    }
+
+    /**
+     * 任务所属清单的自定义颜色（收集箱同样适用）。
+     * 未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
      * 界面不画颜色条；只有用户真正设置过颜色的清单才返回 `#RRGGBB`。
+     * 收集箱颜色只来自手动设置，不读取云端任何来源。
      */
     getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string | null {
         const id = this.normalizeProjectDisplayId(projectId);
-        if (id === "inbox") return null;
+        if (id === "inbox") return this.getInboxColorOverride(id);
         const name = typeof projectName === "string" ? projectName.trim() : "";
         const catalog = this.getProjectCatalog();
-        const matched = catalog.find((entry) => !!id && this.areSameDidaProject(entry.id, id))
+        // 仅按 id 匹配非空 id：本地任务条目的 id 为空，归一化会得到 inbox，不能让它挡住收集箱自定义色
+        const matched = catalog.find((entry) => !!entry.id && !!id && this.areSameDidaProject(entry.id, id))
             || catalog.find((entry) => !!name && entry.name === name);
         const color = normalizeProjectColor(matched?.color);
         if (!color || isDefaultProjectColor(color)) return null;
@@ -1588,13 +1619,16 @@ export default class DidaSyncPlugin extends Plugin {
 
     getProjectDisplayInfo(projectId: string, fallbackName?: string) {
         const normalizedId = this.normalizeProjectDisplayId(projectId);
-        const project = this.getProjectCatalog().find((entry) => entry?.id === normalizedId) || this.findProjectById(normalizedId);
+        const project = this.getProjectCatalog().find((entry) => !!entry?.id && this.areSameDidaProject(entry.id, normalizedId))
+            || this.findProjectById(normalizedId);
         const cached = (this.settings.projects || []).find((item) => this.areSameDidaProject(item.id, normalizedId));
         const name = project?.name || cached?.name || fallbackName || (normalizedId === "inbox" ? INBOX_PROJECT_NAME : normalizedId);
         return {
             id: normalizedId,
             name: normalizedId === "inbox" ? INBOX_PROJECT_NAME : name,
-            color: cached?.color,
+            color: normalizedId === "inbox"
+                ? (this.getInboxColorOverride(normalizedId) || undefined)
+                : (project?.color || cached?.color),
             closed: cached?.closed,
             viewMode: cached?.viewMode,
             kind: cached?.kind,
@@ -2167,7 +2201,7 @@ export default class DidaSyncPlugin extends Plugin {
             this.updateStatusBar(this.t("status.disconnected"));
             this.statusBarItem.addEventListener("click", () => {
                 if (this.settings.accessToken) {
-                    if (this.lastSyncResult && this.lastSyncResult.outcome !== "success" && (this.lastSyncResult.failedDetails?.length || this.lastSyncResult.failedScopes?.length)) {
+                    if (this.lastSyncResult && this.lastSyncResult.outcome !== "success" && (this.lastSyncResult.failedDetails?.length || this.lastSyncResult.failedScopes?.length || this.lastSyncResult.colorFetchFailures?.length)) {
                         this.showSyncFailureDetails(this.lastSyncResult);
                     } else {
                         this.openTaskViewWithCache();
@@ -2475,7 +2509,14 @@ export default class DidaSyncPlugin extends Plugin {
                 };
             this.lastSyncResult = result;
             if (options.silentNotes !== true && this.localDeletionTracker) this.openPendingDeletionReview();
-            if (options.silentNotes !== true && result.outcome !== "success" && (result.failedDetails?.length || result.failedScopes?.length)) {
+            const hasColorFetchFailures = (result.colorFetchFailures?.length || 0) > 0;
+            const hasSyncFailure = !!((result.failedDetails?.length || result.failedScopes?.length));
+            if (options.silentNotes !== true && result.outcome !== "success" && (hasSyncFailure || hasColorFetchFailures)) {
+                if (hasColorFetchFailures) this._colorFetchFailureModalShown = true;
+                this.showSyncFailureDetails(result);
+            } else if (hasColorFetchFailures && !this._colorFetchFailureModalShown) {
+                // 自动 / 后台同步没有用户触发界面，颜色接口失败只在本会话第一次弹出，避免反复打扰
+                this._colorFetchFailureModalShown = true;
                 this.showSyncFailureDetails(result);
             }
             return result;
@@ -3266,7 +3307,6 @@ export default class DidaSyncPlugin extends Plugin {
                 width: "400px",
                 maxHeight: "300px",
                 overflowY: "auto",
-                zIndex: "1000",
                 backgroundColor: "var(--background-primary)",
                 border: "1px solid var(--background-modifier-border)",
                 borderRadius: "8px",
@@ -3902,13 +3942,21 @@ export default class DidaSyncPlugin extends Plugin {
     showFileSelectionDropdown(files: TFile[], didaId: string, button: HTMLElement) {
         const dropdown = document.createElement("div");
         dropdown.className = "dida-file-dropdown";
+        let layer: ReturnType<typeof layerManager.open> | null = null;
+        const closeDropdown = () => {
+            if (layer) {
+                layer.dispose();
+                layer = null;
+            }
+            dropdown.remove();
+        };
         const list = dropdown.createDiv("dida-file-list");
         files.forEach(file => {
             const item = list.createDiv("dida-file-item");
             item.createEl("span", { text: file.basename, cls: "dida-file-name" });
             item.createEl("span", { text: file.path, cls: "dida-file-path" });
             item.onclick = async () => {
-                dropdown.remove();
+                closeDropdown();
                 await this.openFileAndLocateDidaId(file, didaId);
             };
         });
@@ -3916,19 +3964,19 @@ export default class DidaSyncPlugin extends Plugin {
         dropdown.setCssStyles({
             position: "absolute",
             top: `${rect.bottom + 5}px`,
-            left: `${rect.left}px`,
-            zIndex: "1000"
+            left: `${rect.left}px`
         });
         document.body.appendChild(dropdown);
-        const handleClickOutside = (evt: MouseEvent) => {
-            if (!dropdown.contains(evt.target as Node) && !button.contains(evt.target as Node)) {
-                dropdown.remove();
-                document.removeEventListener("click", handleClickOutside);
-            }
-        };
-        setTimeout(() => {
-            document.addEventListener("click", handleClickOutside);
-        }, 100);
+        layer = layerManager.open({
+            kind: "menu",
+            name: "file-selection-dropdown",
+            zIndex: LAYER_Z.menu,
+            elements: () => [dropdown],
+            anchors: () => [button],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            onDismiss: closeDropdown
+        });
     }
 
     showFileSelectionModal(files: TFile[], didaId: string) {

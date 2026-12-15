@@ -5,7 +5,7 @@ import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
 import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
 import { CompactRepeatSettings } from '../modals/CompactRepeatSettings';
-import { TaskScheduleValue } from '../taskSchedule';
+import { TaskScheduleValue, createAllDayScheduleValueFromTimedTask } from '../taskSchedule';
 import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
@@ -18,20 +18,44 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, orderDidaTaskChildrenUnderParents, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { applyTagHue, getTagColorClass } from '../tagColor';
-import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
+import { CalendarColorMode, getCalendarPriorityPaint, getCalendarProjectPaint, getCalendarTagPaint, getCalendarTaskPaint, normalizeCalendarColorMode } from '../calendarColor';
+import { getTaskDateFilterDate, getTaskDateFilterDefaultDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridNowIndicator, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES, TimeGridColumnLayoutOptions } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, elevateMenuAboveLayers, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
-import { layerManager } from '../layerManager';
+import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
 import { applyTaskPriorityClass, clearElement, renderTaskCheckItemsProgress, renderTaskTagChips as renderSharedTaskTagChips, renderTaskTitleContent as renderSharedTaskTitleContent } from '../taskCardRenderer';
 import { formatTaskCalendarDateLabel as formatSharedTaskCalendarDateLabel, formatTaskRowScheduleLabel as formatSharedTaskRowScheduleLabel, getTaskCheckItemsProgress, getTaskChildSummary, getTaskDateSpan as getSharedTaskDateSpan, getTaskParentLabel as getSharedTaskParentLabel, getTaskPathLabel as getSharedTaskPathLabel, getTaskRowDateState as getSharedTaskRowDateState, getTaskRowTimeLabel, isTaskAllDay } from '../taskViewModel';
 import { KeyedNodeEntry, reconcileKeyedChildren } from '../domReconciler';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
+
+/** 时间块列定位参数：日视图沿用默认值（左侧刻度 50px、间距 5px、子任务缩进 12px），周视图单日列内传 0/2/6。 */
+interface TimeGridColumnStyleOptions {
+    leftOffsetPx?: number;
+    gapPx?: number;
+    subtaskIndentPx?: number;
+}
+
+/** 周视图单日时间列：无左侧刻度占位、列间距更紧、子任务缩进更小，适配 7 天并排的窄列。 */
+const WEEK_TIME_BLOCK_COLUMN_STYLE: TimeGridColumnStyleOptions = {
+    leftOffsetPx: 0,
+    gapPx: 2,
+    subtaskIndentPx: 6
+};
+
+const WEEK_TIME_BLOCK_LAYOUT_OPTIONS: Omit<TimeGridColumnLayoutOptions, "availableWidth"> = {
+    baseColumns: 1,
+    minimumCapacity: 2,
+    maxColumns: 2,
+    minColumnWidth: 80,
+    leftOffsetPx: 0,
+    gapPx: 2
+};
 
 export class TaskView extends ItemView {
     plugin: DidaSyncPlugin;
@@ -110,6 +134,10 @@ export class TaskView extends ItemView {
     isTaskComposerSubmitting: boolean;
     composerMenu: TaskComposerMenu | null = null;
     composerTagMenu: TaskTagMenu | null = null;
+    /** 日历「显示方式」浮层（body 级）：打开时参与 layerManager 层栈，视图重建/关闭时清理。 */
+    private calendarColorPanel: HTMLElement | null = null;
+    private calendarColorPanelAnchor: HTMLElement | null = null;
+    private calendarColorPanelLayer: LayerHandle | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
         super(leaf);
@@ -1387,6 +1415,7 @@ export class TaskView extends ItemView {
         this.unsubscribeTaskStore();
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
+        this.closeCalendarColorPanel();
         this.closeComposerMenu();
         this.closeComposerTagMenu();
         this.pomodoroWindow?.close();
@@ -1443,10 +1472,12 @@ export class TaskView extends ItemView {
         return `${y}-${m}-${d}`;
     }
 
+    private getDefaultTaskCreationDate(): Date {
+        return getTaskDateFilterDefaultDate(this.dateFilter);
+    }
+
     private createDefaultTaskComposerSchedule(): TaskScheduleInput {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const date = today.toISOString();
+        const date = this.getDefaultTaskCreationDate().toISOString();
         return { startDate: date, dueDate: date, isAllDay: true, repeatFlag: null };
     }
 
@@ -2000,7 +2031,7 @@ export class TaskView extends ItemView {
         this.composerShellSyncHandlers = shellSyncers;
     }
 
-    /** 任务行左侧的清单颜色条：只画滴答里用户真正设置过颜色的清单，收集箱 / 默认色清单不画。 */
+    /** 任务行左侧的清单颜色条：只画滴答里用户真正设置过颜色的清单（含自定义颜色的收集箱），默认色清单不画。 */
     private appendTaskProjectColorStrip(item: HTMLElement, task: DidaTask) {
         const info = this.plugin.resolveTaskProjectInfo(task);
         const color = this.plugin.getProjectColor(info.id, info.name);
@@ -2621,6 +2652,9 @@ export class TaskView extends ItemView {
             this.selectedDate ? this.selectedDate.getTime() : 0,
             this.calendarMode,
             this.showCompletedInCalendar,
+            normalizeCalendarColorMode(this.plugin.settings.calendarColorMode),
+            this.plugin.settings.tagCatalog || [],
+            this.plugin.settings.projectCatalog || [],
             this.plugin.settings.timeBlockStartHour || 0,
             this.calendarCompletedLoading,
             this.calendarCompletedError,
@@ -2659,6 +2693,8 @@ export class TaskView extends ItemView {
         if (this.viewMode === "note" && !this.plugin.settings.enableDidaNoteSync) {
             this.viewMode = "task";
         }
+        // 离开日历/时间块视图时关闭「显示方式」浮层，避免挂在 body 的旧锚点上
+        if (this.viewMode !== "timeblock") this.closeCalendarColorPanel();
         const container = this.containerEl.children[1] as HTMLElement;
         container.removeClass("dida-calendar-grid-layout");
 
@@ -3630,7 +3666,8 @@ export class TaskView extends ItemView {
             };
         });
 
-        const completedLabel = toolbar.createEl("label", {
+        const toolbarActions = toolbar.createDiv("dida-calendar-toolbar-actions");
+        const completedLabel = toolbarActions.createEl("label", {
             cls: "dida-calendar-completed-toggle"
         });
         const completedInput = completedLabel.createEl("input", { type: "checkbox" });
@@ -3646,6 +3683,265 @@ export class TaskView extends ItemView {
             }
             await this.plugin.saveSettings();
         };
+
+        const colorModeButton = toolbarActions.createEl("button", {
+            cls: "dida-calendar-color-mode-btn",
+            attr: { type: "button", "aria-haspopup": "dialog" }
+        });
+        colorModeButton.setAttribute(
+            "aria-label",
+            `${this.t("taskView.calendarColorMode.label")}: ${this.t(this.getCalendarColorModeMessageKey())}`
+        );
+        colorModeButton.createSpan({ text: this.t(this.getCalendarColorModeMessageKey()) });
+        const colorModeChevron = colorModeButton.createSpan({ cls: "dida-calendar-color-mode-chevron" });
+        setIconElement(colorModeChevron, "chevron-down");
+        colorModeButton.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggleCalendarColorPanel(colorModeButton);
+        };
+        // 工具栏重建（切换显示方式 / 同步刷新）时保持面板打开：只换锚点并原位刷新内容与位置
+        if (this.calendarColorPanel) {
+            this.calendarColorPanelAnchor = colorModeButton;
+            this.renderCalendarColorPanelContent(this.calendarColorPanel);
+            this.positionCalendarColorPanel(this.calendarColorPanel, colorModeButton);
+            this.calendarColorPanelLayer?.refresh();
+        }
+    }
+
+    private getCalendarColorMode(): CalendarColorMode {
+        return normalizeCalendarColorMode(this.plugin.settings.calendarColorMode);
+    }
+
+    private getCalendarColorModeMessageKey(mode: CalendarColorMode = this.getCalendarColorMode()): MessageKey {
+        if (mode === "priority") return "taskView.calendarColorMode.priority";
+        if (mode === "tag") return "taskView.calendarColorMode.tag";
+        return "taskView.calendarColorMode.project";
+    }
+
+    private getCalendarColorModeDescKey(mode: CalendarColorMode): MessageKey {
+        if (mode === "priority") return "taskView.calendarColorMode.priorityDesc";
+        if (mode === "tag") return "taskView.calendarColorMode.tagDesc";
+        return "taskView.calendarColorMode.projectDesc";
+    }
+
+    private closeCalendarColorPanel(): void {
+        const layer = this.calendarColorPanelLayer;
+        const panel = this.calendarColorPanel;
+        this.calendarColorPanelLayer = null;
+        this.calendarColorPanel = null;
+        this.calendarColorPanelAnchor = null;
+        if (layer) layer.dispose();
+        if (panel) panel.remove();
+    }
+
+    private positionCalendarColorPanel(panel: HTMLElement, anchor: HTMLElement): void {
+        const margin = 8;
+        const gap = 6;
+        const anchorRect = anchor.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        const maxLeft = Math.max(margin, window.innerWidth - panelRect.width - margin);
+        let left = anchorRect.right - panelRect.width;
+        left = Math.min(Math.max(left, margin), maxLeft);
+        let top = anchorRect.bottom + gap;
+        if (top + panelRect.height > window.innerHeight - margin) {
+            const above = anchorRect.top - panelRect.height - gap;
+            top = above >= margin ? above : Math.max(margin, window.innerHeight - panelRect.height - margin);
+        }
+        panel.style.left = `${Math.round(left)}px`;
+        panel.style.top = `${Math.round(top)}px`;
+    }
+
+    private toggleCalendarColorPanel(anchor: HTMLElement): void {
+        if (this.calendarColorPanel && this.calendarColorPanelAnchor === anchor) {
+            this.closeCalendarColorPanel();
+            return;
+        }
+        this.closeCalendarColorPanel();
+        const panel = document.body.createDiv("dida-calendar-color-panel");
+        panel.setAttribute("role", "dialog");
+        this.renderCalendarColorPanelContent(panel);
+        this.calendarColorPanel = panel;
+        this.calendarColorPanelAnchor = anchor;
+        this.positionCalendarColorPanel(panel, anchor);
+        this.calendarColorPanelLayer = layerManager.open({
+            kind: "menu",
+            name: "calendar-color-panel",
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.calendarColorPanel],
+            anchors: () => [this.calendarColorPanelAnchor],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            escapePreventDefault: true,
+            scroll: "ignore",
+            resize: "dismiss",
+            closeOnWindowBlur: true,
+            closeOnVisibilityHidden: true,
+            onDismiss: () => this.closeCalendarColorPanel()
+        });
+    }
+
+    private renderCalendarColorPanelContent(panel: HTMLElement): void {
+        panel.empty();
+        const currentMode = this.getCalendarColorMode();
+        const header = panel.createDiv("dida-calendar-color-panel-header");
+        header.createSpan({
+            cls: "dida-calendar-color-panel-title",
+            text: this.t("taskView.calendarColorMode.label")
+        });
+        const selectWrap = header.createDiv("dida-calendar-color-select");
+        const trigger = selectWrap.createEl("button", {
+            cls: "dida-calendar-color-select-trigger",
+            attr: { type: "button", "aria-haspopup": "listbox", "aria-expanded": "false" }
+        });
+        trigger.createSpan({ text: this.t(this.getCalendarColorModeMessageKey(currentMode)) });
+        const triggerChevron = trigger.createSpan({ cls: "dida-calendar-color-select-chevron" });
+        setIconElement(triggerChevron, "chevron-down");
+
+        const options = selectWrap.createDiv("dida-calendar-color-options");
+        options.setAttribute("role", "listbox");
+        (["priority", "project", "tag"] as CalendarColorMode[]).forEach((mode) => {
+            const option = options.createEl("button", {
+                cls: "dida-calendar-color-option",
+                attr: {
+                    type: "button",
+                    role: "option",
+                    "aria-selected": String(mode === currentMode)
+                }
+            });
+            if (mode === currentMode) option.addClass("is-selected");
+            option.createSpan({ text: this.t(this.getCalendarColorModeMessageKey(mode)) });
+            if (mode === currentMode) {
+                const check = option.createSpan({ cls: "dida-calendar-color-option-check" });
+                setIconElement(check, "check");
+            }
+            option.onclick = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (mode === this.getCalendarColorMode()) {
+                    options.removeClass("is-open");
+                    trigger.setAttribute("aria-expanded", "false");
+                    return;
+                }
+                this.plugin.settings.calendarColorMode = mode;
+                // 切换后保持面板打开：renderTaskList 会重建工具栏并原位刷新面板内容与图例
+                this.renderTaskList({ preserveScroll: true });
+                void this.plugin.saveSettings();
+            };
+        });
+        trigger.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const open = !options.hasClass("is-open");
+            options.toggleClass("is-open", open);
+            trigger.setAttribute("aria-expanded", String(open));
+        };
+
+        panel.createDiv({
+            cls: "dida-calendar-color-panel-desc",
+            text: this.t(this.getCalendarColorModeDescKey(currentMode))
+        });
+
+        const legend = panel.createDiv("dida-calendar-color-legend");
+        if (currentMode === "priority") {
+            this.renderCalendarPriorityColorLegend(legend);
+        } else if (currentMode === "tag") {
+            this.renderCalendarTagColorLegend(legend);
+        } else {
+            this.renderCalendarProjectColorLegend(legend);
+        }
+    }
+
+    private appendCalendarColorLegendRow(container: HTMLElement, iconName: string, label: string, paint: { background: string; swatch: string | null }): void {
+        const row = container.createDiv("dida-calendar-color-legend-row");
+        const icon = row.createSpan({ cls: "dida-calendar-color-legend-icon" });
+        setIconElement(icon, iconName);
+        row.createSpan({ cls: "dida-calendar-color-legend-name", text: label });
+        if (paint.swatch) {
+            const dot = row.createSpan({ cls: "dida-calendar-color-legend-dot" });
+            dot.style.backgroundColor = paint.swatch;
+        }
+    }
+
+    private renderCalendarPriorityColorLegend(legend: HTMLElement): void {
+        const entries: { priority: number; labelKey: MessageKey }[] = [
+            { priority: 5, labelKey: "taskView.priorityMenuHigh" },
+            { priority: 3, labelKey: "taskView.priorityMenuMedium" },
+            { priority: 1, labelKey: "taskView.priorityMenuLow" },
+            { priority: 0, labelKey: "taskView.priorityNone" }
+        ];
+        entries.forEach((entry) => {
+            this.appendCalendarColorLegendRow(
+                legend,
+                "flag",
+                this.t(entry.labelKey),
+                getCalendarPriorityPaint(entry.priority)
+            );
+        });
+    }
+
+    private renderCalendarProjectColorLegend(legend: HTMLElement): void {
+        const projects = this.plugin.getAvailableProjectConfigs().filter((project) =>
+            !!project
+            && !!project.name
+            && (this.plugin.settings.showArchivedProjects || !project.isArchived)
+            && this.plugin.isProjectVisible(project.id, project.name)
+        );
+        projects.forEach((project) => {
+            const color = this.plugin.getProjectColor(project.id, project.name);
+            this.appendCalendarColorLegendRow(
+                legend,
+                this.plugin.getProjectIconName(project.id, project.name),
+                this.plugin.getProjectDisplayName(project.name),
+                getCalendarProjectPaint(color)
+            );
+        });
+    }
+
+    private renderCalendarTagColorLegend(legend: HTMLElement): void {
+        const catalog = this.plugin.settings.tagCatalog || [];
+        this.appendCalendarColorLegendRow(
+            legend,
+            "tag",
+            this.t("taskView.calendarColorMode.noTag"),
+            getCalendarTagPaint("", catalog)
+        );
+
+        const seen = new Set<string>();
+        const entries: { tag: string; label: string }[] = [];
+        const addTag = (rawTag: unknown, rawLabel?: unknown) => {
+            const tag = typeof rawTag === "string" ? rawTag.trim() : "";
+            if (!tag) return;
+            const key = tag.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            const label = typeof rawLabel === "string" && rawLabel.trim() ? rawLabel.trim() : tag;
+            entries.push({ tag: key, label });
+        };
+        catalog.forEach((entry) => addTag(entry?.name, entry?.label || entry?.name));
+
+        const extraTags = new Map<string, string>();
+        [...(this.plugin.settings.tasks || []), ...(this.plugin.settings.completedTasks || [])].forEach((task) => {
+            (task?.tags || []).forEach((rawTag) => {
+                const tag = typeof rawTag === "string" ? rawTag.trim() : "";
+                if (!tag) return;
+                const key = tag.toLowerCase();
+                if (seen.has(key) || extraTags.has(key)) return;
+                extraTags.set(key, tag);
+            });
+        });
+        Array.from(extraTags.entries())
+            .sort((a, b) => a[1].localeCompare(b[1]))
+            .forEach(([key, label]) => addTag(key, label));
+
+        entries.forEach((entry) => {
+            this.appendCalendarColorLegendRow(
+                legend,
+                "tag",
+                entry.label,
+                getCalendarTagPaint(entry.tag, catalog)
+            );
+        });
     }
 
     getCalendarCompletedRange() {
@@ -3942,11 +4238,12 @@ export class TaskView extends ItemView {
      * 时间段视图里子任务紧跟在父任务后面，默认不再显示「↳ 父任务名」；
      * 只有父任务不在当天（子任务单独出现）时才需要这行标签。
      */
-    private shouldShowTimeBlockParentLabel(task: DidaTask): boolean {
+    private shouldShowTimeBlockParentLabel(task: DidaTask, date?: Date | null): boolean {
         if (!task.parentId) return false;
         const parent = this.findTimeBlockParentTask(task);
         if (!parent) return true;
-        const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
+        const targetDate = date || this.selectedDate;
+        const dayTasks = targetDate ? this.getTimeBlockDayCandidates(targetDate) : [];
         return !dayTasks.some(candidate => candidate.id === parent.id);
     }
 
@@ -3963,9 +4260,10 @@ export class TaskView extends ItemView {
         return result ? result.badge : null;
     }
 
-    private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
+    private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask, date?: Date | null) {
         // 只统计当天能显示出来的子任务，避免“0/18 点开却是空的”
-        const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
+        const targetDate = date || this.selectedDate;
+        const dayTasks = targetDate ? this.getTimeBlockDayCandidates(targetDate) : [];
         const childTasks = this.getTimeBlockChildTasks(task, dayTasks);
         if (childTasks.length === 0) return;
         const completedCount = childTasks.filter(child => child.status === 2).length;
@@ -4101,11 +4399,13 @@ export class TaskView extends ItemView {
             // 任务真实起止的那一头留 2px 间距并保留圆角。
             const leftInset = bar.continuesBefore ? 0 : 2;
             const rightInset = bar.continuesAfter ? 0 : 2;
+            const paint = this.getTaskPaint(bar.task);
             barEl.setCssStyles({
                 left: `calc(${(bar.startCol / 7) * 100}% + ${leftInset}px)`,
                 width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${leftInset + rightInset}px)`,
                 top: `${lane * BAR_LANE_HEIGHT}px`,
-                backgroundColor: this.getTaskColor(bar.task)
+                backgroundColor: paint.background,
+                color: paint.text
             });
             if (bar.continuesBefore) barEl.addClass("is-continues-before");
             if (bar.continuesAfter) barEl.addClass("is-continues-after");
@@ -4125,7 +4425,7 @@ export class TaskView extends ItemView {
     }
 
     renderCalendarWeekView(container: HTMLElement) {
-        const weekContainer = container.createDiv("dida-calendar-week-view");
+        const weekContainer = container.createDiv("dida-calendar-week-view dida-week-time-view");
         const range = getCalendarWeekRange(this.calendarDisplayDate);
         if (this.shouldFetchCalendarCompletedTasks()) {
             void this.ensureCalendarCompletedTasks();
@@ -4164,15 +4464,12 @@ export class TaskView extends ItemView {
             weekContainer.createDiv("dida-calendar-status dida-calendar-status-error").textContent = this.t("taskView.completedNotRefreshed", { message: this.calendarCompletedError });
         }
 
-        const weekdayRow = weekContainer.createDiv("dida-calendar-weekday-row");
-        this.getWeekdayHeaderLabels(true).forEach((day) => {
-            weekdayRow.createDiv("dida-calendar-weekday-cell").textContent = day;
-        });
-
+        const weekdayLabels = this.getWeekdayHeaderLabels(true);
         const grouped = this.getCalendarTasksForRange(range);
         const todayKey = getCalendarDateKey(new Date());
         const selectedKey = this.selectedDate ? getCalendarDateKey(this.selectedDate) : "";
-        // 跨天任务在周视图里也画成一条连续长条（与官方滴答一致），单日任务仍按天显示。
+        // 跨天任务继续画成一条连续长条（与官方滴答一致）；单日任务按是否有具体时刻
+        // 分到「全天/已完成条带」或下方 24 小时时间网格里（按开始时间纵向定位）。
         const singleDayPending: DidaTask[] = [];
         const multiDayTasks: { task: DidaTask; from: number; to: number }[] = [];
         grouped.pendingList.forEach((task) => {
@@ -4207,21 +4504,127 @@ export class TaskView extends ItemView {
             continuesAfter: entry.to > weekEnd
         }));
 
-        const grid = weekContainer.createDiv("dida-calendar-week-grid dida-calendar-month-week");
-        if (bars.length > 0) grid.style.setProperty("--dida-month-week-bars", String(bars.length));
+        const startHour = this.plugin.settings.timeBlockStartHour || 0;
+        const timedByDay = new Map<string, DidaTask[]>();
+        const allDayPendingByDay = new Map<string, DidaTask[]>();
+        const completedByDay = new Map<string, DidaTask[]>();
         weekDays.forEach((date) => {
             const key = getCalendarDateKey(date);
-            const cellEl = grid.createDiv("dida-calendar-month-cell dida-calendar-week-cell");
-            if (key === todayKey) cellEl.addClass("is-today");
-            if (key === selectedKey) cellEl.addClass("is-selected");
-            this.renderCalendarGridDay(
-                cellEl,
-                date,
-                singleDayGrouped.get(key) || [],
-                grouped.completed.get(key) || []
-            );
+            timedByDay.set(key, []);
+            const pending = singleDayGrouped.get(key) || [];
+            const allDayPending = pending.filter(task => this.isAllDayTask(task));
+            allDayPendingByDay.set(key, orderDidaTaskChildrenUnderParents(allDayPending));
+            pending.forEach((task) => {
+                if (this.isAllDayTask(task)) return;
+                // 时间网格按「逻辑日」（以 timeBlockStartHour 为一天起点）分列，
+                // 与日视图 taskBelongsToTimeGridDate / getTimeGridRange 的口径一致。
+                const raw = task.startDate || task.dueDate;
+                const rawDate = raw ? new Date(raw) : null;
+                const logicalDate = rawDate && !Number.isNaN(rawDate.getTime())
+                    ? getTimeGridDay(rawDate, startHour)
+                    : date;
+                const logicalKey = getCalendarDateKey(logicalDate);
+                const bucket = timedByDay.get(logicalKey);
+                if (bucket) bucket.push(task);
+            });
+            completedByDay.set(key, orderDidaTaskChildrenUnderParents(grouped.completed.get(key) || []));
         });
-        if (bars.length > 0) this.renderCalendarSpanBars(grid, bars);
+        timedByDay.forEach((tasks, key) => timedByDay.set(key, this.sortTimeGridTasks(tasks)));
+        const hasAllDayChips = weekDays.some((date) => {
+            const key = getCalendarDateKey(date);
+            return (allDayPendingByDay.get(key)?.length || 0) > 0 || (completedByDay.get(key)?.length || 0) > 0;
+        });
+        const hasAllDayBand = bars.length > 0 || hasAllDayChips;
+
+        // 日期表头与下方 7 个时间列使用同一套 grid 轨道（左侧刻度 + 7 等分列），保证严格对齐。
+        const head = weekContainer.createDiv("dida-week-time-head");
+        head.createDiv("dida-week-time-gutter");
+        weekDays.forEach((date, index) => {
+            const key = getCalendarDateKey(date);
+            const dayHeader = head.createDiv("dida-week-time-day-header");
+            if (key === todayKey) dayHeader.addClass("is-today");
+            if (key === selectedKey) dayHeader.addClass("is-selected");
+            dayHeader.createDiv("dida-week-time-weekday").textContent = weekdayLabels[index] || "";
+            const dateButton = dayHeader.createEl("button", {
+                text: String(date.getDate()),
+                cls: "dida-calendar-cell-date dida-week-time-date"
+            });
+            dateButton.setAttribute("aria-label", this.t("taskView.viewDay"));
+            dateButton.onclick = () => {
+                this.selectedDate = new Date(date);
+                this.calendarDisplayDate = new Date(date);
+                this.calendarMode = "day";
+                this.renderTaskList();
+            };
+            const addButton = dayHeader.createEl("button", {
+                cls: "dida-calendar-cell-add dida-week-time-add",
+                attr: { "aria-label": this.t("taskView.addTaskOnDate", { date: formatMonthDay(date, this.getLanguage()) }) }
+            });
+            setIconElement(addButton, "plus");
+            addButton.onclick = (event) => {
+                event.stopPropagation();
+                this.selectedDate = new Date(date);
+                this.showAddTaskModal(INBOX_PROJECT_NAME, "inbox", addButton, date);
+            };
+        });
+
+        if (hasAllDayBand) {
+            const allDayRow = weekContainer.createDiv("dida-week-time-all-day");
+            allDayRow.createDiv("dida-week-time-gutter");
+            const allDayContent = allDayRow.createDiv("dida-week-time-all-day-content");
+            if (bars.length > 0) {
+                allDayContent.style.setProperty("--dida-week-time-bars", String(bars.length));
+                allDayContent.style.setProperty("--dida-month-week-bars", String(bars.length));
+                this.renderCalendarSpanBars(allDayContent, bars);
+            }
+            if (hasAllDayChips) {
+                const cells = allDayContent.createDiv("dida-week-time-all-day-cells");
+                weekDays.forEach((date) => {
+                    const key = getCalendarDateKey(date);
+                    const cell = cells.createDiv("dida-week-time-all-day-cell");
+                    (allDayPendingByDay.get(key) || []).forEach(task => this.renderCalendarTaskChip(cell, task, false));
+                    (completedByDay.get(key) || []).forEach(task => this.renderCalendarTaskChip(cell, task, true));
+                });
+            }
+        }
+
+        const body = weekContainer.createDiv("dida-week-time-body");
+        const ruler = body.createDiv("dida-week-time-ruler");
+        this.renderTimeGridHourRows(ruler, startHour, { showLabels: true, showLines: false });
+
+        weekDays.forEach((date) => {
+            const key = getCalendarDateKey(date);
+            const column = body.createDiv("dida-week-time-column dida-time-block-time-grid");
+            if (key === todayKey) column.addClass("is-today");
+            if (key === selectedKey) column.addClass("is-selected");
+            this.renderTimeGridHourRows(column, startHour, { showLabels: false, showLines: true });
+
+            const tasks = timedByDay.get(key) || [];
+            const blocksByTask = new Map<any, HTMLElement>();
+            tasks.forEach((task) => {
+                const block = this.renderTimeTaskBlock(column, task, 0, {
+                    date,
+                    interactive: false,
+                    showChildToggle: false,
+                    columnStyleOptions: WEEK_TIME_BLOCK_COLUMN_STYLE,
+                    initialColumnCount: 1
+                });
+                if (block) blocksByTask.set(task, block);
+            });
+            if (tasks.length > 0) {
+                this.layoutTimeGridTaskBlocks(column, tasks, blocksByTask, date, startHour, {
+                    layoutOptions: WEEK_TIME_BLOCK_LAYOUT_OPTIONS,
+                    columnStyleOptions: WEEK_TIME_BLOCK_COLUMN_STYLE,
+                    rememberLayout: false
+                });
+            }
+        });
+        // 当前时间线覆盖整个周网格（跨刻度与 7 天时间列），与日视图一致；
+        // 仅在当前逻辑日落在所展示的这一周内时渲染。
+        const logicalNowDate = getTimeGridDay(new Date(), startHour);
+        const logicalNowKey = getCalendarDateKey(logicalNowDate);
+        const nowColumnDate = weekDays.find(date => getCalendarDateKey(date) === logicalNowKey);
+        if (nowColumnDate) this.renderTimeGridNowLine(body, nowColumnDate, startHour);
     }
 
     renderCalendarMonthView(container: HTMLElement) {
@@ -4426,7 +4829,13 @@ export class TaskView extends ItemView {
     renderCalendarTaskChip(container: HTMLElement, task: DidaTask, completed: boolean) {
         const chip = container.createDiv(completed ? "dida-calendar-task-chip is-completed" : "dida-calendar-task-chip");
         chip.setAttribute("data-task-id", task.id);
-        chip.setCssStyles({ backgroundColor: completed ? "" : this.getTaskColor(task) });
+        if (completed) {
+            chip.setCssStyles({ backgroundColor: "" });
+        } else {
+            // 文字色随底色亮度自适应：浅色块近黑、深色块白字（与官方 App 一致）
+            const paint = this.getTaskPaint(task);
+            chip.setCssStyles({ backgroundColor: paint.background, color: paint.text });
+        }
         if (task.parentId) chip.addClass("is-subtask");
         chip.setAttribute("aria-label", this.getTaskPathLabel(task));
         chip.textContent = `${task.parentId ? "↳ " : ""}${task.title || this.t("common.untitledTask")}`;
@@ -4973,6 +5382,54 @@ export class TaskView extends ItemView {
         return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
     }
 
+    /** 已设置时间的任务拖到时间网格上方的「未设置时间」区域即取消时间设置。 */
+    private isTimeBlockCancelDropPoint(grid: HTMLElement | null, clientX: number, clientY: number): boolean {
+        if (!grid) return false;
+        const rect = grid.getBoundingClientRect();
+        if (rect.width <= 0) return false;
+        const toleranceX = Math.min(24, rect.width * 0.1);
+        return clientY <= rect.top
+            && clientX >= rect.left - toleranceX
+            && clientX <= rect.right + toleranceX;
+    }
+
+    /** 时间网格上方的取消时间落点提示：松手后任务转为全天（未设置时间）。 */
+    private createTimeBlockCancelDropHint(): HTMLElement {
+        const hint = document.body.createDiv("dida-time-block-cancel-drop-hint");
+        hint.createSpan({
+            cls: "dida-time-block-cancel-drop-hint-text",
+            text: this.t("taskView.timeBlockCancelTimeHint")
+        });
+        return hint;
+    }
+
+    /** 让取消提示贴着指针移动（优先显示在指针右上方，贴近视口边缘时自动翻转并夹在视口内）。 */
+    private positionTimeBlockCancelDropHint(hint: HTMLElement, clientX: number, clientY: number): void {
+        hint.addClass("is-visible");
+        const margin = 8;
+        const gap = 14;
+        const viewportWidth = (typeof window !== "undefined" && window.innerWidth) || 0;
+        const viewportHeight = (typeof window !== "undefined" && window.innerHeight) || 0;
+        const hintWidth = hint.offsetWidth || 210;
+        const hintHeight = hint.offsetHeight || 42;
+        let left = clientX + gap;
+        if (viewportWidth > 0 && left + hintWidth > viewportWidth - margin) {
+            left = clientX - gap - hintWidth;
+        }
+        left = viewportWidth > 0
+            ? Math.min(Math.max(margin, left), Math.max(margin, viewportWidth - margin - hintWidth))
+            : Math.max(margin, left);
+        let top = clientY - gap - hintHeight;
+        if (top < margin) top = clientY + gap;
+        top = viewportHeight > 0
+            ? Math.min(Math.max(margin, top), Math.max(margin, viewportHeight - margin - hintHeight))
+            : Math.max(margin, top);
+        hint.setCssStyles({
+            left: `${Math.round(left)}px`,
+            top: `${Math.round(top)}px`
+        });
+    }
+
     async handleTaskTimeRescheduling(taskId: string, newStartDate: Date, newEndDate: Date) {
         const idx = this.plugin.settings.tasks.findIndex(t => t.id === taskId || t.didaId === taskId);
         if (idx === -1) return;
@@ -5003,32 +5460,121 @@ export class TaskView extends ItemView {
         }
     }
 
-    renderTimeGrid(container: HTMLElement, tasks: any[]) {
-        const timeSection = container.createDiv("dida-time-block-time-section");
-        const grid = timeSection.createDiv("dida-time-block-time-grid");
-        const startHour = this.plugin.settings.timeBlockStartHour || 0;
+    /** 把时间任务拖回未设置时间区域：转成全天（保留日期与重复规则），走统一的排期更新链路。 */
+    async handleTaskTimeCancel(taskId: string): Promise<void> {
+        const idx = this.plugin.settings.tasks.findIndex(t => t.id === taskId || (!!t.didaId && t.didaId === taskId));
+        if (idx === -1) return;
+        const task = this.plugin.settings.tasks[idx];
+        const value = createAllDayScheduleValueFromTimedTask(task, this.selectedDate || new Date());
+        await this.updateTaskSchedule(idx, value);
+    }
 
+    /** 渲染 24 小时时间刻度行（日视图与周视图共用）。 */
+    private renderTimeGridHourRows(
+        container: HTMLElement,
+        startHour: number,
+        options: { showLabels?: boolean; showLines?: boolean } = {}
+    ) {
+        const showLabels = options.showLabels !== false;
+        const showLines = options.showLines !== false;
         for (let i = 0; i < 24; i++) {
             const hour = (startHour + i) % 24;
-            const hourDiv = grid.createDiv("dida-time-block-hour");
-            hourDiv.createDiv("dida-time-block-hour-label").textContent = hour.toString().padStart(2, "0") + ":00";
+            const hourDiv = container.createDiv("dida-time-block-hour");
+            if (showLabels) {
+                hourDiv.createDiv("dida-time-block-hour-label").textContent = hour.toString().padStart(2, "0") + ":00";
+            }
+            if (!showLines) continue;
             hourDiv.createDiv("dida-time-block-hour-line");
             for (let quarter = 1; quarter < 4; quarter++) {
                 const line = hourDiv.createDiv("dida-time-block-quarter-line");
                 line.setCssStyles({ top: `${quarter * 25}%` });
             }
         }
+    }
 
-        // Current time line
-        const now = new Date();
-        const gridRange = getTimeGridRange(this.selectedDate!, startHour);
+    /** 渲染当前时间指示器（日视图与周视图按日期共用）：左侧当前时刻胶囊 + 网格左边界红点 + 向右红线。 */
+    private renderTimeGridNowLine(grid: HTMLElement, date: Date, startHour: number): HTMLElement | null {
+        const indicator = getTimeGridNowIndicator(date, startHour);
+        if (!indicator) return null;
+        const line = grid.createDiv("dida-time-block-now-line");
+        line.setCssStyles({ top: indicator.topPercent + "%" });
+        line.createDiv("dida-time-block-now-bar");
+        line.createDiv("dida-time-block-now-dot");
+        line.createSpan({
+            cls: "dida-time-block-now-label",
+            text: indicator.timeLabel
+        });
+        return line;
+    }
 
-        if (now.getTime() >= gridRange.start.getTime() && now.getTime() < gridRange.end.getTime()) {
-            const topPercent = ((now.getTime() - gridRange.start.getTime()) / (gridRange.end.getTime() - gridRange.start.getTime())) * 100;
-
-            const line = grid.createDiv("dida-time-block-now-line");
-            line.setCssStyles({ top: topPercent + "%" });
+    /** 渲染完任务块后按实测块高计算视觉区间、分列布局并应用列样式（日视图与周视图共用）。 */
+    private layoutTimeGridTaskBlocks(
+        grid: HTMLElement,
+        sortedTasks: any[],
+        blocksByTask: Map<any, HTMLElement>,
+        gridDate: Date | null | undefined,
+        startHour: number,
+        options: {
+            layoutOptions?: Omit<TimeGridColumnLayoutOptions, "availableWidth">;
+            columnStyleOptions?: TimeGridColumnStyleOptions;
+            rememberLayout?: boolean;
+        } = {}
+    ) {
+        const gridHeight = grid.offsetHeight;
+        const visualIntervals = new Map<any, { start: number; end: number }>();
+        if (gridDate) {
+            const minutesPerPx = gridHeight > 0 ? 1440 / gridHeight : 0;
+            sortedTasks.forEach(task => {
+                const block = blocksByTask.get(task);
+                const measuredHeightMinutes = gridHeight > 0 && block && block.offsetHeight > 0
+                    ? block.offsetHeight * minutesPerPx
+                    : (isPointTimeGridTask(task) ? POINT_TIME_BLOCK_VISUAL_HALF_MINUTES * 2 : 0);
+                const interval = getTimeGridTaskVisualInterval(
+                    task,
+                    gridDate,
+                    startHour,
+                    measuredHeightMinutes
+                );
+                if (interval) visualIntervals.set(task, interval);
+            });
         }
+        const availableWidth = grid.clientWidth || grid.getBoundingClientRect().width || 0;
+        const layout = layoutTimeGridColumns(sortedTasks, visualIntervals, {
+            ...(options.layoutOptions || {}),
+            availableWidth
+        });
+        if (options.rememberLayout !== false) {
+            this.timeGridLayouts.set(grid, {
+                tasks: sortedTasks,
+                intervals: visualIntervals,
+                startHour
+            });
+        }
+        layout.placements.forEach(({ task, column, columnCount }) => {
+            const block = blocksByTask.get(task);
+            if (!block) return;
+            block.setAttribute("data-column", column.toString());
+            block.setAttribute("data-column-count", columnCount.toString());
+            this.applyTimeBlockColumnStyles(block, task, column, columnCount, options.columnStyleOptions);
+        });
+        layout.overflowGroups.forEach((group) => {
+            group.tasks.forEach((task) => {
+                const block = blocksByTask.get(task);
+                if (block) block.remove();
+                blocksByTask.delete(task);
+            });
+            this.renderTimeBlockOverflowCard(grid, group, options.columnStyleOptions);
+        });
+        return { visualIntervals, layout };
+    }
+
+    renderTimeGrid(container: HTMLElement, tasks: any[]) {
+        const timeSection = container.createDiv("dida-time-block-time-section");
+        const grid = timeSection.createDiv("dida-time-block-time-grid");
+        const startHour = this.plugin.settings.timeBlockStartHour || 0;
+
+        this.renderTimeGridHourRows(grid, startHour);
+        this.renderTimeGridNowLine(grid, this.selectedDate!, startHour);
 
         // 未安排任务拖入时间表由全天块的 mousedown 自绘拖拽处理（原生 HTML5 拖放
         // 期间浏览器不派发滚轮，拖拽中无法滚动），这里不再需要 dragover / drop。
@@ -5521,46 +6067,7 @@ export class TaskView extends ItemView {
             const block = this.renderTimeTaskBlock(grid, task, 0);
             if (block) blocksByTask.set(task, block);
         });
-        const gridHeight = grid.offsetHeight;
-        const visualIntervals = new Map<any, { start: number; end: number }>();
-        if (this.selectedDate) {
-            const minutesPerPx = gridHeight > 0 ? 1440 / gridHeight : 0;
-            sortedTasks.forEach(task => {
-                const block = blocksByTask.get(task);
-                const measuredHeightMinutes = gridHeight > 0 && block && block.offsetHeight > 0
-                    ? block.offsetHeight * minutesPerPx
-                    : (isPointTimeGridTask(task) ? POINT_TIME_BLOCK_VISUAL_HALF_MINUTES * 2 : 0);
-                const interval = getTimeGridTaskVisualInterval(
-                    task,
-                    this.selectedDate!,
-                    startHour,
-                    measuredHeightMinutes
-                );
-                if (interval) visualIntervals.set(task, interval);
-            });
-        }
-        const availableWidth = grid.clientWidth || grid.getBoundingClientRect().width || 0;
-        const layout = layoutTimeGridColumns(sortedTasks, visualIntervals, { availableWidth });
-        this.timeGridLayouts.set(grid, {
-            tasks: sortedTasks,
-            intervals: visualIntervals,
-            startHour
-        });
-        layout.placements.forEach(({ task, column, columnCount }) => {
-            const block = blocksByTask.get(task);
-            if (!block) return;
-            block.setAttribute("data-column", column.toString());
-            block.setAttribute("data-column-count", columnCount.toString());
-            this.applyTimeBlockColumnStyles(block, task, column, columnCount);
-        });
-        layout.overflowGroups.forEach((group) => {
-            group.tasks.forEach((task) => {
-                const block = blocksByTask.get(task);
-                if (block) block.remove();
-                blocksByTask.delete(task);
-            });
-            this.renderTimeBlockOverflowCard(grid, group);
-        });
+        this.layoutTimeGridTaskBlocks(grid, sortedTasks, blocksByTask, this.selectedDate, startHour);
     }
 
     sortTimeGridTasks(tasks: any[]): any[] {
@@ -5575,18 +6082,21 @@ export class TaskView extends ItemView {
         block: HTMLElement,
         task: any,
         column: number,
-        columnCount: number = TIME_GRID_BASE_COLUMN_COUNT
+        columnCount: number = TIME_GRID_BASE_COLUMN_COUNT,
+        options: TimeGridColumnStyleOptions = {}
     ) {
         const count = Math.max(1, Math.floor(columnCount || TIME_GRID_BASE_COLUMN_COUNT));
         const safeColumn = Math.max(0, Math.min(count - 1, Math.floor(column || 0)));
-        const subtaskIndent = 12 * this.getTimeBlockDepth(task);
-        const gapTotal = TIME_GRID_COLUMN_GAP_PX * (count - 1);
+        const leftOffsetPx = Math.max(0, options.leftOffsetPx ?? TIME_GRID_COLUMN_LEFT_OFFSET_PX);
+        const gapPx = Math.max(0, options.gapPx ?? TIME_GRID_COLUMN_GAP_PX);
+        const subtaskIndent = (options.subtaskIndentPx ?? 12) * this.getTimeBlockDepth(task);
+        const gapTotal = gapPx * (count - 1);
         // 基于左边标签偏移 50px + 列间距 5px 的等分轨道；与原来两列样式
         // （calc(50% - 27.5px) 等）数值完全一致，避免稀疏日期视觉变化。
-        const widthPx = (TIME_GRID_COLUMN_LEFT_OFFSET_PX + gapTotal) / count + subtaskIndent;
-        const leftPx = TIME_GRID_COLUMN_LEFT_OFFSET_PX + subtaskIndent
-            + safeColumn * TIME_GRID_COLUMN_GAP_PX
-            - safeColumn * (TIME_GRID_COLUMN_LEFT_OFFSET_PX + gapTotal) / count;
+        const widthPx = (leftOffsetPx + gapTotal) / count + subtaskIndent;
+        const leftPx = leftOffsetPx + subtaskIndent
+            + safeColumn * gapPx
+            - safeColumn * (leftOffsetPx + gapTotal) / count;
         const fmt = (value: number) => Number(value.toFixed(4)).toString();
         const widthPct = (100 / count).toFixed(6);
         const leftPct = (safeColumn * 100 / count).toFixed(6);
@@ -5604,7 +6114,8 @@ export class TaskView extends ItemView {
             column: number;
             columnCount: number;
             interval: { start: number; end: number };
-        }
+        },
+        columnStyleOptions: TimeGridColumnStyleOptions = {}
     ): HTMLElement {
         const rawStart = Number.isFinite(group.interval.start) ? group.interval.start : 0;
         const rawEnd = Number.isFinite(group.interval.end)
@@ -5621,7 +6132,7 @@ export class TaskView extends ItemView {
             height: `${((end - start) / 1440) * 100}%`,
             backgroundColor: this.getTaskColor(anchorTask)
         });
-        this.applyTimeBlockColumnStyles(card, anchorTask, group.column, group.columnCount);
+        this.applyTimeBlockColumnStyles(card, anchorTask, group.column, group.columnCount, columnStyleOptions);
 
         const countLabel = card.createDiv({ cls: "dida-time-block-task-time dida-time-block-overflow-count" });
         countLabel.textContent = this.t("taskView.timeBlockOverflowMore", { count: group.tasks.length });
@@ -5668,22 +6179,43 @@ export class TaskView extends ItemView {
         elevateMenuAboveLayers(menu);
     }
 
-    getTaskColor(task: any) {
-        switch (Number(task.priority || 0)) {
-            case 5:
-                return "rgb(239 190 190)";
-            case 3:
-                return "rgb(246 226 156)";
-            case 1:
-                return "rgb(190 214 248)";
-            default:
-                return "rgb(226 226 226)";
-        }
+    getTaskPaint(task: any) {
+        const mode = this.getCalendarColorMode();
+        return getCalendarTaskPaint(task, mode, {
+            catalog: this.plugin.settings.tagCatalog || [],
+            getProjectColor: (item) => {
+                try {
+                    const info = this.plugin.resolveTaskProjectInfo(item as DidaTask);
+                    return this.plugin.getProjectColor(info?.id, info?.name);
+                } catch (e) {
+                    return null;
+                }
+            }
+        });
     }
 
-    renderTimeTaskBlock(container: HTMLElement, task: any, column: number): HTMLElement | null {
+    getTaskColor(task: any) {
+        return this.getTaskPaint(task).background;
+    }
+
+    renderTimeTaskBlock(
+        container: HTMLElement,
+        task: any,
+        column: number,
+        options: {
+            date?: Date;
+            interactive?: boolean;
+            showChildToggle?: boolean;
+            columnStyleOptions?: TimeGridColumnStyleOptions;
+            initialColumnCount?: number;
+        } = {}
+    ): HTMLElement | null {
         const startHour = this.plugin.settings.timeBlockStartHour || 0;
-        const segment = getTimeGridTaskSegment(task, this.selectedDate!, startHour);
+        const blockDate = options.date || this.selectedDate!;
+        const columnStyleOptions = options.columnStyleOptions || {};
+        const initialColumnCount = options.initialColumnCount ?? TIME_GRID_BASE_COLUMN_COUNT;
+        const interactive = options.interactive !== false;
+        const segment = getTimeGridTaskSegment(task, blockDate, startHour);
         const taskRange = getTimeGridTaskRange(task);
         if (taskRange && segment) {
             const pointTimeTask = isPointTimeGridTask(task);
@@ -5697,7 +6229,7 @@ export class TaskView extends ItemView {
             block.setAttribute("data-task-id", task.id);
             this.bindTimeBlockContextMenu(block, task);
             block.setAttribute("data-column", column.toString());
-            block.setAttribute("data-column-count", TIME_GRID_BASE_COLUMN_COUNT.toString());
+            block.setAttribute("data-column-count", initialColumnCount.toString());
             if (task.status === 2) block.addClass("is-completed");
             const subtaskDepth = this.getTimeBlockDepth(task);
             if (subtaskDepth > 0) {
@@ -5708,7 +6240,7 @@ export class TaskView extends ItemView {
                 height: heightPct + "%",
                 backgroundColor: this.getTaskColor(task)
             });
-            this.applyTimeBlockColumnStyles(block, task, column);
+            this.applyTimeBlockColumnStyles(block, task, column, initialColumnCount, columnStyleOptions);
 
             const content = block.createDiv("dida-time-block-task-content");
             const cb = content.createEl("input", { type: "checkbox" });
@@ -5723,7 +6255,7 @@ export class TaskView extends ItemView {
                     await this.plugin.toggleTask(idx);
                 }
             };
-            const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
+            const windowStart = getTimeGridRange(blockDate!, startHour).start.getTime();
             const labelOptions = this.getRelativeDayLabelOptions();
             const timeLabel = content.createDiv("dida-time-block-task-time");
             // 标签显示任务真实起止，不按网格窗口裁剪：日起始 05:00 时 04:15~05:50
@@ -5735,7 +6267,7 @@ export class TaskView extends ItemView {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                 if (idx !== -1) {
-                    const date = task.startDate || task.dueDate || this.selectedDate;
+                    const date = task.startDate || task.dueDate || blockDate;
                     new DatePickerModal(this.app, date, async (value) => {
                         await this.updateTaskSchedule(idx, value);
                     }, timeLabel, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
@@ -5745,14 +6277,16 @@ export class TaskView extends ItemView {
             this.renderTimeBlockCheckItemsProgress(content, task, block);
             const titleDiv = block.createDiv("dida-time-block-task-title");
             this.renderTaskTitleContent(titleDiv, task.title || "");
-            const parentLabel = this.shouldShowTimeBlockParentLabel(task) ? this.getTaskParentLabel(task) : "";
+            const parentLabel = this.shouldShowTimeBlockParentLabel(task, blockDate) ? this.getTaskParentLabel(task) : "";
             if (parentLabel) {
                 block.createDiv({
                     cls: "dida-time-block-parent-label",
                     text: `↳ ${parentLabel}`
                 });
             }
-            this.renderTimeBlockChildToggle(block, task);
+            if (options.showChildToggle !== false) {
+                this.renderTimeBlockChildToggle(block, task, blockDate);
+            }
             titleDiv.setCssStyles({
                 outline: "none",
                 wordBreak: "break-word",
@@ -5839,6 +6373,8 @@ export class TaskView extends ItemView {
                 deltaMinutes: number;
             } | null = null;
             let dragLastClientY: number | null = null;
+            let dragLastClientX: number | null = null;
+            let dragCancelHint: HTMLElement | null = null;
             const dragScrollHost = (this.containerEl.children[1]) as HTMLElement | null;
             const dragGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
             let dragPreview: HTMLElement | null = null;
@@ -5847,6 +6383,24 @@ export class TaskView extends ItemView {
             const originalBlockTop = block.style.top;
             const originalBlockHeight = block.style.height;
             const originalLabelText = timeLabel.textContent || "";
+            const hideCancelDropHint = () => {
+                if (dragCancelHint) {
+                    dragCancelHint.remove();
+                    dragCancelHint = null;
+                }
+                block.removeClass("is-time-block-cancel-target");
+                if (dragPreview) dragPreview.classList.remove("is-block-drag-cancel-hidden");
+                if (originPlaceholder) originPlaceholder.classList.remove("is-block-drag-cancel-hidden");
+            };
+            const showCancelDropHint = (clientX: number, clientY: number) => {
+                if (!dragGrid) return;
+                block.addClass("is-time-block-cancel-target");
+                if (dragPreview) dragPreview.classList.add("is-block-drag-cancel-hidden");
+                if (originPlaceholder) originPlaceholder.classList.add("is-block-drag-cancel-hidden");
+                if (!dragCancelHint) dragCancelHint = this.createTimeBlockCancelDropHint();
+                this.positionTimeBlockCancelDropHint(dragCancelHint, clientX, clientY);
+                this.hideTimeDropGuides();
+            };
             const prepareFrameClone = (clone: HTMLElement, extraClass: string) => {
                 clone.classList.remove("is-time-block-dragging", "is-block-drag-armed", "dida-time-block-drag-preview", "dida-time-block-origin-placeholder", "is-completed");
                 clone.classList.add(extraClass);
@@ -5879,8 +6433,15 @@ export class TaskView extends ItemView {
                 return dragPreview;
             };
 
-            const applyBlockMove = (clientY: number) => {
+            const applyBlockMove = (clientX: number, clientY: number) => {
                 if (!dragState) return;
+                if (this.isTimeBlockCancelDropPoint(dragGrid, clientX, clientY)) {
+                    // 进入「未设置时间」区域：停止落点预览与辅助线，提示跟随指针并提示松手即可取消时间
+                    dragState.deltaMinutes = 0;
+                    showCancelDropHint(clientX, clientY);
+                    return;
+                }
+                if (dragCancelHint || block.hasClass("is-time-block-cancel-target")) hideCancelDropHint();
                 const { height, startY, startTop, startScrollTop, stepHeight, startHeight } = dragState;
                 const scrollDelta = dragScrollHost ? dragScrollHost.scrollTop - startScrollTop : 0;
                 const diff = clientY - startY + scrollDelta;
@@ -5896,7 +6457,7 @@ export class TaskView extends ItemView {
                     const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                     const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
                     const currentRange = getTimeGridTaskRange(currentTask);
-                    const currentSegment = getTimeGridTaskSegment(currentTask, this.selectedDate!, startHour);
+                    const currentSegment = getTimeGridTaskSegment(currentTask, blockDate!, startHour);
                     const boundaryVisibility = { hideStart: false, hideEnd: false };
                     const pointTask = isPointTimeGridTask(currentTask);
                     let pointGuideOffset: number | null = null;
@@ -5913,7 +6474,7 @@ export class TaskView extends ItemView {
                                 start: new Date(currentRange.start.getTime() + deltaMs),
                                 due: new Date(currentRange.due.getTime() + deltaMs)
                             };
-                        const windowRange = getTimeGridRange(this.selectedDate!, startHour);
+                        const windowRange = getTimeGridRange(blockDate!, startHour);
                         const windowStartMs = windowRange.start.getTime();
                         const windowEndMs = windowRange.end.getTime();
                         // 真实边界落在当前显示窗口外（跨逻辑日被裁剪）时，该端辅助线隐藏
@@ -5927,7 +6488,7 @@ export class TaskView extends ItemView {
                             startDate: previewRange.start.toISOString(),
                             dueDate: previewRange.due.toISOString(),
                             isAllDay: false
-                        }, this.selectedDate!, startHour);
+                        }, blockDate!, startHour);
                         if (previewSegment) {
                             if (pointTask) pointGuideOffset = previewSegment.end;
                             // 原位占位预览要在移动原块之前克隆，保持原始位置/高度/时间文字
@@ -5963,10 +6524,10 @@ export class TaskView extends ItemView {
                                     ? storedColumnCount
                                     : TIME_GRID_BASE_COLUMN_COUNT;
                                 const layout = dragGrid ? this.timeGridLayouts.get(dragGrid) : undefined;
-                                if (layout && this.selectedDate) {
+                                if (layout && blockDate) {
                                     const previewInterval = getTimeGridTaskVisualInterval(
                                         previewTask,
-                                        this.selectedDate,
+                                        blockDate,
                                         startHour,
                                         parentHeight > 0 ? (actualBlockHeight / parentHeight) * 1440 : 0
                                     );
@@ -6034,11 +6595,13 @@ export class TaskView extends ItemView {
             };
             const onDragScroll = () => {
                 if (dragLastClientY === null) return;
-                applyBlockMove(dragLastClientY);
+                applyBlockMove(dragLastClientX ?? 0, dragLastClientY);
             };
             const endBlockDrag = () => {
                 if (dragScrollHost) dragScrollHost.removeEventListener("scroll", onDragScroll);
+                hideCancelDropHint();
                 dragLastClientY = null;
+                dragLastClientX = null;
                 dragState = null;
                 if (dragPreview && dragPreview.parentElement) {
                     dragPreview.parentElement.removeChild(dragPreview);
@@ -6054,6 +6617,7 @@ export class TaskView extends ItemView {
                 this.hideTimeDropGuides();
             };
 
+            if (interactive) {
             this.attachBlockDrag(block, {
                 allow: (target) => {
                     if (target === cb || target === deleteBtn || deleteBtn.contains(target)) return false;
@@ -6078,20 +6642,28 @@ export class TaskView extends ItemView {
                         deltaMinutes: 0
                     };
                     dragLastClientY = point.y;
+                    dragLastClientX = point.x;
                     block.addClass("is-time-block-dragging");
                     block.setCssStyles({ height: `${startHeight / height * 100}%` });
                     if (dragScrollHost) dragScrollHost.addEventListener("scroll", onDragScroll, { passive: true });
                 },
                 move: (point) => {
                     dragLastClientY = point.y;
-                    applyBlockMove(point.y);
+                    dragLastClientX = point.x;
+                    applyBlockMove(point.x, point.y);
                 },
-                up: async (_point, dragged) => {
+                up: async (point, dragged) => {
                     const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                     const deltaMinutes = dragState ? dragState.deltaMinutes : 0;
+                    const cancelTimeTarget = dragged && this.isTimeBlockCancelDropPoint(dragGrid, point.x, point.y);
                     endBlockDrag();
                     // 没真正拖动过（纯点击）不落定，避免无谓的保存 + 重建列表
-                    if (!dragged || !parentHeight || !deltaMinutes) return;
+                    if (!dragged) return;
+                    if (cancelTimeTarget) {
+                        await this.handleTaskTimeCancel(task.id);
+                        return;
+                    }
+                    if (!parentHeight || !deltaMinutes) return;
                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
                     // 增量取拖动预览阶段按真实区间算出的 delta，而不是 block.offsetTop：
                     // 跨逻辑日被裁剪的任务预览块顶部会贴住网格顶/底，不能反推位移。
@@ -6130,6 +6702,7 @@ export class TaskView extends ItemView {
             });
 
             this.makeTaskBlockResizable(block, task, timeLabel, windowStart, segment);
+            }
             return block;
         }
         return null;
@@ -6766,7 +7339,7 @@ export class TaskView extends ItemView {
         projectName: string = INBOX_PROJECT_NAME,
         projectId: string = "inbox",
         target: HTMLElement | null = null,
-        defaultDate: Date = new Date(),
+        defaultDate?: Date,
         options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
     ) {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
@@ -6790,7 +7363,7 @@ export class TaskView extends ItemView {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: projectId, name: projectName }],
             defaultProjectId: projectId,
-            defaultDate,
+            defaultDate: defaultDate || this.getDefaultTaskCreationDate(),
             triggerElement: target,
             scopeElement: this.containerEl,
             heading: options.heading

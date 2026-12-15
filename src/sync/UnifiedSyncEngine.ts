@@ -120,6 +120,7 @@ export class UnifiedSyncEngine {
             ...(taskResult.failedDetails || []),
             ...(noteScope?.failures || [])
         ];
+        const colorFetchFailures = [...(taskResult.colorFetchFailures || [])];
         const failedScopes = [
             ...taskResult.failedScopes,
             ...(noteScope && (noteScope.outcome === "failed" || noteScope.outcome === "partial") ? ["notes"] : [])
@@ -134,6 +135,7 @@ export class UnifiedSyncEngine {
             failedScopes,
             failedOperations: [...taskResult.failedOperations, ...(noteSummary?.errors || [])],
             failedDetails,
+            colorFetchFailures,
             cleanupPerformed: taskResult.cleanupPerformed,
             scopeResults,
             noteSummary
@@ -153,6 +155,7 @@ export class UnifiedSyncEngine {
         const failedScopes = [...current.failedScopes, ...next.failedScopes];
         const failedOperations = [...current.failedOperations, ...next.failedOperations];
         const failedDetails = [...(current.failedDetails || []), ...(next.failedDetails || [])];
+        const colorFetchFailures = [...(current.colorFetchFailures || []), ...(next.colorFetchFailures || [])];
         const scopeResults = [...(current.scopeResults || []), ...(next.scopeResults || [])];
         return {
             outcome: this.resolveOutcome(scopeResults),
@@ -161,6 +164,7 @@ export class UnifiedSyncEngine {
             failedScopes,
             failedOperations,
             failedDetails,
+            colorFetchFailures,
             cleanupPerformed: current.cleanupPerformed || next.cleanupPerformed,
             scopeResults,
             noteSummary: next.noteSummary || current.noteSummary

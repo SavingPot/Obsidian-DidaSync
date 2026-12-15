@@ -469,6 +469,14 @@ async function run() {
                         async text() { return "[]"; }
                     };
                 }
+                if (url.endsWith("/open/v1/tag")) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        async json() { return []; },
+                        async text() { return "[]"; }
+                    };
+                }
                 if (url.includes("/project/inbox/") || url.endsWith("/open/v1/task")) {
                     return {
                         ok: true,

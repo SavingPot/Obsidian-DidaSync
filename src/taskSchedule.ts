@@ -82,6 +82,42 @@ export function shiftTaskScheduleDates(source: TaskScheduleSource, days: number)
     };
 }
 
+/**
+ * 把已设置时间的任务转成「未设置时间（全天）」的排期值（拖回未设置时间区域）：
+ * - 多天时间段且目标日仍在原日期范围内时保留原日期跨度（起止都取当天 0 点）；
+ * - 其余情况（单日 / 单点 / 目标日在范围外）落到目标日，按单一日期全天处理；
+ * - 重复规则原样保留。
+ */
+export function createAllDayScheduleValueFromTimedTask(
+    source: TaskScheduleSource,
+    targetDate: Date
+): TaskScheduleValue {
+    const targetDay = startOfDay(targetDate);
+    const start = parseDate(source.startDate);
+    const due = parseDate(source.dueDate);
+    const repeatFlag = source.repeatFlag || null;
+    if (start && due) {
+        const startDay = startOfDay(start);
+        const dueDay = startOfDay(due);
+        const from = Math.min(startDay.getTime(), dueDay.getTime());
+        const to = Math.max(startDay.getTime(), dueDay.getTime());
+        if (to > from && targetDay.getTime() >= from && targetDay.getTime() <= to) {
+            return {
+                startDate: new Date(from),
+                dueDate: new Date(to),
+                isAllDay: true,
+                repeatFlag
+            };
+        }
+    }
+    return {
+        startDate: null,
+        dueDate: targetDay,
+        isAllDay: true,
+        repeatFlag
+    };
+}
+
 export interface TaskScheduleStateOptions {
     startDate?: string | Date | null;
     dueDate?: string | Date | null;
