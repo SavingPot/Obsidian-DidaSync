@@ -34,17 +34,10 @@ export class TaskContextMenu extends TaskMenuBase {
         return this.view.plugin.t(key, params);
     }
 
-    /** 同步刷新重建列表期间的滚动补偿不应关闭菜单。 */
-    protected shouldIgnoreScrollEvent(): boolean {
-        return this.view.shouldIgnoreOverlayScroll();
-    }
-
-    /** 关闭时释放「菜单打开期间暂停重建」的计数；close() 可能被多条路径重入，只算一次。 */
-    private releasedOverlay = false;
+    private closedNotified = false;
     protected onMenuClosed(): void {
-        if (this.releasedOverlay) return;
-        this.releasedOverlay = true;
-        this.view.endSecondaryOverlay();
+        if (this.closedNotified) return;
+        this.closedNotified = true;
         this.onClosed?.();
     }
 

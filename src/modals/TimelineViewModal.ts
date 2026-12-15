@@ -2,7 +2,7 @@ import { App, Notice } from 'obsidian';
 import DidaSyncPlugin from '../main';
 import { formatYearMonth, resolveUiLocale } from '../i18n';
 import { resolveTaskIndex } from '../taskIndex';
-import { getDidaTaskPath, getDidaTaskTreeKeys } from '../taskTree';
+import { getDidaTaskTreeKey } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 import { debounce, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
@@ -12,6 +12,10 @@ import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { TaskScheduleValue } from '../taskSchedule';
 import { getTimeGridTaskSegment, isPointTimeGridTask } from '../timeGrid';
 import { TaskDetailsPanel, TaskDetailsPopup } from '../views/TaskDetailsPanel';
+import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
+import { applyTaskPriorityClass, renderTaskTitleContent } from '../taskCardRenderer';
+import { KeyedNodeEntry, reconcileKeyedChildren } from '../domReconciler';
+import { formatTaskCalendarDateLabel, getTaskCheckItemsProgress, getTaskParentLabel, getTaskPathLabel, getTaskRowDateState, isTaskAllDay } from '../taskViewModel';
 
 export class TimelineViewModal {
     app: App;
@@ -26,6 +30,11 @@ export class TimelineViewModal {
     contentEl: HTMLElement | null;
     eventCleanupHandlers: (() => void)[];
     private taskDetailsPopup: TaskDetailsPopup | null = null;
+    private taskDetailsTask: DidaTask | null = null;
+    private taskDetailsTab = "task-tab";
+    private timelineShellKey = "";
+    private storeUnsubscribe: (() => void) | null = null;
+    private applyingStoreDelta = false;
 
     constructor(app: App, plugin: DidaSyncPlugin) {
         this.app = app;
@@ -42,92 +51,20 @@ export class TimelineViewModal {
         this.handleKeydown = this.handleKeydown.bind(this);
     }
 
-    private renderChildCountBadge(element: HTMLElement, completedCount: number, totalCount: number) {
-        element.empty();
-        element.addClass("dida-child-task-count-static");
-
-        const branchIcon = element.createSpan({ cls: "dida-child-task-count-icon" });
-        setIconElement(branchIcon, "git-branch-plus");
-
-        element.createSpan({
-            cls: "dida-child-task-count-label",
-            text: `${completedCount}/${totalCount}`
-        });
-    }
-
-    private getTaskPathLabel(task: DidaTask): string {
-        try {
-            return getDidaTaskPath(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask"));
-        } catch (error) {
-            return task.title || this.plugin.t("common.untitledTask");
-        }
-    }
-
-    private getParentTaskLabel(task: DidaTask): string | null {
-        if (!task.parentId) return null;
-        const parent = (this.plugin.settings.tasks || []).find((candidate) => {
-            const keys = getDidaTaskTreeKeys(candidate);
-            return keys.includes(task.parentId!);
-        });
-        return parent?.title || null;
-    }
-
-    renderTimelineTaskTitleContent(container: HTMLElement, content: string) {
-        while (container.firstChild) container.removeChild(container.firstChild);
-
-        const footnoteRegex = /\[\^([^\]]+)\]/g;
-        let lastIndex = 0;
-        let match;
-
-        const processText = (parent: HTMLElement, text: string) => {
-            if (text) {
-                const tagRegex = /#[^\s#]+/g;
-                let tagLastIndex = 0;
-                let tagMatch;
-
-                while ((tagMatch = tagRegex.exec(text)) !== null) {
-                    if (tagMatch.index > tagLastIndex) {
-                        parent.appendChild(document.createTextNode(text.slice(tagLastIndex, tagMatch.index)));
-                    }
-                    parent.createSpan({
-                        cls: "dida-task-tag",
-                        text: tagMatch[0]
-                    });
-                    tagLastIndex = tagMatch.index + tagMatch[0].length;
-                }
-
-                if (tagLastIndex < text.length) {
-                    parent.appendChild(document.createTextNode(text.slice(tagLastIndex)));
-                }
-            }
-        };
-
-        while ((match = footnoteRegex.exec(content)) !== null) {
-            if (match.index > lastIndex) {
-                processText(container, content.slice(lastIndex, match.index));
-            }
-            container.createEl("sup", {
-                cls: "dida-task-footnote"
-            }).textContent = `[${match[1]}]`;
-            lastIndex = match.index + match[0].length;
-        }
-
-        if (lastIndex < content.length) {
-            processText(container, content.slice(lastIndex));
-        }
-    }
-
     open() {
         this.createCustomWindow();
+        this.subscribeTaskStore();
         this.renderTimelineView();
         document.addEventListener("keydown", this.handleKeydown);
     }
 
     async close() {
+        this.unsubscribeTaskStore();
         if (this.taskDetailsPopup) {
             this.taskDetailsPopup.close();
             this.taskDetailsPopup = null;
         }
+        this.taskDetailsTask = null;
         if (this.windowElement) {
             this.windowElement.remove();
             this.windowElement = null;
@@ -173,22 +110,56 @@ export class TimelineViewModal {
         this.windowElement.onclick = (e) => e.stopPropagation();
     }
 
-    renderTimelineView(options: { preserveScroll?: boolean } = {}) {
-        const preserveScroll = options.preserveScroll === true && !!this.contentEl;
-        const previousScrollTop = preserveScroll ? this.contentEl!.scrollTop : 0;
-        // 重绘会替换任务行，锚点失效；详情浮层挂在 body 上，必须在这里主动关掉。
-        this.taskDetailsPopup?.close();
+    private getTimelineShellKey(): string {
+        return JSON.stringify([
+            this.selectedDate ? this.selectedDate.toDateString() : "",
+            this.displayYear,
+            this.displayMonth,
+            this.isCalendarExpanded,
+            this.plugin.getUiLanguage(),
+            !!this.windowElement
+        ]);
+    }
+
+    /** 时间线外壳（日期条 + 任务列表容器 + 悬浮按钮）只建一次，任务行按 key 增量协调。 */
+    renderTimelineView(_options: { preserveScroll?: boolean } = {}) {
         if (!this.contentEl) return;
-        this.contentEl.empty();
-        this.renderDateSelector(this.contentEl);
-        this.renderTimelineTasks(this.contentEl);
-        if (preserveScroll) {
-            this.contentEl.scrollTop = previousScrollTop;
-            window.requestAnimationFrame(() => {
-                if (!this.contentEl || !this.contentEl.isConnected) return;
-                this.contentEl.scrollTop = previousScrollTop;
-            });
+        const container = this.contentEl;
+        const shellKey = this.getTimelineShellKey();
+        let taskList = container.querySelector<HTMLElement>(".dida-timeline-task-list");
+        let selector = container.querySelector<HTMLElement>(".dida-timeline-date-selector");
+        if (this.timelineShellKey !== shellKey || !taskList || !selector) {
+            if (selector) {
+                const temp = document.createElement("div");
+                this.renderDateSelector(temp);
+                const fresh = temp.firstElementChild;
+                if (fresh) selector.replaceWith(fresh);
+            } else {
+                this.renderDateSelector(container);
+            }
+            if (!container.querySelector(".dida-timeline-container")) {
+                const timelineContainer = container.createDiv("dida-timeline-container");
+                taskList = timelineContainer.createDiv("dida-timeline-task-list");
+                this.renderFloatingActionButton(container);
+            } else {
+                taskList = container.querySelector<HTMLElement>(".dida-timeline-task-list")
+                    || container.createDiv("dida-timeline-container").createDiv("dida-timeline-task-list");
+            }
+            this.timelineShellKey = shellKey;
         }
+        this.renderTimelineTaskList(taskList!);
+        this.syncTimelineDetailsAfterRender();
+    }
+
+    private syncTimelineDetailsAfterRender(): void {
+        const popup = this.taskDetailsPopup;
+        if (!popup) return;
+        const anchor = popup.getAnchorElement();
+        if (!anchor.isConnected) {
+            popup.close();
+            return;
+        }
+        popup.reposition();
     }
 
     private shiftSelectedDay(delta: number): void {
@@ -431,301 +402,271 @@ export class TimelineViewModal {
     }
 
     renderTimelineTasks(container: HTMLElement) {
-        const timelineContainer = container.createDiv("dida-timeline-container");
-        const list = timelineContainer.createDiv("dida-timeline-task-list");
-
-        const tasks = this.getTasksForDate(this.selectedDate);
-        const allDayTasks = tasks.filter(t => this.isAllDayTask(t));
-        const timeTasks = tasks.filter(t => !this.isAllDayTask(t));
-
-        if (allDayTasks.length > 0) {
-            this.renderAllDayTasks(list, allDayTasks);
-        }
-
-        if (timeTasks.length > 0) {
-            this.renderTimeTasks(list, timeTasks);
-        }
-
-        if (tasks.length === 0) {
-            list.createDiv("dida-timeline-empty-state").createEl("p", { text: this.plugin.t("timeline.noTasksToday") });
-        }
-
-        this.renderFloatingActionButton(container);
+        const timelineContainer = container.querySelector<HTMLElement>(".dida-timeline-container")
+            || container.createDiv("dida-timeline-container");
+        const list = timelineContainer.querySelector<HTMLElement>(".dida-timeline-task-list")
+            || timelineContainer.createDiv("dida-timeline-task-list");
+        this.renderTimelineTaskList(list);
     }
 
     isAllDayTask(task: DidaTask): boolean {
-        if (!task.dueDate) return false;
-        if (task.isAllDay !== undefined) return task.isAllDay;
-        const d = new Date(task.dueDate);
-        return d.getHours() === 0 && d.getMinutes() === 0;
+        return isTaskAllDay(task);
     }
 
-    renderAllDayTasks(container: HTMLElement, tasks: DidaTask[]) {
-        const section = container.createDiv("dida-timeline-all-day-section");
-        const list = section.createDiv("dida-timeline-all-day-tasks");
+    private collectKeyedChildren(container: HTMLElement): Map<string, HTMLElement> {
+        const map = new Map<string, HTMLElement>();
+        for (const child of Array.from(container.children || []) as HTMLElement[]) {
+            if (!child.hasAttribute("data-keyed-managed")) continue;
+            const key = child.getAttribute("data-keyed-key");
+            if (key) map.set(key, child);
+        }
+        return map;
+    }
 
-        tasks.forEach(task => {
-            const item = list.createDiv("dida-timeline-task-item dida-timeline-all-day-task");
-            item.setAttribute("data-task-id", task.id);
-            if (task.status === 2) item.addClass("is-completed");
+    private buildKeyedSection(
+        existing: Map<string, HTMLElement>,
+        kind: string,
+        key: string,
+        sectionClass: string,
+        listClass: string
+    ): { section: HTMLElement; list: HTMLElement } {
+        const composite = `${kind}::${key}`;
+        let section = existing.get(composite);
+        const isNew = !section;
+        if (!section) {
+            section = document.createElement("div");
+            existing.set(composite, section);
+        }
+        section.className = sectionClass;
+        let list = isNew ? null : section.querySelector<HTMLElement>(`.${listClass}`);
+        if (!list) list = section.createDiv(listClass);
+        return { section, list };
+    }
 
-            const elementContainer = item.createDiv("dida-timeline-element-container");
-            elementContainer.createDiv("dida-timeline-time-label").textContent = this.plugin.t("schedule.allDay");
+    private renderTimelineTaskList(list: HTMLElement): void {
+        const existing = this.collectKeyedChildren(list);
+        const entries: KeyedNodeEntry[] = [];
+        const tasks = this.getTasksForDate(this.selectedDate);
+        const allDayTasks = tasks.filter(t => this.isAllDayTask(t));
+        const timeTasks = tasks.filter(t => !this.isAllDayTask(t))
+            .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime());
 
-            const cb = elementContainer.createEl("input", { type: "checkbox" });
-            this.applyPriorityClass(cb, task.priority || 0);
-            cb.checked = task.status === 2;
-
-            const titleStack = item.createDiv("dida-timeline-task-main");
-            const titleSpan = titleStack.createEl("span", {
-                cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
-            });
-            this.renderTimelineTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
-            titleSpan.setAttribute("aria-label", this.getTaskPathLabel(task));
-
-            titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
-
-            const parentLabel = this.getParentTaskLabel(task);
-            if (parentLabel) {
-                titleStack.createEl("span", {
-                    cls: "dida-timeline-parent-label",
-                    text: `↳ ${parentLabel}`
-                });
+        if (allDayTasks.length > 0) {
+            const { section, list: inner } = this.buildKeyedSection(
+                existing, "timeline-section", "all-day",
+                "dida-timeline-all-day-section", "dida-timeline-all-day-tasks"
+            );
+            this.renderTimelineRows(inner, allDayTasks, "all-day");
+            entries.push({ key: "all-day", kind: "timeline-section", element: section });
+        }
+        if (timeTasks.length > 0) {
+            const { section, list: inner } = this.buildKeyedSection(
+                existing, "timeline-section", "time",
+                "dida-timeline-time-section", "dida-timeline-time-tasks"
+            );
+            this.renderTimelineRows(inner, timeTasks, "time");
+            entries.push({ key: "time", kind: "timeline-section", element: section });
+        }
+        if (tasks.length === 0) {
+            let emptyEl = existing.get("timeline-empty::state");
+            if (!emptyEl) {
+                emptyEl = document.createElement("div");
+                existing.set("timeline-empty::state", emptyEl);
             }
+            emptyEl.className = "dida-timeline-empty-state";
+            emptyEl.empty();
+            emptyEl.createEl("p", { text: this.plugin.t("timeline.noTasksToday") });
+            entries.push({ key: "state", kind: "timeline-empty", element: emptyEl });
+        }
+        reconcileKeyedChildren(list, entries);
+    }
 
-            if (task.repeatFlag && task.repeatFlag.trim() !== "") {
-                const repeatText = translateRepeatFlag(task.repeatFlag, this.plugin.getUiLanguage());
-                if (repeatText) {
-                    const rDiv = document.createElement("div");
-                    rDiv.className = "dida-task-repeat-rule";
-                    setTextWithIcon(rDiv, repeatText.label, repeatText.icon, { textFirst: true });
-                    rDiv.addClass("dida-repeat-inline-meta");
-                    item.appendChild(rDiv);
-                }
+    private buildTimelineRowSignature(task: DidaTask, kind: "all-day" | "time"): string {
+        const dateKey = this.selectedDate ? this.selectedDate.toDateString() : "";
+        const selectedMs = this.selectedDate ? new Date(this.selectedDate).setHours(0, 0, 0, 0) : 0;
+        const pathLabel = getTaskPathLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask"));
+        const parentLabel = getTaskParentLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask"));
+        return JSON.stringify([
+            buildTaskSignature(task),
+            kind,
+            dateKey,
+            selectedMs,
+            pathLabel,
+            parentLabel,
+            this.plugin.getUiLanguage()
+        ]);
+    }
+
+    private renderTimelineRows(container: HTMLElement, tasks: DidaTask[], kind: "all-day" | "time"): void {
+        const existing = this.collectKeyedChildren(container);
+        const entries: KeyedNodeEntry[] = [];
+        tasks.forEach((task) => {
+            const taskKey = getDidaTaskTreeKey(task) || task.id;
+            const composite = `row::${taskKey}`;
+            let item = existing.get(composite);
+            if (!item) {
+                item = document.createElement("div");
+                existing.set(composite, item);
             }
-
-            cb.onchange = debounce(async () => {
-                const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
-                if (idx !== -1) {
-                    // 先按本地状态切换样式，保存与远端同步在后台继续
-                    const pending = this.plugin.toggleTask(idx);
-                    item.classList.toggle("is-completed", cb.checked);
-                    if (cb.checked) {
-                        titleSpan.classList.remove("dida-timeline-task-title");
-                        titleSpan.classList.add("dida-timeline-task-completed");
-                    } else {
-                        titleSpan.classList.remove("dida-timeline-task-completed");
-                        titleSpan.classList.add("dida-timeline-task-title");
-                    }
-                    await pending;
-                }
-            }, 200);
-
-            if (task.items && task.items.length > 0) {
-                const activeCount = task.items.filter((i: any) => i.status === 1).length;
-                const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
-                setTextWithIcon(subSpan, `${activeCount}/${task.items.length}`, "list-todo");
-                subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
-                subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
-                subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
+            const signature = this.buildTimelineRowSignature(task, kind);
+            if (item.getAttribute("data-render-signature") !== signature) {
+                this.renderTimelineTaskRow(item, task, kind);
+                item.setAttribute("data-render-signature", signature);
             }
-
-            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId && !isTaskAbandoned(t));
-            if (task.didaId && childTasks.length > 0) {
-                const completedChilds = childTasks.filter(t => t.status === 2).length;
-                const childSpan = item.createEl("span", { cls: "dida-child-task-count" });
-                childSpan.addClass("dida-task-count-base", "dida-task-count-child", "dida-child-task-count-static");
-                this.renderChildCountBadge(childSpan, completedChilds, childTasks.length);
-                childSpan.setAttribute("aria-label", this.plugin.t("timeline.subtaskCount"));
-            }
-
-            const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
-            if (task.dueDate || task.startDate) {
-                try {
-                    dateSpan.textContent = this.formatScheduleDateLabel(task);
-                    const due = new Date(task.dueDate || task.startDate);
-                    due.setHours(0, 0, 0, 0);
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-                    if (due < today) dateSpan.classList.add("overdue");
-                    else if (due.getTime() === today.getTime()) dateSpan.classList.add("today");
-                } catch (e) {
-                    dateSpan.textContent = "";
-                }
-            } else {
-                setIconElement(dateSpan, "calendar-x");
-                dateSpan.classList.add("no-date");
-            }
-
-            dateSpan.addClass("dida-clickable-date");
-            dateSpan.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
-            dateSpan.onclick = (e) => {
-                e.stopPropagation();
-                const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
-                if (idx !== -1) {
-                    const d = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, new Date(d), async (value) => {
-                        await this.updateTimelineTaskSchedule(idx, value);
-                    }, e.currentTarget as HTMLElement, this.plugin, idx).open();
-                }
-            };
-
-            const delBtn = item.createEl("button", { cls: "dida-task-delete" });
-            setIconElement(delBtn, "x");
-            delBtn.onclick = (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                new DeleteConfirmModal(this.windowElement, {
-                    message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
-                    cancelLabel: this.plugin.t("common.cancel"),
-                    confirmLabel: this.plugin.t("common.delete"),
-                    onConfirm: async () => {
-                        const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
-                        if (idx === -1) return;
-                        await this.plugin.deleteTask(idx);
-                        this.renderTimelineView({ preserveScroll: true });
-                    }
-                }).open();
-            };
+            entries.push({ key: taskKey, kind: "row", element: item });
         });
+        reconcileKeyedChildren(container, entries);
     }
 
-    renderTimeTasks(container: HTMLElement, tasks: DidaTask[]) {
-        tasks.sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime());
-        tasks.forEach(task => {
-            const item = container.createDiv("dida-timeline-task-item dida-timeline-time-task");
-            item.setAttribute("data-task-id", task.id);
-            if (task.status === 2) item.addClass("is-completed");
+    private renderTimelineTaskRow(item: HTMLElement, task: DidaTask, kind: "all-day" | "time"): void {
+        item.className = kind === "all-day"
+            ? "dida-timeline-task-item dida-timeline-all-day-task"
+            : "dida-timeline-task-item dida-timeline-time-task";
+        item.empty();
+        item.setAttribute("data-task-id", task.id);
+        item.setAttribute("data-task-key", getDidaTaskTreeKey(task) || task.id);
+        if (task.status === 2) item.addClass("is-completed");
 
-            const elementContainer = item.createDiv("dida-timeline-element-container");
-            const timeLabel = elementContainer.createDiv("dida-timeline-time-label");
-            // 跨天任务取「当天那一段」的开始时间，中间日期从 00:00 开始；
-            // 单点时间任务显示时间点本身（区间被补成最小块，起点不是真实时刻）。
+        const elementContainer = item.createDiv("dida-timeline-element-container");
+        const timeLabel = elementContainer.createDiv("dida-timeline-time-label");
+        if (kind === "all-day") {
+            timeLabel.textContent = this.plugin.t("schedule.allDay");
+        } else {
             const segment = getTimeGridTaskSegment(task, this.selectedDate, 0);
             const dayStart = new Date(this.selectedDate);
             dayStart.setHours(0, 0, 0, 0);
             const labelMinutes = segment ? (isPointTimeGridTask(task) ? segment.end : segment.start) : 0;
             const labelTime = new Date(dayStart.getTime() + labelMinutes * 60000);
-            const timeStr = labelTime.toLocaleTimeString(resolveUiLocale(this.plugin.getUiLanguage()), {
+            timeLabel.textContent = labelTime.toLocaleTimeString(resolveUiLocale(this.plugin.getUiLanguage()), {
                 hour: "2-digit",
                 minute: "2-digit",
                 hour12: false
             });
-            timeLabel.textContent = timeStr;
+        }
 
-            const cb = elementContainer.createEl("input", { type: "checkbox" });
-            this.applyPriorityClass(cb, task.priority || 0);
-            cb.checked = task.status === 2;
-            const titleStack = item.createDiv("dida-timeline-task-main");
-            const titleSpan = titleStack.createEl("span", {
-                cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
+        const cb = elementContainer.createEl("input", { type: "checkbox" });
+        applyTaskPriorityClass(cb, task.priority || 0);
+        cb.checked = task.status === 2;
+
+        const titleStack = item.createDiv("dida-timeline-task-main");
+        const titleSpan = titleStack.createEl("span", {
+            cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
+        });
+        renderTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
+        titleSpan.setAttribute("aria-label", getTaskPathLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask")));
+        titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
+
+        const parentLabel = getTaskParentLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask"));
+        if (parentLabel) {
+            titleStack.createEl("span", {
+                cls: "dida-timeline-parent-label",
+                text: `↳ ${parentLabel}`
             });
-            this.renderTimelineTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
-            titleSpan.setAttribute("aria-label", this.getTaskPathLabel(task));
-            titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
+        }
 
-            const parentLabel = this.getParentTaskLabel(task);
-            if (parentLabel) {
-                titleStack.createEl("span", {
-                    cls: "dida-timeline-parent-label",
-                    text: `↳ ${parentLabel}`
-                });
+        if (task.repeatFlag && task.repeatFlag.trim() !== "") {
+            const repeatText = translateRepeatFlag(task.repeatFlag, this.plugin.getUiLanguage());
+            if (repeatText) {
+                const rDiv = document.createElement("div");
+                rDiv.className = "dida-task-repeat-rule";
+                setTextWithIcon(rDiv, repeatText.label, repeatText.icon, { textFirst: true });
+                rDiv.addClass("dida-repeat-inline-meta");
+                item.appendChild(rDiv);
             }
+        }
 
-            if (task.repeatFlag && task.repeatFlag.trim() !== "") {
-                const repeatText = translateRepeatFlag(task.repeatFlag, this.plugin.getUiLanguage());
-                if (repeatText) {
-                    const rDiv = document.createElement("div");
-                    rDiv.className = "dida-task-repeat-rule";
-                    setTextWithIcon(rDiv, repeatText.label, repeatText.icon, { textFirst: true });
-                    rDiv.addClass("dida-repeat-inline-meta");
-                    item.appendChild(rDiv);
+        cb.onchange = debounce(async () => {
+            const idx = this.findTimelineTaskIndex(task);
+            if (idx !== -1) {
+                const pending = this.plugin.toggleTask(idx);
+                item.classList.toggle("is-completed", cb.checked);
+                if (cb.checked) {
+                    titleSpan.classList.remove("dida-timeline-task-title");
+                    titleSpan.classList.add("dida-timeline-task-completed");
+                } else {
+                    titleSpan.classList.remove("dida-timeline-task-completed");
+                    titleSpan.classList.add("dida-timeline-task-title");
                 }
+                await pending;
             }
+        }, 200);
 
-            cb.onchange = async () => {
-                const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
-                if (idx !== -1) {
-                    // 先按本地状态切换样式，保存与远端同步在后台继续
-                    const pending = this.plugin.toggleTask(idx);
-                    item.classList.toggle("is-completed", cb.checked);
-                    if (cb.checked) {
-                        titleSpan.classList.remove("dida-timeline-task-title");
-                        titleSpan.classList.add("dida-timeline-task-completed");
-                    } else {
-                        titleSpan.classList.remove("dida-timeline-task-completed");
-                        titleSpan.classList.add("dida-timeline-task-title");
-                    }
-                    await pending;
-                }
-            };
+        const progress = getTaskCheckItemsProgress(task);
+        if (progress.total > 0) {
+            const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
+            setTextWithIcon(subSpan, `${progress.done}/${progress.total}`, "list-todo");
+            subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
+            subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
+            subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
+        }
 
-            if (task.items && task.items.length > 0) {
-                const activeCount = task.items.filter((i: any) => i.status === 1).length;
-                const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
-                setTextWithIcon(subSpan, `${activeCount}/${task.items.length}`, "list-todo");
-                subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
-                subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
-                subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
-            }
-
-            const childTasks = this.plugin.settings.tasks.filter(t => t.parentId === task.didaId && !isTaskAbandoned(t));
-            if (task.didaId && childTasks.length > 0) {
+        if (task.didaId) {
+            const allTasks = this.plugin.settings.tasks || [];
+            const childTasks = allTasks.filter(t => t.parentId === task.didaId && !isTaskAbandoned(t));
+            if (childTasks.length > 0) {
                 const completedChilds = childTasks.filter(t => t.status === 2).length;
                 const childSpan = item.createEl("span", { cls: "dida-child-task-count" });
                 childSpan.addClass("dida-task-count-base", "dida-task-count-child", "dida-child-task-count-static");
-                this.renderChildCountBadge(childSpan, completedChilds, childTasks.length);
+                childSpan.empty();
+                childSpan.addClass("dida-child-task-count-static");
+                const branchIcon = childSpan.createSpan({ cls: "dida-child-task-count-icon" });
+                setIconElement(branchIcon, "git-branch-plus");
+                childSpan.createSpan({
+                    cls: "dida-child-task-count-label",
+                    text: `${completedChilds}/${childTasks.length}`
+                });
                 childSpan.setAttribute("aria-label", this.plugin.t("timeline.subtaskCount"));
             }
+        }
 
-            const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
-            if (task.dueDate || task.startDate) {
-                try {
-                    dateSpan.textContent = this.formatScheduleDateLabel(task);
-                    const due = new Date(task.dueDate || task.startDate);
-                    due.setHours(0, 0, 0, 0);
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-                    if (due < today) dateSpan.classList.add("overdue");
-                    else if (due.getTime() === today.getTime()) dateSpan.classList.add("today");
-                } catch (e) {
-                    dateSpan.textContent = "";
-                }
-            } else {
-                setIconElement(dateSpan, "calendar-x");
-                dateSpan.classList.add("no-date");
+        const dateSpan = item.createEl("span", { cls: "dida-task-due-date" });
+        if (task.dueDate || task.startDate) {
+            try {
+                dateSpan.textContent = formatTaskCalendarDateLabel(task);
+                const state = getTaskRowDateState(task);
+                if (state === "overdue") dateSpan.classList.add("overdue");
+                else if (state === "today") dateSpan.classList.add("today");
+            } catch (e) {
+                dateSpan.textContent = "";
             }
-            dateSpan.addClass("dida-clickable-date");
-            dateSpan.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
-            dateSpan.onclick = (e) => {
-                e.stopPropagation();
-                const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
-                if (idx !== -1) {
-                    const date = task.startDate || task.dueDate || this.selectedDate;
-                    new DatePickerModal(this.app, date as any, async (value) => {
-                        await this.updateTimelineTaskSchedule(idx, value);
-                    }, e.currentTarget as HTMLElement, this.plugin, idx).open();
-                }
-            };
+        } else {
+            setIconElement(dateSpan, "calendar-x");
+            dateSpan.classList.add("no-date");
+        }
+        dateSpan.addClass("dida-clickable-date");
+        dateSpan.setAttribute("aria-label", this.plugin.t("timeline.setDueDate"));
+        dateSpan.onclick = (e) => {
+            e.stopPropagation();
+            const idx = this.findTimelineTaskIndex(task);
+            if (idx !== -1) {
+                const date = task.startDate || task.dueDate || this.selectedDate;
+                new DatePickerModal(this.app, date as any, async (value) => {
+                    await this.updateTimelineTaskSchedule(idx, value);
+                }, e.currentTarget as HTMLElement, this.plugin, idx).open();
+            }
+        };
 
-            const delBtn = item.createEl("button", { cls: "dida-task-delete" });
-            setIconElement(delBtn, "x");
-            delBtn.onclick = (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                new DeleteConfirmModal(this.windowElement, {
-                    message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
-                    cancelLabel: this.plugin.t("common.cancel"),
-                    confirmLabel: this.plugin.t("common.delete"),
-                    onConfirm: async () => {
-                        const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
-                        if (idx === -1) return;
-                        await this.plugin.deleteTask(idx);
-                        this.renderTimelineView({ preserveScroll: true });
-                    }
-                }).open();
-            };
-        });
+        const delBtn = item.createEl("button", { cls: "dida-task-delete" });
+        setIconElement(delBtn, "x");
+        delBtn.onclick = (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            new DeleteConfirmModal(this.windowElement, {
+                message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
+                cancelLabel: this.plugin.t("common.cancel"),
+                confirmLabel: this.plugin.t("common.delete"),
+                onConfirm: async () => {
+                    const idx = this.findTimelineTaskIndex(task);
+                    if (idx === -1) return;
+                    await this.plugin.deleteTask(idx);
+                    this.renderTimelineView();
+                }
+            }).open();
+        };
+    }
+
+    private findTimelineTaskIndex(task: DidaTask): number {
+        return resolveTaskIndex(this.plugin.settings.tasks, task, (task as any).originalIndex);
     }
 
     renderFloatingActionButton(container: HTMLElement) {
@@ -755,47 +696,82 @@ export class TimelineViewModal {
         }).open();
     }
 
-    toggleTimelineTaskDetails(item: HTMLElement, task: DidaTask, tab: string = "task-tab") {
-        if (this.taskDetailsPopup?.isAnchoredTo(item)) {
-            this.taskDetailsPopup.close();
+    private subscribeTaskStore(): void {
+        this.unsubscribeTaskStore();
+        const store = (this.plugin as any)?.taskStore as TaskStore | undefined;
+        if (!store || typeof store.subscribe !== "function") return;
+        this.storeUnsubscribe = store.subscribe((delta) => this.handleTaskStoreDelta(delta));
+    }
+
+    private unsubscribeTaskStore(): void {
+        if (this.storeUnsubscribe) {
+            this.storeUnsubscribe();
+            this.storeUnsubscribe = null;
+        }
+    }
+
+    private handleTaskStoreDelta(delta: TaskStoreDelta): void {
+        if (this.applyingStoreDelta || !this.contentEl) return;
+        this.applyingStoreDelta = true;
+        try {
+            this.renderTimelineView();
+            this.refreshOpenDetailsFromStore(delta);
+        } finally {
+            this.applyingStoreDelta = false;
+        }
+    }
+
+    private refreshOpenDetailsFromStore(delta: TaskStoreDelta): void {
+        const popup = this.taskDetailsPopup;
+        const current = this.taskDetailsTask;
+        if (!popup || !current) return;
+        const key = getDidaTaskTreeKey(current);
+        if (!key || !delta.changedKeys.has(key)) return;
+        const liveIndex = this.findTimelineTaskIndex(current);
+        if (liveIndex === -1) return;
+        const liveTask = this.plugin.settings.tasks[liveIndex];
+        if (!liveTask) return;
+        this.taskDetailsTask = liveTask;
+        const row = this.findTimelineRowElement(liveTask);
+        if (!row) {
+            if (!popup.isEditing()) popup.close();
             return;
         }
+        if (popup.isEditing()) {
+            popup.retarget(row);
+            return;
+        }
+        popup.retarget(row);
+        const scrollTop = popup.el.scrollTop;
+        popup.el.empty();
+        this.mountTimelineTaskDetails(popup, row, liveTask, this.taskDetailsTab);
+        popup.el.scrollTop = scrollTop;
+        popup.reposition();
+    }
 
-        const taskIndex = resolveTaskIndex(this.plugin.settings.tasks, task, (task as any).originalIndex);
-        const currentTask = taskIndex !== -1 ? this.plugin.settings.tasks[taskIndex] : null;
-        if (!currentTask) return;
+    private findTimelineRowElement(task: DidaTask | null | undefined): HTMLElement | null {
+        if (!task || !this.contentEl) return null;
+        const key = getDidaTaskTreeKey(task);
+        const rows = Array.from(this.contentEl.querySelectorAll<HTMLElement>(".dida-timeline-task-item"));
+        if (key) {
+            const match = rows.find(el => el.getAttribute("data-task-key") === key);
+            if (match) return match;
+        }
+        if (task.id) {
+            const match = rows.find(el => el.getAttribute("data-task-id") === task.id);
+            if (match) return match;
+        }
+        return null;
+    }
 
-        this.taskDetailsPopup?.close();
-        const popup = new TaskDetailsPopup(item, {
-            onDismiss: () => {
-                if (this.taskDetailsPopup === popup) this.taskDetailsPopup = null;
-            }
-        });
-        this.taskDetailsPopup = popup;
-
-        // 与侧边栏共用同一份详情面板，只是宿主（时间线窗口）不同。
+    private mountTimelineTaskDetails(popup: TaskDetailsPopup, item: HTMLElement, task: DidaTask, tab: string): void {
         const panel = new TaskDetailsPanel({
             app: this.app,
             plugin: this.plugin,
-            task: currentTask,
+            task,
             container: popup.el,
             tab,
             onLayout: () => popup.reposition(),
-            onTitleSaved: (title) => {
-                const titleEl = item.querySelector(".dida-timeline-task-title, .dida-timeline-task-completed");
-                if (titleEl) this.renderTimelineTaskTitleContent(titleEl as HTMLElement, title);
-                this.plugin.refreshTaskView();
-            },
-            onCheckItemsChanged: () => {
-                const liveIndex = resolveTaskIndex(this.plugin.settings.tasks, currentTask);
-                const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : currentTask;
-                this.refreshTimelineTaskCheckItems(item, liveTask);
-                this.plugin.refreshTaskView();
-            },
-            onProjectChanged: () => {
-                this.renderTimelineView({ preserveScroll: true });
-                this.plugin.refreshTaskView();
-            },
             onPriorityChange: (target, priority) => this.setTimelineTaskPriority(target, priority),
             onScheduleChange: (index, value) => this.updateTimelineTaskSchedule(index, value),
             onRequestClose: () => popup.close()
@@ -804,33 +780,29 @@ export class TimelineViewModal {
         popup.reposition();
     }
 
-    private applyPriorityClass(element: HTMLElement, priority: number) {
-        element.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
-        if (priority === 5) element.classList.add("dida-priority-high");
-        else if (priority === 3) element.classList.add("dida-priority-medium");
-        else if (priority === 1) element.classList.add("dida-priority-low");
-    }
+    toggleTimelineTaskDetails(item: HTMLElement, task: DidaTask, tab: string = "task-tab") {
+        if (this.taskDetailsPopup?.isAnchoredTo(item)) {
+            this.taskDetailsPopup.close();
+            return;
+        }
+        const taskIndex = this.findTimelineTaskIndex(task);
+        const currentTask = taskIndex !== -1 ? this.plugin.settings.tasks[taskIndex] : null;
+        if (!currentTask) return;
 
-    /** 详情面板改动检查项后原地刷新时间线任务项的计数，不等同步重建。 */
-    private refreshTimelineTaskCheckItems(item: HTMLElement, task: DidaTask) {
-        const items = Array.isArray(task.items) ? task.items : [];
-        const existing = item.querySelector<HTMLElement>(".dida-subtask-count");
-        if (items.length === 0) {
-            existing?.remove();
-            return;
-        }
-        const activeCount = items.filter((entry: any) => entry && entry.status === 1).length;
-        if (existing) {
-            setTextWithIcon(existing, `${activeCount}/${items.length}`, "list-todo");
-            return;
-        }
-        const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
-        setTextWithIcon(subSpan, `${activeCount}/${items.length}`, "list-todo");
-        subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
-        subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
-        subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
-        const anchor = item.querySelector<HTMLElement>(".dida-child-task-count, .dida-task-due-date");
-        if (anchor && anchor.parentElement === item) item.insertBefore(subSpan, anchor);
+        this.taskDetailsPopup?.close();
+        const popup = new TaskDetailsPopup(item, {
+            onDismiss: () => {
+                if (this.taskDetailsPopup === popup) {
+                    this.taskDetailsPopup = null;
+                    this.taskDetailsTask = null;
+                    this.taskDetailsTab = "task-tab";
+                }
+            }
+        });
+        this.taskDetailsPopup = popup;
+        this.taskDetailsTask = currentTask;
+        this.taskDetailsTab = tab;
+        this.mountTimelineTaskDetails(popup, item, currentTask, tab);
     }
 
     private async setTimelineTaskPriority(task: DidaTask, priority: number) {
@@ -839,9 +811,7 @@ export class TimelineViewModal {
         const target = this.plugin.settings.tasks[index];
         target.priority = priority;
         target.updatedAt = new Date().toISOString();
-        // 先刷新时间线与任务视图，保存/远端同步在后台继续
-        this.renderTimelineView({ preserveScroll: true });
-        this.plugin.refreshTaskView();
+        // saveSettings 同步 TaskStore 并通知各展示面按 key 增量刷新，保存/远端同步在后台继续
         await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && target.didaId) {
             setTimeout(async () => {
@@ -853,9 +823,7 @@ export class TimelineViewModal {
     async updateTimelineTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
-            const pending = taskView.updateTaskSchedule(index, value);
-            this.renderTimelineView({ preserveScroll: true });
-            await pending;
+            await taskView.updateTaskSchedule(index, value);
             return;
         }
         const task = this.plugin.settings.tasks[index];
@@ -880,9 +848,7 @@ export class TimelineViewModal {
             task.repeatFlag = value.repeatFlag || undefined;
         }
         task.updatedAt = new Date().toISOString();
-        // 先刷新时间线与任务视图，保存/远端同步在后台继续
-        this.renderTimelineView({ preserveScroll: true });
-        this.plugin.refreshTaskView();
+        // saveSettings 同步 TaskStore 并通知各展示面按 key 增量刷新，保存/远端同步在后台继续
         await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {

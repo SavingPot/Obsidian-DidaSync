@@ -639,6 +639,8 @@ export class TaskSyncService {
         }
         if (this.plugin.isReverseUpdating || (!lockHeld && this.isSyncing)) return { ...result, outcome: "skipped" };
         if (!lockHeld) this.isSyncing = true;
+        const batchPlugin = this.plugin as any;
+        batchPlugin.beginTaskStoreBatch?.();
         try {
             this.plugin.updateStatusBar(this.plugin.t("status.syncing"));
             const tasks: any[] = [];
@@ -977,6 +979,7 @@ export class TaskSyncService {
             this.plugin.updateStatusBar(this.plugin.t("notice.syncFailedShort"));
         } finally {
             if (!lockHeld) this.isSyncing = false;
+            batchPlugin.endTaskStoreBatch?.();
         }
         return result;
     }
