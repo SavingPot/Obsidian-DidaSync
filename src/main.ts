@@ -1,4 +1,6 @@
-import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, setIcon, TFile, normalizePath } from 'obsidian';
+import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, requestUrl, setIcon, TAbstractFile, TFile, normalizePath } from 'obsidian';
+import { applyChinaHolidayCache, normalizeChinaHolidayCache } from './chinaHolidays';
+import { ChinaHolidayRefreshOutcome, ChinaHolidayHttpFetch, refreshChinaHolidayCache } from './chinaHolidayService';
 import { localizedProjectName, MessageKey, MessageParams, ResolvedLanguage, resolveUiLanguage, translate } from './i18n';
 import { DidaApiClient } from './api/DidaApiClient';
 import { RRuleParser } from './core/RRuleParser';
@@ -208,6 +210,13 @@ export default class DidaSyncPlugin extends Plugin {
     _deletionReviewOpen: boolean = false;
     _taskStoreBatchDepth: number = 0;
     _taskStoreDirtyDuringBatch: boolean = false;
+    private didaLinkIdToPaths: Map<string, Set<string>> = new Map();
+    private didaLinkPathToIds: Map<string, Set<string>> = new Map();
+    private didaLinkIndexReady: boolean = false;
+    private didaLinkIndexPromise: Promise<void> | null = null;
+    private didaLinkIndexUpdateTimers: Map<string, number> = new Map();
+    private _chinaHolidayListeners: Set<() => void> = new Set();
+    private _chinaHolidayRefreshPromise: Promise<ChinaHolidayRefreshOutcome> | null = null;
 
     /** 同步等批量修改 settings.tasks 期间合并 TaskStore 发布，避免每个任务 saveSettings 都触发整列表重绘。 */
     beginTaskStoreBatch() {
@@ -249,6 +258,7 @@ export default class DidaSyncPlugin extends Plugin {
 
     async onload() {
         await this.loadSettings();
+        this.initializeChinaHolidays();
         document.documentElement.style.setProperty("--dida-hour-height", `${this.settings.timeBlockHourHeight || 80}px`);
 
         // Browsers keep an AudioContext suspended until a user gesture; prime it
@@ -479,6 +489,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!Array.isArray(this.settings.detachedSyncEntities)) this.settings.detachedSyncEntities = [];
         if (!Array.isArray(this.settings.tagCatalog)) this.settings.tagCatalog = [];
         if (!this.settings.nativeTaskLinkIndex || typeof this.settings.nativeTaskLinkIndex !== "object") this.settings.nativeTaskLinkIndex = {};
+        this.settings.chinaHolidayCache = normalizeChinaHolidayCache(this.settings.chinaHolidayCache);
         this.settings.pendingSyncOperations = this.settings.pendingSyncOperations.filter((operation) => {
             if (!operation) return false;
             return true;
@@ -2247,6 +2258,73 @@ export default class DidaSyncPlugin extends Plugin {
     /** 认证成功等后台状态变化后，刷新已打开的设置页（未打开则什么都不做）。 */
     refreshOpenSettingsTab(tabId?: string) {
         this.settingTab?.refreshIfOpen(tabId);
+    }
+
+    initializeChinaHolidays() {
+        applyChinaHolidayCache(this.settings.chinaHolidayCache);
+        void this.refreshChinaHolidays(false).catch((error) => {
+            console.warn("[DidaSync] failed to refresh China holiday data", error);
+        });
+        try {
+            this.registerInterval(window.setInterval(() => {
+                void this.refreshChinaHolidays(false).catch((error) => {
+                    console.warn("[DidaSync] failed to refresh China holiday data", error);
+                });
+            }, 60 * 60 * 1000));
+        } catch (e) { }
+    }
+
+    /** 订阅节假日数据更新（用于重绘打开着的重复规则日历预览）；返回取消订阅函数。 */
+    onChinaHolidaysUpdated(listener: () => void): () => void {
+        this._chinaHolidayListeners.add(listener);
+        return () => {
+            this._chinaHolidayListeners.delete(listener);
+        };
+    }
+
+    private notifyChinaHolidaysUpdated() {
+        this._chinaHolidayListeners.forEach((listener) => {
+            try {
+                listener();
+            } catch (error) {
+                console.warn("[DidaSync] failed to refresh holiday calendar preview", error);
+            }
+        });
+    }
+
+    async refreshChinaHolidays(force: boolean = false): Promise<ChinaHolidayRefreshOutcome> {
+        if (this._chinaHolidayRefreshPromise) return this._chinaHolidayRefreshPromise;
+        const run = this.runChinaHolidayRefresh(force);
+        this._chinaHolidayRefreshPromise = run;
+        try {
+            return await run;
+        } finally {
+            if (this._chinaHolidayRefreshPromise === run) this._chinaHolidayRefreshPromise = null;
+        }
+    }
+
+    private async runChinaHolidayRefresh(force: boolean): Promise<ChinaHolidayRefreshOutcome> {
+        const fetchImpl: ChinaHolidayHttpFetch = async (url: string) => {
+            const response = await requestUrl({ url, method: "GET", throw: false });
+            return { status: response.status, text: response.text };
+        };
+        const outcome = await refreshChinaHolidayCache({
+            cache: this.settings.chinaHolidayCache,
+            now: new Date(),
+            fetch: fetchImpl,
+            force
+        });
+        if (!outcome.checked) return outcome;
+        // 先更新内存并通知已打开的预览，再落盘；保存失败不影响本次会话的使用。
+        this.settings.chinaHolidayCache = outcome.cache;
+        applyChinaHolidayCache(outcome.cache);
+        if (outcome.changed) this.notifyChinaHolidaysUpdated();
+        try {
+            await this.saveSettings();
+        } catch (error) {
+            console.warn("[DidaSync] failed to save China holiday cache", error);
+        }
+        return outcome;
     }
 
     getAutoSyncIntervalMs() {

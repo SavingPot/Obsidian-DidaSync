@@ -189,6 +189,7 @@ export class TaskSchedulePicker {
     dateTimeLabel: HTMLElement | null = null;
     dateTimeClearButton: HTMLElement | null = null;
     repeatClearButton: HTMLElement | null = null;
+    private unsubscribeChinaHolidays: (() => void) | null = null;
 
     constructor(app: App, options: TaskSchedulePickerOptions) {
         this.app = app;
@@ -220,6 +221,10 @@ export class TaskSchedulePicker {
         this.calendar = this.root.createDiv("dida-task-schedule-calendar");
         this.renderCalendar();
         this.updateVisibility();
+        if (this.plugin && typeof this.plugin.onChinaHolidaysUpdated === "function") {
+            this.unsubscribeChinaHolidays?.();
+            this.unsubscribeChinaHolidays = this.plugin.onChinaHolidaysUpdated(() => this.renderCalendar());
+        }
     }
 
     /**
@@ -654,6 +659,8 @@ export class TaskSchedulePicker {
 
     /** 关闭整个 picker 时清理挂在 body 上的浮层。 */
     dispose(): void {
+        this.unsubscribeChinaHolidays?.();
+        this.unsubscribeChinaHolidays = null;
         this.closePopover();
     }
 
