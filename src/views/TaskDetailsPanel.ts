@@ -366,6 +366,26 @@ export class TaskDetailsPanel {
                     void persistCheckItems(false);
                 };
 
+                input.onkeydown = (e) => {
+                    if (e.key !== "Enter" || e.isComposing) return;
+                    e.preventDefault();
+                    item.title = input.value;
+                    const nextItem = {
+                        id: Date.now().toString(),
+                        title: "",
+                        status: 0,
+                        sortOrder: idx + 1
+                    };
+                    currentTask.items.splice(idx + 1, 0, nextItem);
+                    currentTask.items.forEach((entry: any, order: number) => {
+                        if (entry && typeof entry === "object") entry.sortOrder = order;
+                    });
+                    void persistCheckItems(false);
+                    renderCheckItems();
+                    const checkInputs = Array.from(checkList.querySelectorAll("input[type=\"text\"]")) as HTMLInputElement[];
+                    checkInputs[idx + 1]?.focus();
+                };
+
                 const delBtn = itemDiv.createEl("button", { cls: "dida-task-delete dida-task-detail-check-delete" });
                 setIconElement(delBtn, "x");
                 delBtn.onclick = (e) => {
