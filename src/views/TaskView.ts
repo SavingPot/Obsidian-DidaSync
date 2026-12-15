@@ -5026,9 +5026,9 @@ export class TaskView extends ItemView {
         // 未安排任务拖入时间表由全天块的 mousedown 自绘拖拽处理（原生 HTML5 拖放
         // 期间浏览器不派发滚轮，拖拽中无法滚动），这里不再需要 dragover / drop。
 
-        // 空白网格创建草稿：桌面鼠标按下即开始（拖动成时间段，单击成时间点）；
+        // 空白网格创建草稿：桌面鼠标按下开始，拖动成时间段；双击空白处创建时间点。
         // 手机触摸没有连续 mousemove，改为长按约 280ms 激活后拖动创建时间段，
-        // 长按前先滑动仍交给页面滚动；移动端已禁用轻点创建（长按后松手可创建时间点）。
+        // 长按前先滑动仍交给页面滚动；移动端保持长按后松手创建时间点。
         const draftOffsetX = 50; // Label width approx
         let draftMode: "range" | "point" | null = null;
         let tempTask: HTMLElement | null = null;
@@ -5276,9 +5276,10 @@ export class TaskView extends ItemView {
                 }
             };
 
-            const finish = () => {
+            const finish = (allowPointCreation: boolean = true) => {
                 if (!isDragging) {
-                    // 单击空白网格：按点击位置吸附到一个 15 分钟时间点，创建单点任务草稿。
+                    if (!allowPointCreation) return;
+                    // 点击空白网格：按点击位置吸附到一个 15 分钟时间点，创建单点任务草稿。
                     const rawSlot = Math.round((snapY(startY) - rect.top) / stepHeight);
                     const maxSlot = 1440 / TIME_GRID_STEP_MINUTES - 1;
                     const slot = Math.max(0, Math.min(maxSlot, rawSlot));
@@ -5362,10 +5363,21 @@ export class TaskView extends ItemView {
             const onMouseUp = () => {
                 document.removeEventListener("mousemove", onMouseMove);
                 document.removeEventListener("mouseup", onMouseUp);
-                gesture.finish();
+                // 桌面端单击空白不再创建时间点草稿，等双击事件再创建。
+                gesture.finish(false);
             };
             document.addEventListener("mousemove", onMouseMove);
             document.addEventListener("mouseup", onMouseUp);
+        });
+
+        grid.addEventListener("dblclick", (e) => {
+            if (Platform.isMobile) return;
+            if (e.button !== 0 || (e.target as HTMLElement).closest(".dida-time-block-task")) return;
+            if (Date.now() < suppressSyntheticGridMouseUntil) return;
+            if (tempTask) return;
+            e.preventDefault();
+            const gesture = createGridDraftGesture(e.clientX, e.clientY);
+            gesture?.finish(true);
         });
 
         let gridTouchTracking = false;
