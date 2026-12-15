@@ -4822,7 +4822,7 @@ export class TaskView extends ItemView {
 
         // 空白网格创建草稿：桌面鼠标按下即开始（拖动成时间段，单击成时间点）；
         // 手机触摸没有连续 mousemove，改为长按约 280ms 激活后拖动创建时间段，
-        // 长按前先滑动仍交给页面滚动，轻点仍走浏览器合成的鼠标事件创建时间点草稿。
+        // 长按前先滑动仍交给页面滚动；移动端已禁用轻点创建（长按后松手可创建时间点）。
         const draftOffsetX = 50; // Label width approx
         let draftMode: "range" | "point" | null = null;
         let tempTask: HTMLElement | null = null;
@@ -5146,6 +5146,7 @@ export class TaskView extends ItemView {
         };
 
         grid.addEventListener("mousedown", (e) => {
+            if (Platform.isMobile) return;
             if (e.button !== 0 || (e.target as HTMLElement).closest(".dida-time-block-task")) return;
             if (Date.now() < suppressSyntheticGridMouseUntil) return;
             const gesture = createGridDraftGesture(e.clientX, e.clientY);
@@ -5267,7 +5268,7 @@ export class TaskView extends ItemView {
             const touch = event.changedTouches[0];
             if (touch) gridTouchLastY = touch.clientY;
             if (!wasArmed) {
-                // 轻点 / 滑动：交回原有合成鼠标路径（轻点会创建单点草稿）。
+                // 轻点 / 滑动：结束触摸跟踪；移动端不再经由合成鼠标事件创建草稿。
                 resetGridTouchState();
                 return;
             }
