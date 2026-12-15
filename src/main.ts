@@ -186,6 +186,8 @@ export default class DidaSyncPlugin extends Plugin {
     debouncedEditorChange: (editor: Editor, info: any) => void;
     statusBarItem: HTMLElement | null = null;
     lastSyncResult: SyncResult | null = null;
+    /** 自动同步里颜色接口失败弹窗每次会话只弹一次，避免重复打扰；手动同步仍会展示。 */
+    _colorFetchFailureModalShown: boolean = false;
     timelineRibbonIconEl: HTMLElement | null = null;
     isManualSyncing: boolean = false;
     _cachedTaskLeaf: any = null;
@@ -2198,7 +2200,7 @@ export default class DidaSyncPlugin extends Plugin {
             this.updateStatusBar(this.t("status.disconnected"));
             this.statusBarItem.addEventListener("click", () => {
                 if (this.settings.accessToken) {
-                    if (this.lastSyncResult && this.lastSyncResult.outcome !== "success" && (this.lastSyncResult.failedDetails?.length || this.lastSyncResult.failedScopes?.length)) {
+                    if (this.lastSyncResult && this.lastSyncResult.outcome !== "success" && (this.lastSyncResult.failedDetails?.length || this.lastSyncResult.failedScopes?.length || this.lastSyncResult.colorFetchFailures?.length)) {
                         this.showSyncFailureDetails(this.lastSyncResult);
                     } else {
                         this.openTaskViewWithCache();
@@ -2506,7 +2508,14 @@ export default class DidaSyncPlugin extends Plugin {
                 };
             this.lastSyncResult = result;
             if (options.silentNotes !== true && this.localDeletionTracker) this.openPendingDeletionReview();
-            if (options.silentNotes !== true && result.outcome !== "success" && (result.failedDetails?.length || result.failedScopes?.length)) {
+            const hasColorFetchFailures = (result.colorFetchFailures?.length || 0) > 0;
+            const hasSyncFailure = !!((result.failedDetails?.length || result.failedScopes?.length));
+            if (options.silentNotes !== true && result.outcome !== "success" && (hasSyncFailure || hasColorFetchFailures)) {
+                if (hasColorFetchFailures) this._colorFetchFailureModalShown = true;
+                this.showSyncFailureDetails(result);
+            } else if (hasColorFetchFailures && !this._colorFetchFailureModalShown) {
+                // 自动 / 后台同步没有用户触发界面，颜色接口失败只在本会话第一次弹出，避免反复打扰
+                this._colorFetchFailureModalShown = true;
                 this.showSyncFailureDetails(result);
             }
             return result;

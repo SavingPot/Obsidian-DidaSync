@@ -487,6 +487,198 @@ async function run() {
     assert.equal(remotelyCompletedTask.remoteDeleted, false);
     assert.ok(completedVerificationCalls > 0);
 
+    // 收集箱颜色：/project 列表不含收集箱，且真实 id 未必能走 /project/{id}/data；必须优先走 /project/inbox/data。
+    const { TaskRemoteSnapshotLoader } = require("../src/sync/TaskRemoteSnapshotLoader");
+    const loaderCalls: string[] = [];
+    const inboxLoader = new TaskRemoteSnapshotLoader(withTestTranslator({
+        apiClient: {
+            buildApiUrl,
+            async makeAuthenticatedRequest(url: string) {
+                loaderCalls.push(url);
+                if (url.endsWith("/project/inbox/data") || url.endsWith("/project/inbox999/data")) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        async json() {
+                            return {
+                                project: { id: "inbox999", name: "收集箱", color: "#3B82F6", closed: false },
+                                tasks: [{ id: "inbox-task-1", title: "收集箱任务", projectId: "inbox999", status: 0 }]
+                            };
+                        }
+                    };
+                }
+                return { ok: false, status: 404 };
+            }
+        }
+    }, "zh") as any);
+    const inboxSnapshot = await inboxLoader.fetchInbox(
+        "inbox999",
+        { id: "inbox", name: "收集箱" },
+        (projectId: string) => projectId.startsWith("inbox") ? "inbox" : projectId,
+        (projectId?: string) => !!projectId && projectId.startsWith("inbox")
+    );
+    assert.ok(loaderCalls[0].endsWith("/project/inbox/data"), "inbox snapshot must try the literal inbox endpoint before its real id");
+    assert.equal(inboxSnapshot.project?.color, undefined, "inbox metadata must not carry a cloud-fetched color");
+    assert.equal(inboxSnapshot.discoveredInboxProjectId, "inbox999");
+    assert.equal(inboxSnapshot.tasks[0].projectId, "inbox");
+    assert.equal(inboxSnapshot.tasks[0].projectColor, undefined, "inbox tasks must not carry a cloud-fetched color");
+
+    let capturedProjectMap: Map<string, any> | null = null;
+    const inboxColorPlugin = {
+        settings: {
+            accessToken: "token",
+            tasks: [],
+            pendingSyncOperations: [],
+            reverseCompletionMeta: {},
+            syncConsistencyMeta: {},
+            remoteInboxProjectId: "inbox999"
+        },
+        apiClient: {
+            buildApiUrl,
+            async getCompletedTasks() { return []; },
+            async makeAuthenticatedRequest(url: string) {
+                if (url.endsWith("/project")) return { ok: true, status: 200, async json() { return [{ id: "p1", name: "P1", color: "#F18181" }]; } };
+                if (url.endsWith("/tag")) return { ok: true, status: 200, async json() { return []; } };
+                if (url.includes("/project/p1/")) return { ok: true, status: 200, async json() { return []; } };
+                if (url.endsWith("/project/inbox999/data")) {
+                    return { ok: true, status: 200, async json() { return { project: { id: "inbox999", name: "收集箱", color: "#3B82F6" }, tasks: [] }; } };
+                }
+                return { ok: false, status: 404 };
+            }
+        },
+        mergeRemoteProjectsIntoCatalog(projectMap: Map<string, any>) {
+            capturedProjectMap = new Map(projectMap);
+            return true;
+        },
+        mergeRemoteTagsIntoSettings() { return false; },
+        ...pluginClassifiers,
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const inboxColorManager = new SyncManager(withTestTranslator(inboxColorPlugin, "zh") as any);
+    const inboxColorResult = await inboxColorManager.syncFromDidaList();
+    assert.equal(inboxColorResult.outcome, "success");
+    assert.equal(capturedProjectMap?.get("inbox")?.color, undefined, "cloud inbox color must be ignored (manual setting only)");
+
+    // /project 超时仍能通过 /project/inbox/data 拿到收集箱任务；收集箱颜色不从云端获取，缓存清单颜色不能被抹掉。
+    const timeoutLoaderCalls: string[] = [];
+    let timeoutCapturedProjectMap: Map<string, any> | null = null;
+    const projectTimeoutPlugin = {
+        settings: {
+            accessToken: "token",
+            tasks: [],
+            projects: [{ id: "cached-project", name: "缓存清单", color: "#10B981" }],
+            pendingSyncOperations: [],
+            reverseCompletionMeta: {},
+            syncConsistencyMeta: {},
+            remoteInboxProjectId: "inbox999"
+        },
+        getProjectCatalog() {
+            return [{ id: "inbox999", name: "收集箱", isArchived: false, isLocalOnly: false }];
+        },
+        apiClient: {
+            buildApiUrl,
+            async getCompletedTasks() { return []; },
+            async makeAuthenticatedRequest(url: string) {
+                timeoutLoaderCalls.push(url);
+                if (url.endsWith("/project")) throw new Error("网络请求错误: 请求超时（20 秒）");
+                if (url.endsWith("/tag")) return { ok: true, status: 200, async json() { return []; } };
+                if (url.endsWith("/project/inbox/data")) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        async json() {
+                            return {
+                                project: { id: "inbox999", name: "收集箱", color: "#4D8CF5", closed: false },
+                                tasks: [{ id: "inbox-timeout-task", title: "超时同步任务", projectId: "inbox999", status: 0 }]
+                            };
+                        }
+                    };
+                }
+                return { ok: false, status: 404 };
+            }
+        },
+        mergeRemoteProjectsIntoCatalog(projectMap: Map<string, any>) {
+            timeoutCapturedProjectMap = new Map(projectMap);
+            return true;
+        },
+        mergeRemoteTagsIntoSettings() { return false; },
+        ...pluginClassifiers,
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const projectTimeoutManager = new SyncManager(withTestTranslator(projectTimeoutPlugin, "zh") as any);
+    const projectTimeoutResult = await projectTimeoutManager.syncFromDidaList();
+    assert.equal(projectTimeoutResult.outcome, "partial", "/project timeout should remain visible");
+    assert.equal(timeoutCapturedProjectMap?.get("inbox")?.color, undefined, "cloud inbox color must be ignored");
+    assert.equal(timeoutCapturedProjectMap?.get("cached-project")?.color, "#10B981", "cached project colors should not be wiped by /project timeout");
+    assert.ok(!timeoutLoaderCalls.some(url => url.endsWith("/project/inbox")), "inbox probing must stop once tasks are fetched (no cloud color fetching)");
+
+    // 清单 / 标签颜色接口失败：同步结果带上具体报错，而不是只弹一次性 Notice
+    const colorFailurePlugin = {
+        settings: {
+            accessToken: "token",
+            tasks: [],
+            pendingSyncOperations: [],
+            reverseCompletionMeta: {},
+            syncConsistencyMeta: {},
+            remoteInboxProjectId: "inbox999"
+        },
+        apiClient: {
+            buildApiUrl,
+            async getCompletedTasks() { return []; },
+            async makeAuthenticatedRequest(url: string) {
+                if (url.endsWith("/project")) {
+                    return { ok: false, status: 500, async text() { return "upstream project timeout"; } };
+                }
+                if (url.endsWith("/tag")) {
+                    return { ok: false, status: 403, async text() { return "missing tag scope"; } };
+                }
+                if (url.endsWith("/project/inbox999/data")) return { ok: true, status: 200, async json() { return []; } };
+                return { ok: false, status: 404 };
+            }
+        },
+        mergeRemoteProjectsIntoCatalog() { return false; },
+        mergeRemoteTagsIntoSettings() { return false; },
+        ...pluginClassifiers,
+        updateStatusBar() { },
+        refreshTaskView() { },
+        async saveSettings() { },
+        isReverseUpdating: false
+    };
+    const colorFailureManager = new SyncManager(withTestTranslator(colorFailurePlugin, "zh") as any);
+    const colorFailureResult = await colorFailureManager.syncFromDidaList();
+    assert.equal(colorFailureResult.outcome, "partial", "color fetch failures should mark sync as partial");
+    assert.equal(colorFailureResult.colorFetchFailures?.length, 2);
+    const projectFailure = colorFailureResult.colorFetchFailures?.find(failure => failure.target === "projects");
+    assert.equal(projectFailure?.endpoint, "/project");
+    assert.match(projectFailure?.reason || "", /HTTP 500/);
+    assert.match(projectFailure?.reason || "", /upstream project timeout/);
+    const tagFailure = colorFailureResult.colorFetchFailures?.find(failure => failure.target === "tags");
+    assert.equal(tagFailure?.endpoint, "/tag");
+    assert.match(tagFailure?.reason || "", /HTTP 403/);
+    assert.match(tagFailure?.reason || "", /missing tag scope/);
+
+    // 仅标签颜色接口失败（清单列表正常）也应标记 partial 并带具体原因
+    colorFailurePlugin.apiClient.makeAuthenticatedRequest = async (url: string) => {
+        if (url.endsWith("/project")) return { ok: true, status: 200, async json() { return []; } };
+        if (url.endsWith("/tag")) return { ok: false, status: 502, async text() { return "bad gateway"; } };
+        if (url.endsWith("/project/inbox999/data")) return { ok: true, status: 200, async json() { return []; } };
+        return { ok: false, status: 404 };
+    };
+    const tagOnlyManager = new SyncManager(withTestTranslator(colorFailurePlugin, "zh") as any);
+    const tagOnlyResult = await tagOnlyManager.syncFromDidaList();
+    assert.equal(tagOnlyResult.outcome, "partial");
+    assert.equal(tagOnlyResult.failedScopes.includes("projects"), false);
+    assert.equal(tagOnlyResult.colorFetchFailures?.length, 1);
+    assert.equal(tagOnlyResult.colorFetchFailures?.[0].target, "tags");
+    assert.match(tagOnlyResult.colorFetchFailures?.[0].reason || "", /HTTP 502/);
+    assert.match(tagOnlyResult.colorFetchFailures?.[0].reason || "", /bad gateway/);
+
     console.log("repeat task cloud authority regression test passed");
 }
 

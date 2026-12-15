@@ -259,6 +259,12 @@ export interface NativeTaskLinkRecord {
     lastSeenAt: string;
 }
 
+export interface ColorFetchFailure {
+    target: "projects" | "tags";
+    endpoint: string;
+    reason: string;
+}
+
 export interface SyncResult {
     outcome: "success" | "partial" | "failed" | "skipped";
     uploaded: number;
@@ -266,6 +272,7 @@ export interface SyncResult {
     failedScopes: string[];
     failedOperations: string[];
     failedDetails?: SyncFailureDetail[];
+    colorFetchFailures?: ColorFetchFailure[];
     cleanupPerformed: boolean;
     scopeResults?: SyncScopeResult[];
     noteSummary?: DidaNoteSyncSummary;
