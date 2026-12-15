@@ -10,7 +10,7 @@ export type TaskMenuItemOptions = {
     danger?: boolean;
     /** 二级菜单标识；带此字段的项在悬停/点击时打开二级菜单。 */
     submenu?: string;
-    onClick?: () => void | Promise<void>;
+    onClick?: (item: HTMLElement, event: MouseEvent) => void | Promise<void>;
 };
 
 export type ProjectMenuEntry = {
@@ -193,7 +193,7 @@ export abstract class TaskMenuBase {
             item.onclick = async (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                await options.onClick?.();
+                await options.onClick?.(item, event);
             };
         }
         return item;

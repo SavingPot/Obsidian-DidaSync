@@ -23,7 +23,7 @@ export class ProjectVisibilityModal extends Modal {
 
         const projects = this.getProjects();
         if (projects.length === 0) {
-            content.createDiv("dida-settings-info", { text: this.plugin.t("modal.visibility.empty") });
+            content.createDiv({ cls: "dida-settings-info", text: this.plugin.t("modal.visibility.empty") });
         } else {
             projects.forEach((project) => this.renderProjectRow(content, project));
         }

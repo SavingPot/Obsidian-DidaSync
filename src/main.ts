@@ -2369,8 +2369,9 @@ export default class DidaSyncPlugin extends Plugin {
         }));
 
         this.registerEvent(this.app.vault.on("modify", async (file) => {
-            if (!this._isUpdatingNativeTaskStatus && this.settings.enableNativeTaskSync && file.extension === "md") {
-                const path = file.path;
+            const targetFile = file as TFile;
+            if (!this._isUpdatingNativeTaskStatus && this.settings.enableNativeTaskSync && targetFile.extension === "md") {
+                const path = targetFile.path;
                 if (!this._nativeTaskSyncTimeouts) this._nativeTaskSyncTimeouts = new Map();
                 if (this._nativeTaskSyncTimeouts.has(path)) {
                     clearTimeout(this._nativeTaskSyncTimeouts.get(path)!);
@@ -2379,8 +2380,8 @@ export default class DidaSyncPlugin extends Plugin {
                     this._nativeTaskSyncTimeouts!.delete(path);
                     if (this._isUpdatingNativeTaskStatus) return;
                     try {
-                        const content = await this.app.vault.read(file);
-                        const nativeTasks = this.nativeTaskSyncManager.detectNativeTasks(content, file.path);
+                        const content = await this.app.vault.read(targetFile);
+                        const nativeTasks = this.nativeTaskSyncManager.detectNativeTasks(content, targetFile.path);
                         let changed = false;
                         for (const nativeTask of nativeTasks) {
                             if (nativeTask.hasLink && nativeTask.didaId) {
@@ -3107,8 +3108,8 @@ export default class DidaSyncPlugin extends Plugin {
         this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => {
             this.handleEditorChange(editor, info);
         }));
-        this.registerEvent(this.app.workspace.on("click", (evt) => {
-            this.handleTaskLinkClick(evt as MouseEvent);
+        this.registerEvent((this.app.workspace as any).on("click", (evt: MouseEvent) => {
+            this.handleTaskLinkClick(evt);
         }));
         this.registerEvent(this.app.workspace.on("file-open", () => {
             this.setupDidaLinkHandler();
@@ -3278,7 +3279,7 @@ export default class DidaSyncPlugin extends Plugin {
             if (!editorDom && typeof editorAny.getInputField === "function") editorDom = editorAny.getInputField();
             if (!editorDom) editorDom = editorAny.dom || null;
             if (!editorDom) {
-                const activeView: any = this.app.workspace.getActiveViewOfType("markdown");
+                const activeView: any = (this.app.workspace as any).getActiveViewOfType("markdown");
                 editorDom = activeView?.editor?.cm?.dom || activeView?.editor?.dom || null;
             }
 
@@ -3843,7 +3844,8 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             let targetLeaf: any = null;
             for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-                if (leaf.view && leaf.view.file && leaf.view.file.path === file.path) {
+                const view = leaf.view as any;
+                if (view && view.file && view.file.path === file.path) {
                     targetLeaf = leaf;
                     break;
                 }
@@ -4027,7 +4029,7 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             for (const modalEl of document.querySelectorAll(".modal")) {
                 if (modalEl.querySelector(".dida-timeline-modal") || modalEl.querySelector(".dida-timeline-container")) {
-                    const modal = this.app.workspace.getActiveModal();
+                    const modal = (this.app.workspace as any).getActiveModal();
                     if (modal && typeof (modal as any).toggleTimelineTaskDetails === "function") return modal;
                 }
             }

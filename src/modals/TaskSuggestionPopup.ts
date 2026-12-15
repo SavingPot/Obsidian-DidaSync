@@ -42,7 +42,7 @@ export class TaskSuggestionPopup {
         return (this.plugin.settings.tasks || []).filter(t => {
             if (this.plugin.isTaskListItem && !this.plugin.isTaskListItem(t)) return false;
             if (isTaskAbandoned(t)) return false;
-            const isCompleted = t.completed === true || t.completed === 2 || t.status === 2;
+            const isCompleted = t.completed === true || (t.completed as unknown) === 2 || t.status === 2;
             const isArchived = t.projectClosed === true;
 
             if (isCompleted) return false;

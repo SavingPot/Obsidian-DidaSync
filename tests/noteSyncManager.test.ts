@@ -78,6 +78,10 @@ function makePlugin(app: any) {
             didaNoteSyncProjectIds: ["p1"],
             didaNoteSyncRecords: [],
             didaNoteSyncLastRun: null,
+            syncDeletionCandidates: [] as any[],
+            detachedSyncEntities: [] as string[],
+            nativeTaskLinkIndex: {} as Record<string, { path: string }>,
+            remoteInboxProjectId: "",
             tasks: [],
             projectCatalog: [
                 { id: "p1", name: "Notes Project", isArchived: false, isLocalOnly: false, kind: "NOTE", viewMode: "note" }

@@ -25,7 +25,7 @@ export function normalizeCompletedTaskProjectIds(projectIds?: string[]) {
 export function normalizeCompletedTaskCacheSegments(segments: unknown): CompletedTaskCacheSegment[] {
     if (!Array.isArray(segments)) return [];
     return segments
-        .map((segment) => {
+        .map((segment): CompletedTaskCacheSegment | null => {
             if (!segment || typeof segment !== "object") return null;
             const startDate = String((segment as any).startDate || "");
             const endDate = String((segment as any).endDate || "");

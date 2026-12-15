@@ -1,4 +1,4 @@
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridColumnCapacity, getTimeGridDay, getTimeGridRange, getTimeGridTaskClockLabels, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, roundDateUpToStep, snapDuration, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from "../src/timeGrid";
 
 function assertEqual(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) throw new Error(`${message}: expected ${expected}, got ${actual}`);
@@ -371,11 +371,123 @@ assertEqual(doTimeGridTasksOverlap(pointAt2230, {
     startDate: new Date(2026, 5, 24, 22, 45).toISOString(),
     dueDate: new Date(2026, 5, 24, 22, 45).toISOString(),
     isAllDay: false
-}), false, "back-to-back point times 15 minutes apart do not collide");
+}), true, "point times 15 minutes apart collide due to rendered card height");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 23, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 23, 0).toISOString(),
+    isAllDay: false
+}), true, "point times 30 minutes apart collide due to rendered card height");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 23, 15).toISOString(),
+    dueDate: new Date(2026, 5, 24, 23, 15).toISOString(),
+    isAllDay: false
+}), false, "point times 45 minutes apart only touch and stay in one column");
+assertEqual(doTimeGridTasksOverlap(pointAt2230, {
+    startDate: new Date(2026, 5, 24, 22, 40).toISOString(),
+    dueDate: new Date(2026, 5, 24, 23, 0).toISOString(),
+    isAllDay: false
+}), true, "point time collides with a range inside its visual footprint");
 assertEqual(doTimeGridTasksOverlap(crossDayStarting2230, {
     startDate: new Date(2026, 5, 24, 20, 0).toISOString(),
     dueDate: new Date(2026, 5, 24, 22, 30).toISOString(),
     isAllDay: false
 }), false, "back-to-back ranges do not collide");
+
+assertEqual(POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, 22.5, "point visual half span");
+const pointAt1400 = {
+    startDate: new Date(2026, 5, 24, 14, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 14, 0).toISOString(),
+    isAllDay: false
+};
+const pointVisual = getTimeGridTaskVisualInterval(pointAt1400, new Date(2026, 5, 24), 0, 45);
+assertEqual(pointVisual?.start, 840 - 22.5, "point visual interval is centered above due time");
+assertEqual(pointVisual?.end, 840 + 22.5, "point visual interval is centered below due time");
+const pointAtStart = getTimeGridTaskVisualInterval(
+    { startDate: new Date(2026, 5, 24, 6, 0).toISOString(), dueDate: new Date(2026, 5, 24, 6, 0).toISOString(), isAllDay: false },
+    new Date(2026, 5, 24),
+    6,
+    45
+);
+assertEqual(pointAtStart?.start, -22.5, "point at grid start extends above grid");
+assertEqual(pointAtStart?.end, 22.5, "point at grid start extends below grid");
+const shortRangeVisual = getTimeGridTaskVisualInterval({
+    startDate: new Date(2026, 5, 24, 9, 0).toISOString(),
+    dueDate: new Date(2026, 5, 24, 9, 15).toISOString(),
+    isAllDay: false
+}, new Date(2026, 5, 24), 0, 45);
+assertEqual(shortRangeVisual?.start, 540, "range visual interval starts at task start");
+assertEqual(shortRangeVisual?.end, 585, "short range visual interval grows downward to measured height");
+
+// ---- 动态分列 + 最小列宽 + 溢出聚合 ----
+assertEqual(getTimeGridColumnCapacity(1019), 11, "wide grid fits 11 readable columns at 80px minimum");
+assertEqual(getTimeGridColumnCapacity(300), 3, "narrow sidebar fits 3 columns at 80px minimum");
+assertEqual(getTimeGridColumnCapacity(200), 2, "very narrow width keeps at least 2 columns");
+assertEqual(getTimeGridColumnCapacity(400), 4, "medium width fits 4 columns");
+assertEqual(getTimeGridColumnCapacity(0), 2, "unknown width falls back to base columns");
+
+const interval = (start: number, end: number) => ({ start, end });
+const threeOverlapTasks = ["a", "b", "c"];
+const threeOverlapIntervals = new Map<string, { start: number; end: number }>([
+    ["a", interval(540, 600)],
+    ["b", interval(555, 615)],
+    ["c", interval(570, 630)]
+]);
+const wideThree = layoutTimeGridColumns(threeOverlapTasks, threeOverlapIntervals, { availableWidth: 600 });
+assertEqual(wideThree.placements.length, 3, "wide dense cluster keeps all tasks visible");
+assertEqual(wideThree.overflowGroups.length, 0, "wide dense cluster needs no overflow group");
+assertEqual(wideThree.placements.map(p => p.column).join(","), "0,1,2", "three pairwise overlapping tasks use three columns");
+assertEqual(wideThree.placements.every(p => p.columnCount === 3), true, "dense cluster columns share columnCount 3");
+
+const isolated = layoutTimeGridColumns(["solo"], new Map([["solo", interval(540, 600)]]), { availableWidth: 600 });
+assertEqual(isolated.placements[0].column, 0, "isolated task keeps first column");
+assertEqual(isolated.placements[0].columnCount, 2, "isolated task preserves original half-width 2-column look");
+
+const touching = layoutTimeGridColumns(
+    ["x", "y"],
+    new Map([["x", interval(0, 60)], ["y", interval(60, 120)]]),
+    { availableWidth: 600 }
+);
+assertEqual(touching.placements.map(p => p.columnCount).join(","), "2,2", "back-to-back tasks remain independent clusters");
+
+const narrowThree = layoutTimeGridColumns(threeOverlapTasks, threeOverlapIntervals, { availableWidth: 200 });
+assertEqual(narrowThree.placements.length, 1, "narrow dense cluster keeps regular columns only");
+assertEqual(narrowThree.placements[0].task, "a", "first task stays in regular column");
+assertEqual(narrowThree.placements[0].column, 0, "regular task column index");
+assertEqual(narrowThree.placements[0].columnCount, 2, "overflow cluster uses full column count");
+assertEqual(narrowThree.overflowGroups.length, 1, "remaining overlapping tasks form one overflow group");
+assertEqual(narrowThree.overflowGroups[0].tasks.join(","), "b,c", "overflow group collects remaining tasks");
+assertEqual(narrowThree.overflowGroups[0].column, 1, "overflow group sits in last column");
+assertEqual(narrowThree.overflowGroups[0].columnCount, 2, "overflow group shares column count");
+assertEqual(narrowThree.overflowGroups[0].interval.start, 555, "overflow group starts at earliest task visual start");
+assertEqual(narrowThree.overflowGroups[0].interval.end, 630, "overflow group ends at latest task visual end");
+
+const fiveOverlapTasks = ["a", "b", "c", "d", "e"];
+const fiveOverlapIntervals = new Map<string, { start: number; end: number }>([
+    ["a", interval(540, 600)],
+    ["b", interval(555, 615)],
+    ["c", interval(570, 630)],
+    ["d", interval(585, 645)],
+    ["e", interval(590, 650)]
+]);
+const mediumFive = layoutTimeGridColumns(fiveOverlapTasks, fiveOverlapIntervals, { availableWidth: 400 });
+assertEqual(mediumFive.placements.length, 3, "medium width shows maxColumns - 1 regular columns");
+assertEqual(mediumFive.placements.every(p => p.columnCount === 4), true, "regular tasks reserve last column for overflow");
+assertEqual(mediumFive.overflowGroups.length, 1, "remaining overlapping tasks form one group");
+assertEqual(mediumFive.overflowGroups[0].tasks.join(","), "d,e", "overflow tasks are those beyond regular columns");
+assertEqual(mediumFive.overflowGroups[0].column, 3, "overflow uses final column");
+
+const splitOverflowTasks = ["a", "b", "e", "c"];
+const splitOverflowIntervals = new Map<string, { start: number; end: number }>([
+    ["a", interval(0, 100)],
+    ["b", interval(20, 30)],
+    ["e", interval(25, 35)],
+    ["c", interval(80, 90)]
+]);
+const splitOverflow = layoutTimeGridColumns(splitOverflowTasks, splitOverflowIntervals, { availableWidth: 200 });
+assertEqual(splitOverflow.placements.length, 1, "one regular task in narrow dense chain");
+assertEqual(splitOverflow.overflowGroups.length, 2, "disjoint overflow tasks split into separate aggregate cards");
+assertEqual(splitOverflow.overflowGroups[0].tasks.join(","), "b,e", "first overflow component groups overlapping tasks");
+assertEqual(splitOverflow.overflowGroups[1].tasks.join(","), "c", "second overflow component keeps separate task");
+assertEqual(splitOverflow.overflowGroups[0].interval.end <= splitOverflow.overflowGroups[1].interval.start, true, "overflow aggregate cards do not overlap vertically");
 
 console.log("timeGrid tests passed");

@@ -8,6 +8,7 @@ import { DatePickerModal } from "../modals/DatePickerModal";
 import { hasExplicitSchedule } from "../modals/datePickerSchedule";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
+import { shiftTaskScheduleDates } from "../taskSchedule";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
 import type { TaskView } from "./TaskView";
@@ -35,7 +36,11 @@ export class TaskContextMenu extends TaskMenuBase {
     }
 
     private closedNotified = false;
+    private pendingConfirm: DeleteConfirmModal | null = null;
     protected onMenuClosed(): void {
+        const pending = this.pendingConfirm;
+        this.pendingConfirm = null;
+        pending?.close();
         if (this.closedNotified) return;
         this.closedNotified = true;
         this.onClosed?.();
@@ -51,6 +56,13 @@ export class TaskContextMenu extends TaskMenuBase {
         const live = this.view.findTaskRowElement(this.task);
         if (live) this.taskItem = live;
         return this.taskItem;
+    }
+
+    /** 关闭菜单前记录被点击菜单项的视口矩形，供桌面端确认框就近弹出。 */
+    private getConfirmAnchor(menuItem?: HTMLElement | null): DOMRect | null {
+        if (!menuItem) return null;
+        const rect = menuItem.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 ? rect : null;
     }
 
     openAt(event: MouseEvent): void {
@@ -96,11 +108,6 @@ export class TaskContextMenu extends TaskMenuBase {
             onClick: () => this.linkParent()
         });
         this.addMenuItem(root, {
-            icon: "circle-x",
-            label: this.t("taskContextMenu.abandon"),
-            onClick: () => this.abandon()
-        });
-        this.addMenuItem(root, {
             icon: "folder-input",
             label: this.t("taskContextMenu.moveTo"),
             submenu: "move"
@@ -112,12 +119,19 @@ export class TaskContextMenu extends TaskMenuBase {
         });
         this.addSeparator(root);
         this.addMenuItem(root, {
+            icon: "circle-x",
+            label: this.t("taskContextMenu.abandon"),
+            onClick: (item) => this.abandon(item)
+        });
+        this.addMenuItem(root, {
             icon: "trash-2",
             label: this.t("taskContextMenu.delete"),
             danger: true,
-            onClick: () => {
-                this.close();
-                this.view.deleteSelectedTasks();
+            onClick: (item) => {
+                const anchorRect = this.getConfirmAnchor(item);
+                if (Platform.isMobile) this.close();
+                const modal = this.view.deleteSelectedTasks(anchorRect);
+                if (modal && !Platform.isMobile) this.pendingConfirm = modal;
             }
         });
     }
@@ -136,11 +150,6 @@ export class TaskContextMenu extends TaskMenuBase {
             icon: "link",
             label: this.t("taskContextMenu.linkParent"),
             onClick: () => this.linkParent()
-        });
-        this.addMenuItem(root, {
-            icon: "circle-x",
-            label: this.t("taskContextMenu.abandon"),
-            onClick: () => this.abandon()
         });
         this.addMenuItem(root, {
             icon: "folder-input",
@@ -172,10 +181,15 @@ export class TaskContextMenu extends TaskMenuBase {
             onClick: () => this.convertToNote()
         });
         this.addMenuItem(root, {
+            icon: "circle-x",
+            label: this.t("taskContextMenu.abandon"),
+            onClick: (item) => this.abandon(item)
+        });
+        this.addMenuItem(root, {
             icon: "trash-2",
             label: this.t("taskContextMenu.delete"),
             danger: true,
-            onClick: () => this.deleteTask()
+            onClick: (item) => this.deleteTask(item)
         });
     }
 
@@ -214,7 +228,12 @@ export class TaskContextMenu extends TaskMenuBase {
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), false, () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         if (hasScheduledDate) {
-            this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+            const actionRow = root.createDiv("dida-task-context-quick-row dida-task-context-schedule-actions");
+            actionRow.addEventListener("pointerenter", () => this.closeSubmenu());
+            const clearBtn = this.addIconButton(actionRow, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+            clearBtn.addClass("is-clear-schedule");
+            const postponeBtn = this.addIconButton(actionRow, "square-arrow-right", this.t("taskContextMenu.postponeOneDay"), false, () => this.postponeOneDay());
+            postponeBtn.addClass("is-postpone-one-day");
         }
     }
 
@@ -344,6 +363,23 @@ export class TaskContextMenu extends TaskMenuBase {
         await this.view.updateTaskSchedule(index, { startDate: null, dueDate: date, isAllDay: true, repeatFlag: this.task.repeatFlag || null });
     }
 
+    /** 右键菜单：只把任务日期往后推一天，保留具体时间点；多选时逐项处理已设置时间的任务。 */
+    private async postponeOneDay(): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            await this.view.applyScheduleToSelectedTasks((task) => shiftTaskScheduleDates(task, 1) || undefined);
+            return;
+        }
+        const index = this.resolveIndexOrNotify();
+        if (index === -1) return;
+        const task = this.view.plugin.settings.tasks[index];
+        if (!task) return;
+        const value = shiftTaskScheduleDates(task, 1);
+        if (!value) return;
+        this.close();
+        await this.view.updateTaskSchedule(index, value);
+    }
+
     private openCustomDate(): void {
         if (this.view.isTaskSelectionActive()) {
             const anchor = this.resolveTaskItem();
@@ -419,19 +455,22 @@ export class TaskContextMenu extends TaskMenuBase {
         new TaskParentPickerModal(this.view.app, this.view.plugin, liveTask).open();
     }
 
-    private async abandon(): Promise<void> {
+    private async abandon(menuItem?: HTMLElement): Promise<void> {
         if (this.view.isTaskSelectionActive()) {
-            this.abandonSelectedTasks();
+            this.abandonSelectedTasks(menuItem);
             return;
         }
         const index = this.resolveIndexOrNotify();
         if (index === -1) return;
-        this.close();
-        new DeleteConfirmModal(this.view.containerEl, {
+        const anchorRect = this.getConfirmAnchor(menuItem);
+        if (Platform.isMobile) this.close();
+        const modal = new DeleteConfirmModal(this.view.containerEl, {
             message: this.t("taskContextMenu.abandonConfirm"),
             cancelLabel: this.t("common.cancel"),
             confirmLabel: this.t("taskContextMenu.abandon"),
+            anchorRect,
             onConfirm: async () => {
+                this.close();
                 const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
                 if (liveIndex === -1) return;
                 const task = this.view.plugin.settings.tasks[liveIndex];
@@ -462,18 +501,26 @@ export class TaskContextMenu extends TaskMenuBase {
                 }
                 new Notice(this.t("taskContextMenu.abandonedLocal"));
             }
-        }).open();
+        });
+        modal.open();
+        if (!Platform.isMobile) this.pendingConfirm = modal;
     }
 
-    private abandonSelectedTasks(): void {
+    private abandonSelectedTasks(menuItem?: HTMLElement): void {
         const targets = this.view.getSelectedTasksInRowOrder();
-        this.close();
-        if (!targets.length) return;
-        new DeleteConfirmModal(this.view.containerEl, {
+        const anchorRect = this.getConfirmAnchor(menuItem);
+        if (!targets.length) {
+            this.close();
+            return;
+        }
+        if (Platform.isMobile) this.close();
+        const modal = new DeleteConfirmModal(this.view.containerEl, {
             message: this.t("taskView.selectionAbandonConfirm", { count: targets.length }),
             cancelLabel: this.t("common.cancel"),
             confirmLabel: this.t("taskContextMenu.abandon"),
+            anchorRect,
             onConfirm: async () => {
+                this.close();
                 this.view.exitTaskSelection();
                 const updated: DidaTask[] = [];
                 for (const task of targets) {
@@ -507,7 +554,9 @@ export class TaskContextMenu extends TaskMenuBase {
                 }
                 new Notice(this.t(hasRemote ? "taskContextMenu.abandoned" : "taskContextMenu.abandonedLocal"));
             }
-        }).open();
+        });
+        modal.open();
+        if (!Platform.isMobile) this.pendingConfirm = modal;
     }
 
     private editTags(): void {
@@ -646,17 +695,22 @@ export class TaskContextMenu extends TaskMenuBase {
         }
     }
 
-    private deleteTask(): void {
-        this.close();
-        new DeleteConfirmModal(this.view.containerEl, {
+    private deleteTask(menuItem?: HTMLElement): void {
+        const anchorRect = this.getConfirmAnchor(menuItem);
+        if (Platform.isMobile) this.close();
+        const modal = new DeleteConfirmModal(this.view.containerEl, {
             message: this.t("taskContextMenu.deleteConfirm"),
             cancelLabel: this.t("common.cancel"),
             confirmLabel: this.t("common.delete"),
+            anchorRect,
             onConfirm: async () => {
+                this.close();
                 const index = this.resolveIndexOrNotify();
                 if (index === -1) return;
                 await this.view.deleteTask(index);
             }
-        }).open();
+        });
+        modal.open();
+        if (!Platform.isMobile) this.pendingConfirm = modal;
     }
 }

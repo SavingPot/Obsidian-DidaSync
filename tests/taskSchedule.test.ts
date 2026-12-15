@@ -10,6 +10,7 @@ import {
     setTaskScheduleSingleDate,
     setTaskScheduleStartDate,
     setTaskScheduleStartMinutes,
+    shiftTaskScheduleDates,
     taskScheduleStateToValue
 } from "../src/taskSchedule";
 
@@ -189,5 +190,61 @@ const midnightBoundaryIndex = timeOptionsFromFive.indexOf(1425);
 assert.equal(timeOptionsFromFive[midnightBoundaryIndex + 1], 1440);
 assert.equal(timeOptionsFromFive[midnightBoundaryIndex + 2], 0);
 assert.equal(timeOptionsFromFive[timeOptionsFromFive.length - 1], 4 * 60 + 45);
+
+// 推迟一天：只改日期，具体时刻保持不变；跨年/跨月按本地日历推进
+const postponedPoint = shiftTaskScheduleDates({
+    dueDate: new Date(2026, 11, 31, 13, 45, 30),
+    isAllDay: false,
+    repeatFlag: "RRULE:FREQ=DAILY"
+}, 1);
+assert.ok(postponedPoint);
+assert.equal(postponedPoint.startDate, null);
+assert.equal(postponedPoint.dueDate?.getFullYear(), 2027);
+assert.equal(postponedPoint.dueDate?.getMonth(), 0);
+assert.equal(postponedPoint.dueDate?.getDate(), 1);
+assert.equal(postponedPoint.dueDate?.getHours(), 13);
+assert.equal(postponedPoint.dueDate?.getMinutes(), 45);
+assert.equal(postponedPoint.dueDate?.getSeconds(), 30);
+assert.equal(postponedPoint.isAllDay, false);
+assert.equal(postponedPoint.repeatFlag, "RRULE:FREQ=DAILY");
+
+// 时间段：开始和结束各自加一天，时刻与跨度不变
+const postponedRange = shiftTaskScheduleDates({
+    startDate: new Date(2026, 5, 22, 9, 15),
+    dueDate: new Date(2026, 5, 24, 17, 45),
+    isAllDay: false,
+    repeatFlag: null
+}, 1);
+assert.ok(postponedRange);
+assert.equal(postponedRange.startDate?.getDate(), 23);
+assert.equal(postponedRange.startDate?.getHours(), 9);
+assert.equal(postponedRange.startDate?.getMinutes(), 15);
+assert.equal(postponedRange.dueDate?.getDate(), 25);
+assert.equal(postponedRange.dueDate?.getHours(), 17);
+assert.equal(postponedRange.dueDate?.getMinutes(), 45);
+
+// 单日/单点（start == due）按单一日期返回，避免后续被当成时间段补 15 分钟
+const postponedSingle = shiftTaskScheduleDates({
+    startDate: new Date(2026, 5, 22, 13, 0),
+    dueDate: new Date(2026, 5, 22, 13, 0),
+    isAllDay: false
+}, 1);
+assert.ok(postponedSingle);
+assert.equal(postponedSingle.startDate, null);
+assert.equal(postponedSingle.dueDate?.getDate(), 23);
+assert.equal(postponedSingle.dueDate?.getHours(), 13);
+
+// 全天任务保留全天标记
+const postponedAllDay = shiftTaskScheduleDates({
+    dueDate: new Date(2026, 5, 30),
+    isAllDay: true
+}, 1);
+assert.ok(postponedAllDay);
+assert.equal(postponedAllDay.isAllDay, true);
+assert.equal(postponedAllDay.dueDate?.getDate(), 1);
+assert.equal(postponedAllDay.dueDate?.getMonth(), 6);
+
+// 没有设置时间的任务不产生改动
+assert.equal(shiftTaskScheduleDates({ dueDate: null, startDate: null }, 1), null);
 
 console.log("Task schedule tests passed");

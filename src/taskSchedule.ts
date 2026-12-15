@@ -48,6 +48,40 @@ export interface TaskScheduleValue {
     repeatFlag: string | null;
 }
 
+export interface TaskScheduleSource {
+    startDate?: string | Date | null;
+    dueDate?: string | Date | null;
+    isAllDay?: boolean;
+    repeatFlag?: string | null;
+}
+
+function shiftScheduleDate(value: string | Date | null | undefined, days: number): Date | null {
+    if (!value) return null;
+    const date = value instanceof Date ? new Date(value) : new Date(value);
+    if (isNaN(date.getTime())) return null;
+    date.setDate(date.getDate() + days);
+    return date;
+}
+
+/**
+ * 按自然日平移任务的日期，保留具体时刻（时/分/秒）、重复规则与全天标记。
+ * 起止时间相同的单点/单日任务按「单一日期」口径返回（startDate 为 null），
+ * 避免下游误判为时间段而改写结束时间。没有有效日期时返回 null。
+ */
+export function shiftTaskScheduleDates(source: TaskScheduleSource, days: number): TaskScheduleValue | null {
+    const shiftedStart = shiftScheduleDate(source.startDate, days);
+    const shiftedDue = shiftScheduleDate(source.dueDate, days);
+    if (!shiftedStart && !shiftedDue) return null;
+    const isSingleDate = !!shiftedStart && !!shiftedDue
+        && shiftedStart.getTime() === shiftedDue.getTime();
+    return {
+        startDate: isSingleDate ? null : shiftedStart,
+        dueDate: shiftedDue || shiftedStart,
+        isAllDay: source.isAllDay === true,
+        repeatFlag: source.repeatFlag || null
+    };
+}
+
 export interface TaskScheduleStateOptions {
     startDate?: string | Date | null;
     dueDate?: string | Date | null;

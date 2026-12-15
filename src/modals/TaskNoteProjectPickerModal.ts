@@ -55,7 +55,7 @@ export class TaskNoteProjectPickerModal extends Modal {
 
         const projects = this.getProjectOptions();
         if (projects.length === 0) {
-            content.createDiv("dida-settings-info", { text: this.options.emptyText });
+            content.createDiv({ cls: "dida-settings-info", text: this.options.emptyText });
         } else {
             const controls = new Setting(content)
                 .setName(this.options.selectionLabel)
