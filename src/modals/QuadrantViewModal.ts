@@ -90,7 +90,8 @@ export class QuadrantViewModal {
         this.windowElement.onclick = (event) => event.stopPropagation();
     }
 
-    private render() {
+    private render(options: { preserveScroll?: boolean } = {}) {
+        const scrollState = options.preserveScroll === true ? this.captureScrollState() : null;
         // 重绘会替换任务行，详情浮层的锚点随之失效。
         this.taskDetailsPopup?.close();
         this.taskDetailsPopup = null;
@@ -105,6 +106,32 @@ export class QuadrantViewModal {
         const tasks = this.getActiveTasks();
         this.quadrants.forEach((quadrant) => {
             this.renderQuadrant(grid, quadrant, tasks.filter(task => this.getTaskPriority(task) === quadrant.priority));
+        });
+        if (scrollState) this.restoreScrollState(scrollState);
+    }
+
+    private captureScrollState(): { gridScrollTop: number; listScrollTops: Map<string, number> } | null {
+        if (!this.contentEl) return null;
+        const grid = this.contentEl.querySelector(".dida-quadrant-grid") as HTMLElement | null;
+        const listScrollTops = new Map<string, number>();
+        this.contentEl.querySelectorAll(".dida-quadrant").forEach((section) => {
+            const key = (section as HTMLElement).dataset.priority;
+            const list = section.querySelector(".dida-quadrant-list") as HTMLElement | null;
+            if (key !== undefined && list) listScrollTops.set(key, list.scrollTop);
+        });
+        return { gridScrollTop: grid ? grid.scrollTop : 0, listScrollTops };
+    }
+
+    private restoreScrollState(state: { gridScrollTop: number; listScrollTops: Map<string, number> }) {
+        if (!this.contentEl) return;
+        const grid = this.contentEl.querySelector(".dida-quadrant-grid") as HTMLElement | null;
+        if (grid) grid.scrollTop = state.gridScrollTop;
+        this.contentEl.querySelectorAll(".dida-quadrant").forEach((section) => {
+            const key = (section as HTMLElement).dataset.priority;
+            const list = section.querySelector(".dida-quadrant-list") as HTMLElement | null;
+            if (key !== undefined && list && state.listScrollTops.has(key)) {
+                list.scrollTop = state.listScrollTops.get(key)!;
+            }
         });
     }
 
@@ -227,7 +254,7 @@ export class QuadrantViewModal {
             }
             checkbox.disabled = true;
             await this.plugin.toggleTask(index);
-            this.render();
+            this.render({ preserveScroll: true });
             this.plugin.refreshTaskView();
         };
 
@@ -301,7 +328,7 @@ export class QuadrantViewModal {
                 []
             );
             row.remove();
-            this.render();
+            this.render({ preserveScroll: true });
             this.plugin.refreshTaskView();
         };
         input.addEventListener("keydown", (event) => {
@@ -335,7 +362,7 @@ export class QuadrantViewModal {
         task.priority = priority;
         task.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();
-        this.render();
+        this.render({ preserveScroll: true });
         this.plugin.refreshTaskView();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
@@ -375,7 +402,7 @@ export class QuadrantViewModal {
                 this.plugin.refreshTaskView();
             },
             onProjectChanged: () => {
-                this.render();
+                this.render({ preserveScroll: true });
                 this.plugin.refreshTaskView();
             },
             onPriorityChange: (target, priority) => {
@@ -393,7 +420,7 @@ export class QuadrantViewModal {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
             await taskView.updateTaskSchedule(index, value);
-            this.render();
+            this.render({ preserveScroll: true });
             return;
         }
         const task = this.plugin.settings.tasks[index];
@@ -419,7 +446,7 @@ export class QuadrantViewModal {
         }
         task.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();
-        this.render();
+        this.render({ preserveScroll: true });
         this.plugin.refreshTaskView();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {

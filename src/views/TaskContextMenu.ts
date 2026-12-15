@@ -273,7 +273,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 try {
                     await this.view.plugin.moveTaskToProject(liveTask, project.id);
                     new Notice(this.t("taskContextMenu.movedTo", { name: this.view.plugin.getProjectDisplayName(project.name) }));
-                    this.view.renderTaskList();
+                    this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
                 } catch (error: any) {
                     new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
                 }
@@ -450,7 +450,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 task.completedTime = null;
                 task.updatedAt = new Date().toISOString();
                 await this.view.plugin.saveSettings();
-                this.view.renderTaskList();
+                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
 
                 if (task.didaId && this.view.plugin.settings.accessToken) {
                     try {
@@ -631,7 +631,7 @@ export class TaskContextMenu extends TaskMenuBase {
         task.kind = "NOTE";
         task.updatedAt = new Date().toISOString();
         await this.view.plugin.saveSettings();
-        this.view.renderTaskList();
+        this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
 
         if (task.didaId && this.view.plugin.settings.accessToken) {
             try {

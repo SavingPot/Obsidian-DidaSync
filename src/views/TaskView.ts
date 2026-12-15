@@ -2028,7 +2028,7 @@ export class TaskView extends ItemView {
                 checkbox.disabled = true;
                 try {
                     await this.plugin.restoreCompletedTask(task);
-                    this.renderTaskList({ preserveSearch: true });
+                    this.renderTaskList({ preserveSearch: true, preserveScroll: true });
                 } catch (error: any) {
                     checkbox.checked = true;
                     checkbox.disabled = false;
@@ -2177,7 +2177,7 @@ export class TaskView extends ItemView {
                         await this.plugin.restoreDeletedTask(task);
                         new Notice(this.t("taskView.deletedRestored"));
                     }
-                    this.renderTaskList({ preserveSearch: true });
+                    this.renderTaskList({ preserveSearch: true, preserveScroll: true });
                 } catch (error: any) {
                     restoreBtn.disabled = false;
                     new Notice(error?.message || this.t("taskView.moveFailed"));
@@ -2202,7 +2202,7 @@ export class TaskView extends ItemView {
                             if (kind === "abandoned") await this.plugin.purgeAbandonedTask(task);
                             else await this.plugin.purgeDeletedTask(task);
                             new Notice(this.t("taskView.taskPurged"));
-                            this.renderTaskList({ preserveSearch: true });
+                            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
                         } catch (error: any) {
                             purgeBtn.disabled = false;
                             new Notice(error?.message || this.t("taskView.moveFailed"));
@@ -3310,7 +3310,7 @@ export class TaskView extends ItemView {
         const deleted = await this.plugin.noteSyncManager.deleteLocalRecord(record.didaId);
         if (deleted) {
             new Notice(this.t("taskView.recordRemoved"));
-            this.renderTaskList();
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         }
     }
 
@@ -3319,7 +3319,7 @@ export class TaskView extends ItemView {
         try {
             const pulled = await this.plugin.noteSyncManager.forcePullRecord(record.didaId);
             new Notice(pulled ? this.t("taskView.pulledFromCloud") : this.t("taskView.remoteMissingMarked"));
-            this.renderTaskList();
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         } catch (error: any) {
             new Notice(error?.message || this.t("taskView.pullFailed"));
         }
@@ -3330,7 +3330,7 @@ export class TaskView extends ItemView {
         try {
             await this.plugin.noteSyncManager.forcePushRecord(record.didaId);
             new Notice(this.t("taskView.pushedToCloud"));
-            this.renderTaskList();
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         } catch (error: any) {
             new Notice(error?.message || this.t("taskView.pushFailed"));
         }
@@ -3406,7 +3406,7 @@ export class TaskView extends ItemView {
                 this.calendarCompletedMonthKey = "";
                 void this.ensureCalendarCompletedTasks();
             }
-            this.renderTaskList();
+            this.renderTaskList({ preserveScroll: true });
         };
     }
 
@@ -3465,7 +3465,7 @@ export class TaskView extends ItemView {
 
         this.calendarCompletedLoading = true;
         this.calendarCompletedError = "";
-        this.renderTaskList();
+        this.renderTaskList({ preserveScroll: true });
         try {
             const { truncatedSegments } = await this.plugin.ensureCompletedTasksRangeCached({
                 startDate: range.startDate,
@@ -3480,7 +3480,7 @@ export class TaskView extends ItemView {
             new Notice(this.calendarCompletedError);
         } finally {
             this.calendarCompletedLoading = false;
-            this.renderTaskList();
+            this.renderTaskList({ preserveScroll: true });
         }
     }
 
@@ -4583,7 +4583,7 @@ export class TaskView extends ItemView {
                 const idx = this.resolveTaskOriginalIndex(task);
                 if (idx !== -1) {
                     await this.plugin.toggleTask(idx);
-                    this.renderTaskList();
+                    this.renderTaskList({ preserveScroll: true });
                 } else {
                     new Notice(this.t("taskView.notFoundToggle"));
                 }
@@ -4640,7 +4640,7 @@ export class TaskView extends ItemView {
                             // Update native task title if linked
                             // this.plugin.updateNativeTaskTitle(t, oldTitle, newTitle); // Need to implement this in plugin or here
                         }
-                        this.renderTaskList();
+                        this.renderTaskList({ preserveScroll: true });
                     }
                 } else {
                     titleSpan.textContent = originalTitle || "";
@@ -4928,7 +4928,7 @@ export class TaskView extends ItemView {
                     this.plugin.settings.tasks.push(newTask);
                     cleanup();
                     await this.plugin.saveSettings();
-                    this.renderTaskList();
+                    this.renderTaskList({ preserveScroll: true });
                     if (this.plugin.settings.accessToken) {
                         this.plugin.createTaskInDidaList(newTask).catch(console.error);
                     }
@@ -5403,7 +5403,7 @@ export class TaskView extends ItemView {
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId === t.didaId);
                 if (idx !== -1) {
                     await this.plugin.toggleTask(idx);
-                    this.renderTaskList();
+                    this.renderTaskList({ preserveScroll: true });
                 }
             };
             const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
@@ -6425,7 +6425,7 @@ export class TaskView extends ItemView {
 
             this.plugin.settings.projectOrder = order;
             await this.plugin.saveSettings();
-            await this.renderTaskList();
+            await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         }
     }
 
@@ -6440,7 +6440,7 @@ export class TaskView extends ItemView {
         new AddTaskModal(this.app, async (title, project, schedule) => {
             const created = await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
             await options.onCreated?.(created);
-            await this.renderTaskList();
+            await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         }, {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: projectId, name: projectName }],
@@ -6764,7 +6764,7 @@ export class TaskView extends ItemView {
                 }
                 await this.setTaskPriority(index, priority);
             },
-            onProjectChanged: () => this.renderTaskList(),
+            onProjectChanged: () => this.renderTaskList({ preserveSearch: true, preserveScroll: true }),
             onScheduleChange: (index, value) => this.updateTaskSchedule(index, value),
             onRequestClose: () => this.closeTaskDetailsPopup(),
             onMenuOpen: () => this.beginSecondaryOverlay(),
@@ -6922,7 +6922,7 @@ export class TaskView extends ItemView {
                 await this.updateNativeTaskDueDate(task, oldDate, task.dueDate || newDateStr || null);
             }
 
-            this.renderTaskList();
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
 
             if (this.plugin.settings.accessToken && task.didaId) {
                 setTimeout(async () => {
@@ -6976,7 +6976,7 @@ export class TaskView extends ItemView {
                 await this.updateNativeTaskDueDate(task, oldDate, newDateStr);
             }
 
-            this.renderTaskList();
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             if (this.plugin.settings.accessToken && task.didaId) {
                 setTimeout(async () => {
                     try {
@@ -7074,7 +7074,7 @@ export class TaskView extends ItemView {
         if (task.didaId) {
             await this.updateNativeTaskDueDate(task, task.dueDate, task.dueDate);
         }
-        this.renderTaskList();
+        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try {
@@ -7112,12 +7112,12 @@ export class TaskView extends ItemView {
         };
         this.plugin.settings.tasks.push(copy);
         await this.plugin.saveSettings();
-        this.renderTaskList();
+        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
 
         if (this.plugin.settings.accessToken) {
             try {
                 await this.plugin.createTaskInDidaList(copy);
-                await this.renderTaskList();
+                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             } catch (error: any) {
                 new Notice(error?.message || this.plugin.t("taskContextMenu.failed", { message: String(error) }));
             }

@@ -173,13 +173,22 @@ export class TimelineViewModal {
         this.windowElement.onclick = (e) => e.stopPropagation();
     }
 
-    renderTimelineView() {
+    renderTimelineView(options: { preserveScroll?: boolean } = {}) {
+        const preserveScroll = options.preserveScroll === true && !!this.contentEl;
+        const previousScrollTop = preserveScroll ? this.contentEl!.scrollTop : 0;
         // 重绘会替换任务行，锚点失效；详情浮层挂在 body 上，必须在这里主动关掉。
         this.taskDetailsPopup?.close();
         if (!this.contentEl) return;
         this.contentEl.empty();
         this.renderDateSelector(this.contentEl);
         this.renderTimelineTasks(this.contentEl);
+        if (preserveScroll) {
+            this.contentEl.scrollTop = previousScrollTop;
+            window.requestAnimationFrame(() => {
+                if (!this.contentEl || !this.contentEl.isConnected) return;
+                this.contentEl.scrollTop = previousScrollTop;
+            });
+        }
     }
 
     private shiftSelectedDay(delta: number): void {
@@ -572,7 +581,7 @@ export class TimelineViewModal {
                         const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
                         if (idx === -1) return;
                         await this.plugin.deleteTask(idx);
-                        this.renderTimelineView();
+                        this.renderTimelineView({ preserveScroll: true });
                     }
                 }).open();
             };
@@ -708,7 +717,7 @@ export class TimelineViewModal {
                         const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
                         if (idx === -1) return;
                         await this.plugin.deleteTask(idx);
-                        this.renderTimelineView();
+                        this.renderTimelineView({ preserveScroll: true });
                     }
                 }).open();
             };
@@ -727,7 +736,7 @@ export class TimelineViewModal {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
         new AddTaskModal(this.app, async (title, project, schedule) => {
             await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
-            this.renderTimelineView();
+            this.renderTimelineView({ preserveScroll: true });
         }, {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: "inbox", name: INBOX_PROJECT_NAME }],
@@ -770,7 +779,7 @@ export class TimelineViewModal {
                 this.plugin.refreshTaskView();
             },
             onProjectChanged: () => {
-                this.renderTimelineView();
+                this.renderTimelineView({ preserveScroll: true });
                 this.plugin.refreshTaskView();
             },
             onPriorityChange: (target, priority) => this.setTimelineTaskPriority(target, priority),
@@ -795,7 +804,7 @@ export class TimelineViewModal {
         target.priority = priority;
         target.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();
-        this.renderTimelineView();
+        this.renderTimelineView({ preserveScroll: true });
         this.plugin.refreshTaskView();
         if (this.plugin.settings.accessToken && target.didaId) {
             setTimeout(async () => {
@@ -808,7 +817,7 @@ export class TimelineViewModal {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
             await taskView.updateTaskSchedule(index, value);
-            this.renderTimelineView();
+            this.renderTimelineView({ preserveScroll: true });
             return;
         }
         const task = this.plugin.settings.tasks[index];
@@ -834,7 +843,7 @@ export class TimelineViewModal {
         }
         task.updatedAt = new Date().toISOString();
         await this.plugin.saveSettings();
-        this.renderTimelineView();
+        this.renderTimelineView({ preserveScroll: true });
         this.plugin.refreshTaskView();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
