@@ -1,7 +1,8 @@
-import { setTooltip } from "obsidian";
+import { Platform, setTooltip } from "obsidian";
 import type DidaSyncPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
-import { bindFloatingDismiss, setIconElement } from "../utils";
+import { setIconElement } from "../utils";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 import { applyTagHue, getTagColorClass } from "../tagColor";
 
 export interface TaskTagMenuAnchor {
@@ -21,6 +22,8 @@ export interface TaskTagMenuOptions {
     verticalAlign?: "below" | "top";
     /** 该按钮在浮层打开时点它仍然是"开关"，不会先被外部点击关掉。 */
     anchorEl?: HTMLElement | null;
+    /** 手机端是否居中展示（默认 true）；详细创建栏里的标签按钮传 false，贴着输入框展开。 */
+    centerOnPhone?: boolean;
     initialTags: string[];
     existingTags: string[];
     onChange: (tags: string[]) => void;
@@ -52,8 +55,7 @@ export class TaskTagMenu {
     private listEl: HTMLElement | null = null;
     private query = "";
     private selected: string[];
-    private keyHandler: ((event: KeyboardEvent) => void) | null = null;
-    private dismissUnbind: (() => void) | null = null;
+    private layer: LayerHandle | null = null;
 
     constructor(private options: TaskTagMenuOptions) {
         this.selected = this.normalize(options.initialTags);
@@ -89,11 +91,7 @@ export class TaskTagMenu {
                 this.addFromInput();
                 return;
             }
-            if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                this.close();
-            }
+            // Esc 由浮层管理器按层栈派发（原生菜单打开时让给 Obsidian）
         });
 
         this.chipsEl = root.createDiv("dida-tag-menu-chips");
@@ -129,13 +127,30 @@ export class TaskTagMenu {
         this.renderChips();
         this.renderList();
         this.position(root);
-        this.bindGlobalEvents(root);
+        // 外部点按 / 滚动 / 缩放 / Esc 统一交给浮层管理器；
+        // 点触发按钮（anchorEl）算层内，交给按钮自己的 click 开关。
+        this.layer = layerManager.open({
+            kind: "menu",
+            name: "task-tag-menu",
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.rootEl],
+            anchors: () => [this.options.anchorEl],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            escapePreventDefault: true,
+            scroll: "dismiss",
+            resize: "dismiss",
+            onDismiss: () => this.close()
+        });
         this.inputEl.focus({ preventScroll: true });
     }
 
     close(): void {
         if (!this.rootEl) return;
-        this.unbindGlobalEvents();
+        if (this.layer) {
+            this.layer.dispose();
+            this.layer = null;
+        }
         this.rootEl.remove();
         this.rootEl = null;
         this.inputEl = null;
@@ -286,8 +301,14 @@ export class TaskTagMenu {
 
     private position(root: HTMLElement): void {
         const margin = 8;
-        const anchor = this.options.anchorRect;
         const rect = root.getBoundingClientRect();
+        // 手机端默认居中展示（类似弹窗）；平板仍按触发位置展开。
+        if (Platform.isPhone && this.options.centerOnPhone !== false) {
+            root.style.left = `${Math.max(margin, (window.innerWidth - rect.width) / 2)}px`;
+            root.style.top = `${Math.max(margin, (window.innerHeight - rect.height) / 2)}px`;
+            return;
+        }
+        const anchor = this.options.anchorRect;
         let left = this.options.align === "right" ? anchor.right - rect.width : anchor.left;
         if (left + rect.width > window.innerWidth - margin) {
             left = window.innerWidth - rect.width - margin;
@@ -309,26 +330,4 @@ export class TaskTagMenu {
         root.style.top = `${Math.max(margin, top)}px`;
     }
 
-    // ---------------------------------------------------------------- events
-
-    private bindGlobalEvents(root: HTMLElement): void {
-        this.dismissUnbind = bindFloatingDismiss({
-            isInside: (target) => !!(this.options.anchorEl?.contains(target) || root.contains(target)),
-            onDismiss: () => this.close()
-        });
-        this.keyHandler = (event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            this.close();
-        };
-        document.addEventListener("keydown", this.keyHandler, true);
-    }
-
-    private unbindGlobalEvents(): void {
-        if (this.keyHandler) document.removeEventListener("keydown", this.keyHandler, true);
-        this.keyHandler = null;
-        this.dismissUnbind?.();
-        this.dismissUnbind = null;
-    }
 }

@@ -1,6 +1,7 @@
 import { IconName, Menu, Platform, setIcon } from "obsidian";
 import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translate, weekdayDate } from "./i18n";
 import { INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME } from "./types";
+import { layerManager } from "./layerManager";
 export { ensureTaskCompletedTime, formatCompletedTime, normalizeRemoteCompletedTime } from "./taskCompletion";
 
 export function debounce<T extends (...args: any[]) => any>(
@@ -155,23 +156,6 @@ export function attachBackdropDismiss(el: HTMLElement, close: () => void): void 
     }, true);
 }
 
-/**
- * 日期/时间选择器整层：主弹窗、黑色遮罩、内部日历/时刻浮层、重复设置遮罩。
- * 在外层浮层（任务详情等）与选择器自身的「点外部关闭」里都要豁免这些元素，
- * 否则点一次遮罩会连关两层。
- */
-const TASK_DATE_LAYER_CLASSES = [
-    "dida-calendar-popup",
-    "dida-calendar-overlay",
-    "dida-schedule-calendar-popover",
-    "dida-schedule-time-popover",
-    "dida-compact-repeat-overlay"
-];
-
-export function isTaskDateLayerTarget(target: Element | null | undefined): boolean {
-    return TASK_DATE_LAYER_CLASSES.some((cls) => !!target?.closest(`.${cls}`));
-}
-
 const MENU_REOPEN_WINDOW_MS = 400;
 const lastToggleMenuClose: { anchor: HTMLElement | null; at: number } = { anchor: null, at: 0 };
 
@@ -204,6 +188,15 @@ function keepMenuOffAnchor(menu: Menu, anchorRect: DOMRect): void {
 }
 
 /**
+ * 把插件打开的原生菜单（桌面浮层 / 手机底部选择框）提到最高 DidaSync 自定义浮层之上。
+ * 需在 menu.showAt* 之后调用（此时 Obsidian 已把 .menu 挂到 body 上）。
+ */
+export function elevateMenuAboveLayers(menu: Menu): void {
+    const menuEl = (menu as unknown as { dom?: HTMLElement }).dom;
+    layerManager.elevateHostMenuElement(menuEl);
+}
+
+/**
  * 打开带「开关」语义的原生菜单：同一个锚点连点两下只关闭菜单，不再重开
  * （Obsidian 点击外部会先自行关闭，随后同一次点按的 click 会再次触发打开）。
  * 返回值无意义；开合状态通过 onVisibilityChange 通知（宿主据此暂停 / 恢复列表重建）。
@@ -231,46 +224,12 @@ export function showToggleMenu(
     onVisibilityChange?.(true);
     try {
         menu.showAtPosition({ x: rect.left, y: rect.bottom + MENU_ANCHOR_GAP });
+        elevateMenuAboveLayers(menu);
         if (!Platform.isMobile) keepMenuOffAnchor(menu, rect);
     } catch (error) {
         onVisibilityChange?.(false);
         throw error;
     }
-}
-
-export interface FloatingDismissOptions {
-    /** 点按 / 滚动目标是否属于浮层内部（含锚点、遮罩），是则保持打开。 */
-    isInside: (target: Node | null) => boolean;
-    onDismiss: () => void;
-    /** 滚动事件是否忽略（同步刷新重建列表触发的程序化滚动不应关浮层）。 */
-    ignoreScroll?: () => boolean;
-}
-
-/**
- * 浮层的「外部点按 / 滚动 / 缩放」关闭绑定，返回解绑函数。
- * Esc、键盘导航等由调用方自管（各浮层语义不同）。
- */
-export function bindFloatingDismiss(options: FloatingDismissOptions): () => void {
-    const pointerHandler = (event: PointerEvent) => {
-        const target = event.target as Node | null;
-        if (!target) return;
-        if (options.isInside(target)) return;
-        options.onDismiss();
-    };
-    const scrollHandler = (event: Event) => {
-        if (options.isInside(event.target as Node | null)) return;
-        if (options.ignoreScroll?.()) return;
-        options.onDismiss();
-    };
-    const resizeHandler = () => options.onDismiss();
-    document.addEventListener("pointerdown", pointerHandler, true);
-    window.addEventListener("scroll", scrollHandler, true);
-    window.addEventListener("resize", resizeHandler);
-    return () => {
-        document.removeEventListener("pointerdown", pointerHandler, true);
-        window.removeEventListener("scroll", scrollHandler, true);
-        window.removeEventListener("resize", resizeHandler);
-    };
 }
 
 export function setTextWithIcon(
