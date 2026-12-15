@@ -44,7 +44,7 @@ export class TaskActionMenu extends TaskMenuBase {
         this.isOpen = true;
         if (Platform.isMobile) {
             root.addClass("is-mobile-sheet");
-            this.placeMobileSheet(root, this.getMobileSheetAnchor());
+            this.placeMobileActionMenuSheet(root);
             this.enableMobileBackdrop();
         }
         this.renderMainMenu();
@@ -150,6 +150,28 @@ export class TaskActionMenu extends TaskMenuBase {
         return host || editorEl || (document.querySelector(".workspace-leaf-content") as HTMLElement | null);
     }
 
+    /** 手机端行内操作菜单固定在屏幕中间（不再贴着编辑器顶部）。 */
+    private placeMobileActionMenuSheet(root: HTMLElement): void {
+        const margin = 8;
+        const viewportWidth = window.innerWidth || document.documentElement?.clientWidth || 0;
+        const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 0;
+        const anchorRect = this.getMobileSheetAnchor()?.getBoundingClientRect() || null;
+        const maxWidth = Math.max(200, viewportWidth - margin * 2);
+        const width = Math.min(Math.max(anchorRect?.width || maxWidth, 200), maxWidth);
+        const left = Math.max(margin, Math.round((viewportWidth - width) / 2));
+        const maxHeight = Math.max(200, viewportHeight - margin * 2);
+        root.style.width = `${Math.round(width)}px`;
+        root.style.left = `${left}px`;
+        root.style.maxHeight = `${maxHeight}px`;
+        const measuredHeight = root.getBoundingClientRect().height;
+        const height = measuredHeight > 0 ? Math.min(measuredHeight, maxHeight) : 0;
+        const top = height > 0
+            ? Math.max(margin, Math.round((viewportHeight - height) / 2))
+            : margin;
+        root.style.top = `${top}px`;
+        root.style.removeProperty("bottom");
+    }
+
     getEditorElement() {
         // @ts-ignore
         if (this.editor?.cm?.dom) return this.editor.cm.dom as HTMLElement;
@@ -205,7 +227,7 @@ export class TaskActionMenu extends TaskMenuBase {
         if (!this.menuElement || !this.editor || !this.cursor) return;
 
         if (this.menuElement.classList.contains("is-mobile-sheet")) {
-            this.placeMobileSheet(this.menuElement, this.getMobileSheetAnchor());
+            this.placeMobileActionMenuSheet(this.menuElement);
             return;
         }
 
