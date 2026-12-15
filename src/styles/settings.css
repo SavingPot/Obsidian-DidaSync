@@ -1,0 +1,256 @@
+/* settings.css — 设置页与指南/OAuth/MCP 分区 */
+
+/* 设置页面样式 */
+.setting-item-description {
+    color: var(--text-muted);
+}
+
+.dida-settings-info {
+    padding: 10px;
+    border-radius: 5px;
+    margin: var(--dida-space-10) 0;
+}
+
+.dida-settings-info--muted {
+    color: #6c757d;
+}
+
+.dida-settings-info--warning {
+    color: #856404;
+    border: 1px solid #ffeaa7;
+}
+
+.dida-settings-info--primary {
+    color: var(--dida-color-link);
+}
+
+.dida-settings-preview {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.dida-settings-preview--muted {
+    color: var(--text-muted);
+}
+
+.dida-settings-config {
+    margin: 10px 0;
+}
+
+.dida-settings-config-input {
+    width: 100%;
+    min-height: 220px;
+    padding: var(--dida-space-10);
+    border-radius: var(--dida-radius-lg);
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.dida-settings-pre {
+    white-space: pre-wrap;
+    padding: var(--dida-space-10);
+    border-radius: 5px;
+    overflow-x: auto;
+    user-select: text;
+}
+
+.dida-settings-block {
+    margin: 10px 0;
+}
+
+.dida-settings-inline-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-10);
+}
+
+.dida-settings-link-box {
+    background: transparent;
+    padding: var(--dida-space-8);
+    border-radius: 5px;
+}
+
+.dida-settings-code-box {
+    background: transparent;
+    padding: var(--dida-space-10);
+    border-radius: 5px;
+    margin: var(--dida-space-10) 0;
+}
+
+.dida-settings-inline-margin {
+    margin: 5px 0;
+}
+
+.dida-settings-readonly-input {
+    width: 100%;
+}
+
+.dida-settings-status {
+    margin: 10px 0;
+    padding: var(--dida-space-10);
+    border-radius: 5px;
+}
+
+.dida-settings-status--success {
+    color: #06dc38ff;
+}
+
+.dida-settings-status--error {
+    background-color: #f8d7da;
+    color: #c30014ff;
+}
+
+/* 重置按钮样�� */
+.setting-item-control button.mod-warning {
+    background: var(--color-red);
+    color: var(--text-on-accent);
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    padding: var(--dida-space-8) var(--dida-space-16);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.setting-item-control button.mod-warning:hover {
+    background: var(--color-red-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(220, 53, 69, 0.3);
+}
+
+.setting-item-control button.mod-warning:active {
+    transform: translateY(0);
+    box-shadow: 0 1px 4px rgba(220, 53, 69, 0.2);
+}
+
+/* Settings Tab Layout */
+.dida-settings-container {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--dida-space-24);
+    height: 100%;
+    min-height: 500px;
+}
+
+.dida-settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dida-space-6);
+    width: fit-content;
+    max-width: min(100%, 760px);
+    margin: 0 auto;
+    padding: var(--dida-space-6);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 14px;
+    background:
+        linear-gradient(180deg, rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.48)),
+        var(--background-secondary);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.55),
+        0 10px 30px rgb(15 23 42 / 0.06);
+}
+
+.dida-settings-tab-item {
+    padding: 10px 18px;
+    cursor: pointer;
+    border-radius: var(--dida-radius-10);
+    color: var(--text-normal);
+    transition: all 0.2s ease;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+
+.dida-settings-tab-item:hover {
+    background-color: rgb(255 255 255 / 0.65);
+    color: var(--text-normal);
+    transform: translateY(-1px);
+}
+
+.dida-settings-tab-item.active {
+    background: var(--background-primary);
+    color: var(--text-normal);
+    border-color: color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 30%, transparent),
+        0 2px 8px rgb(15 23 42 / 0.08);
+}
+
+.dida-settings-content {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 50px;
+    padding-inline: max(12px, 3vw);
+    max-width: 900px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+.dida-settings-content h3:first-child {
+    margin-top: 0;
+}
+
+/* 设置页：指南与 OAuth 之间空出约几个段落的高度 */
+.dida-settings-section-gap {
+    height: 5em;
+    flex: 0 0 auto;
+}
+
+/* 指南默认折叠，标题行可点击展开 */
+.dida-settings-guide {
+    margin-top: 0;
+}
+
+.dida-settings-guide-summary {
+    cursor: pointer;
+    padding: var(--dida-space-2) 0;
+    font-size: 1em;
+    font-weight: 600;
+    color: var(--color-blue, var(--text-accent));
+    line-height: 1.4;
+}
+
+.dida-settings-guide-summary:hover {
+    color: var(--color-blue, var(--text-accent));
+    opacity: 0.85;
+}
+
+.dida-settings-guide-body {
+    padding-top: 10px;
+}
+
+/* 设置页：需要重新加载 Obsidian 才能生效的选项，追加显眼提示条 */
+.dida-settings-reload-note {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-6);
+    margin-top: var(--dida-space-6);
+    padding: var(--dida-space-6) var(--dida-space-8);
+    border-radius: var(--dida-radius-md);
+    background: color-mix(in srgb, var(--color-orange, #e9973f) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-orange, #e9973f) 48%, transparent);
+    color: var(--text-normal);
+    font-size: var(--font-ui-small);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.dida-settings-reload-note-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--color-orange, #e9973f);
+}
+
+.dida-settings-reload-note-icon svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+}

@@ -1,0 +1,116 @@
+/* base.css — 基础重置、宿主适配、通用动画与全局变量消费 */
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 状态栏样式 */
+.status-bar-item.mod-clickable:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+.dida-select-spaced, .dida-input-spaced {
+    width: 100%;
+    margin-top: 5px;
+}
+
+.dida-scroll-highlight {
+    transition: background-color 0.3s ease;
+    background-color: var(--background-modifier-hover);
+}
+
+@keyframes dida-sync-spin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* 动画效果 */
+@keyframes fadeInScale {
+    0% {
+        opacity: 0;
+        transform: scale(0.9) translateY(-5px);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+/* 拖拽手柄样式 */
+.dida-drag-handle {
+    cursor: grab;
+    padding: 0 var(--dida-space-4);
+    color: var(--text-muted);
+    opacity: 0.5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dida-drag-handle:hover {
+    opacity: 1;
+    color: var(--text-normal);
+}
+
+.dida-drag-handle:active {
+    cursor: grabbing;
+}
+
+@keyframes dida-task-details-popup-in {
+    from {
+        opacity: 0;
+        transform: translateY(-2px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes dida-task-context-menu-in {
+    from { opacity: 0; transform: translateY(-2px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes dida-task-menu-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* 遮罩统一：日期/时间选择遮罩（.dida-calendar-overlay）与右键菜单遮罩同色、同点按关闭行为 */
+body {
+    --dida-popup-backdrop-color: rgba(0, 0, 0, 0.4);
+}
+
+/* ---- 浮层管理器（src/layerManager.ts）：有 DidaSync 自定义浮层打开时，
+统一按栈顶 z-index（body 上的 --dida-layer-top-z）提权 Obsidian 宿主层，
+替代原先按 class 拆开的多条 body:has(...) 规则：
+- tooltip 永远在最高浮层之上（top + 1000 高于最高的重复设置层 10001）；
+- 原生 Menu 提到最高浮层之上（详情底栏的优先级 / 清单菜单不会再被详情浮层盖住）。
+各层自身的 z-index 由 layerManager 的 LAYER_Z 槽位写入内联样式，CSS 里的旧值仅作兜底。 ---- */
+body.dida-layer-open .tooltip {
+    z-index: calc(var(--dida-layer-top-z, 900) + 1000);
+}
+
+body.dida-layer-open .menu {
+    z-index: calc(var(--dida-layer-top-z, 900) + 1);
+}
+
+/* 移动端底部选择框（.menu.mod-sheet）的遮罩：排在菜单前一个兄弟位，压过自定义浮层但不盖住菜单 */
+body.dida-layer-open .suggestion-bg {
+    z-index: var(--dida-layer-top-z, 900);
+}
