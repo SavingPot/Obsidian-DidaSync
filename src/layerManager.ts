@@ -22,6 +22,7 @@ export const LAYER_Z = {
     backdrop: 949,
     menu: 950,
     submenu: 951,
+    confirm: 952,
     picker: 1000,
     pickerPopover: 1001,
     repeatOverlay: 10000,
@@ -56,6 +57,7 @@ export type LayerKind =
     | "menu"
     | "submenu"
     | "backdrop"
+    | "confirm"
     | "picker"
     | "pickerPopover"
     | "repeat";

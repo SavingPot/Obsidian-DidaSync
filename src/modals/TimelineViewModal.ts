@@ -655,6 +655,7 @@ export class TimelineViewModal {
                 message: this.plugin.t("timeline.deleteConfirm", { title: task.title }),
                 cancelLabel: this.plugin.t("common.cancel"),
                 confirmLabel: this.plugin.t("common.delete"),
+                anchorRect: delBtn.getBoundingClientRect(),
                 onConfirm: async () => {
                     const idx = this.findTimelineTaskIndex(task);
                     if (idx === -1) return;

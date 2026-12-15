@@ -10239,3 +10239,28 @@ body.dida-layer-open .suggestion-bg {
     color: #d4a72c;
 }
 
+/* ---- 桌面端删除 / 放弃确认框：无遮罩 body 级浮层，贴近触发按钮（优先下方，空间不足翻到上方） ---- */
+.dida-confirm-dialog.is-anchored {
+    position: fixed;
+    width: min(300px, calc(100vw - 24px));
+    padding: 12px 16px;
+    box-sizing: border-box;
+    z-index: 952;
+}
+
+.dida-confirm-dialog.is-anchored p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.dida-confirm-dialog.is-anchored .dida-modal-actions-row {
+    gap: 6px;
+}
+
+.dida-confirm-dialog.is-anchored .dida-modal-actions-row button {
+    height: auto;
+    min-height: 26px;
+    padding: 4px 10px;
+    font-size: 12px;
+}

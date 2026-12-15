@@ -3290,6 +3290,7 @@ export class TaskView extends ItemView {
                         }),
                         cancelLabel: this.t("common.cancel"),
                         confirmLabel: this.t("common.delete"),
+                        anchorRect: purgeBtn.getBoundingClientRect(),
                         onConfirm: async () => {
                             purgeBtn.disabled = true;
                             try {
@@ -5776,6 +5777,7 @@ export class TaskView extends ItemView {
                     message: this.t("taskView.deleteTaskConfirm", { title: task.title }),
                     cancelLabel: this.t("common.cancel"),
                     confirmLabel: this.t("common.delete"),
+                    anchorRect: deleteBtn.getBoundingClientRect(),
                     onConfirm: async () => {
                         const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
                         if (idx !== -1) await this.plugin.deleteTask(idx);
@@ -6503,7 +6505,7 @@ export class TaskView extends ItemView {
         };
         addIconAction("calendar", this.t("taskView.selectionSetDate"), (event) => this.setSelectedTasksSchedule(event.currentTarget as HTMLElement));
         addIconAction("arrow-right", this.t("taskView.selectionMove"), (event) => this.moveSelectedTasks(event));
-        addIconAction("trash-2", this.t("taskView.selectionDelete"), () => this.deleteSelectedTasks(), "is-danger");
+        addIconAction("trash-2", this.t("taskView.selectionDelete"), (event) => this.deleteSelectedTasks(event.currentTarget ? (event.currentTarget as HTMLElement).getBoundingClientRect() : null), "is-danger");
         addIconAction("more-vertical", this.t("taskView.moreActions"), (event) => this.openSelectionMoreMenu(event));
     }
 
@@ -6662,14 +6664,16 @@ export class TaskView extends ItemView {
         });
     }
 
-    deleteSelectedTasks() {
+    deleteSelectedTasks(anchorRect?: DOMRect | null): DeleteConfirmModal | null {
         const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return;
-        new DeleteConfirmModal(this.containerEl, {
+        if (!tasks.length) return null;
+        const modal = new DeleteConfirmModal(this.containerEl, {
             message: this.t("taskView.selectionDeleteConfirm", { count: tasks.length }),
             cancelLabel: this.t("common.cancel"),
             confirmLabel: this.t("common.delete"),
+            anchorRect,
             onConfirm: async () => {
+                this.closeTaskContextMenu();
                 const targets = this.getSelectedTasksInRowOrder();
                 this.exitTaskSelection();
                 const pendingOps: Promise<any>[] = [];
@@ -6681,7 +6685,9 @@ export class TaskView extends ItemView {
                 }
                 await Promise.all(pendingOps);
             }
-        }).open();
+        });
+        modal.open();
+        return modal;
     }
 
     toggleProjectCollapse(header: HTMLElement, container: HTMLElement, projectName: string) {
