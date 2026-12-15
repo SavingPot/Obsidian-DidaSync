@@ -10038,7 +10038,7 @@ body.is-mobile .dida-time-block-resize-handle::before {
     right: 0;
     bottom: 0;
     height: 3px;
-    background: rgb(0 0 0 / 14%);
+    background: transparent;
     overflow: hidden;
     pointer-events: none;
 }
