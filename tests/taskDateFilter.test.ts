@@ -3,6 +3,7 @@ import { strict as assert } from "assert";
 const {
     TASK_DATE_FILTER_TAB_VALUES,
     getTaskDateFilterDate,
+    getTaskDateFilterDefaultDate,
     getTaskDateFilterTabOptions,
     taskMatchesDateFilter
 } = require("../src/taskDateFilter");
@@ -79,6 +80,17 @@ assert.equal(taskMatchesDateFilter({ dueDate: dateAt(0).toISOString() } as any, 
 const rangeTask = { startDate: dateAt(-2).toISOString(), dueDate: dateAt(1).toISOString() };
 assert.equal(taskMatchesDateFilter(rangeTask, "overdue", { now }), false);
 assert.equal(taskMatchesDateFilter(rangeTask, "tomorrow", { now }), true);
+
+// 按日期筛选创建任务的默认日期：明天筛选取明天，其余取今天 0 点
+assert.equal(getTaskDateFilterDefaultDate("tomorrow", { now }).getTime(), dateAt(1).getTime());
+assert.equal(getTaskDateFilterDefaultDate("today", { now }).getTime(), dateAt(0).getTime());
+assert.equal(getTaskDateFilterDefaultDate("", { now }).getTime(), dateAt(0).getTime());
+assert.equal(getTaskDateFilterDefaultDate("next7days", { now }).getTime(), dateAt(0).getTime());
+assert.equal(getTaskDateFilterDefaultDate(null, { now }).getTime(), dateAt(0).getTime());
+const afternoonNow = new Date(2026, 4, 20, 15, 30, 0);
+const tomorrowDefault = getTaskDateFilterDefaultDate("tomorrow", { now: afternoonNow });
+assert.equal(tomorrowDefault.getTime(), dateAt(1).getTime());
+assert.equal(tomorrowDefault.getHours(), 0);
 
 // 标签顺序与任务列表一致，且文案走 t()
 assert.deepEqual(TASK_DATE_FILTER_TAB_VALUES, ["", "today", "tomorrow", "next3days", "next7days"]);

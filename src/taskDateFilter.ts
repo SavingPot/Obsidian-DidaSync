@@ -75,6 +75,15 @@ export function taskMatchesDateFilter(
     }
 }
 
+/** 按日期筛选创建任务时的默认日期：筛选为「明天」时取明天，其余取今天（均为本地 0 点）。 */
+export function getTaskDateFilterDefaultDate(
+    filter: TaskDateFilterValue | string | null | undefined,
+    options: Pick<TaskDateFilterOptions, "now"> = {}
+): Date {
+    const today = startOfDay(options.now || new Date());
+    return filter === "tomorrow" ? addDays(today, 1) : today;
+}
+
 /** 快捷筛选标签（文案由调用方翻译，顺序固定）。 */
 export function getTaskDateFilterTabOptions(
     t: (key: MessageKey) => string

@@ -18,7 +18,7 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, orderDidaTaskChildrenUnderParents, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { applyTagHue, getTagColorClass } from '../tagColor';
-import { getTaskDateFilterDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
+import { getTaskDateFilterDate, getTaskDateFilterDefaultDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
@@ -1443,10 +1443,12 @@ export class TaskView extends ItemView {
         return `${y}-${m}-${d}`;
     }
 
+    private getDefaultTaskCreationDate(): Date {
+        return getTaskDateFilterDefaultDate(this.dateFilter);
+    }
+
     private createDefaultTaskComposerSchedule(): TaskScheduleInput {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const date = today.toISOString();
+        const date = this.getDefaultTaskCreationDate().toISOString();
         return { startDate: date, dueDate: date, isAllDay: true, repeatFlag: null };
     }
 
@@ -6766,7 +6768,7 @@ export class TaskView extends ItemView {
         projectName: string = INBOX_PROJECT_NAME,
         projectId: string = "inbox",
         target: HTMLElement | null = null,
-        defaultDate: Date = new Date(),
+        defaultDate?: Date,
         options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
     ) {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
@@ -6790,7 +6792,7 @@ export class TaskView extends ItemView {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: projectId, name: projectName }],
             defaultProjectId: projectId,
-            defaultDate,
+            defaultDate: defaultDate || this.getDefaultTaskCreationDate(),
             triggerElement: target,
             scopeElement: this.containerEl,
             heading: options.heading
