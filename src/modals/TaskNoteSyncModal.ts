@@ -186,8 +186,8 @@ export class TaskNoteSyncModal extends Modal {
                 .onChange(async (value) => {
                     this.projectScope = value as "all" | "visible" | "custom";
                     this.plugin.settings.taskNoteSyncProjectScope = this.projectScope;
-                    await this.plugin.saveSettings();
                     this.render();
+                    await this.plugin.saveSettings();
                 }));
 
         if (this.projectScope === "custom") {
@@ -202,8 +202,8 @@ export class TaskNoteSyncModal extends Modal {
                 .onChange(async (value) => {
                     this.createNewFile = value;
                     this.plugin.settings.taskNoteSyncCreateNewFile = value;
-                    await this.plugin.saveSettings();
                     this.updatePreview();
+                    await this.plugin.saveSettings();
                 }));
 
         this.previewEl = contentEl.createDiv("dida-task-note-summary-panel");

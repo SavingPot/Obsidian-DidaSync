@@ -449,8 +449,9 @@ export class TaskContextMenu extends TaskMenuBase {
                 task.abandoned = true;
                 task.completedTime = null;
                 task.updatedAt = new Date().toISOString();
-                await this.view.plugin.saveSettings();
+                // 先刷新列表，保存与远端同步在后台继续
                 this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                await this.view.plugin.saveSettings();
 
                 if (task.didaId && this.view.plugin.settings.accessToken) {
                     try {
@@ -494,8 +495,9 @@ export class TaskContextMenu extends TaskMenuBase {
                     updated.push(current);
                 }
                 if (!updated.length) return;
-                await this.view.plugin.saveSettings();
+                // 先刷新列表，保存与远端同步在后台继续
                 this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                await this.view.plugin.saveSettings();
 
                 const hasRemote = !!this.view.plugin.settings.accessToken;
                 for (const task of updated) {
@@ -537,6 +539,8 @@ export class TaskContextMenu extends TaskMenuBase {
             liveTask.tags = tags;
             liveTask.updatedAt = new Date().toISOString();
             changed = true;
+            // 标签菜单开着时列表也立刻反映新标签，保存与远端同步在后台继续
+            this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
             await this.view.plugin.saveSettings();
         };
 
@@ -588,6 +592,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 liveTask.tags = tags.slice();
                 liveTask.updatedAt = new Date().toISOString();
             }
+            this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
             await this.view.plugin.saveSettings();
         };
 
@@ -630,8 +635,9 @@ export class TaskContextMenu extends TaskMenuBase {
 
         task.kind = "NOTE";
         task.updatedAt = new Date().toISOString();
-        await this.view.plugin.saveSettings();
+        // 先刷新列表，保存与远端同步在后台继续
         this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        await this.view.plugin.saveSettings();
 
         if (task.didaId && this.view.plugin.settings.accessToken) {
             try {

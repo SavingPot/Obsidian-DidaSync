@@ -146,16 +146,18 @@ export class CompletedTasksModal extends Modal {
                 setIcon(checkbox, "check");
                 checkbox.addEventListener("click", async () => {
                     checkbox.classList.add("is-dimmed");
+                    // restoreCompletedTask 在首个 await 前已移出本地已完成缓存并刷新任务视图
+                    const pending = this.plugin.restoreCompletedTask(task);
+                    const nextTasks = (this.plugin.settings.completedTasks || []).filter((item) => item.didaId !== task.didaId);
+                    void this.renderResults(nextTasks);
+                    if (this.loadingEl) {
+                        this.loadingEl.textContent = this.plugin.t("completed.totalCount", { count: nextTasks.length });
+                    }
                     try {
-                        await this.plugin.restoreCompletedTask(task);
-                        const nextTasks = (this.plugin.settings.completedTasks || []).filter((item) => item.didaId !== task.didaId);
-                        await this.renderResults(nextTasks);
-                        if (this.loadingEl) {
-                            this.loadingEl.textContent = this.plugin.t("completed.totalCount", { count: nextTasks.length });
-                        }
+                        await pending;
                     } catch (e: any) {
                         new Notice(e?.message || this.plugin.t("completed.restoreFailed"));
-                        checkbox.classList.remove("is-dimmed");
+                        void this.renderResults((this.plugin.settings.completedTasks || []).slice());
                     }
                 });
                 const titleEl = header.createEl("span", {

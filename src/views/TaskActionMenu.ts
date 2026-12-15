@@ -396,8 +396,8 @@ export class TaskActionMenu {
                                             if (idx !== -1) await this.plugin.toggleTask(idx);
                                         } else {
                                             this.plugin.updateTaskStatusDirectly(task, status);
-                                            await this.plugin.saveSettings();
                                             this.plugin.refreshTaskView();
+                                            await this.plugin.saveSettings();
                                             if (this.plugin.settings.accessToken) {
                                                 setTimeout(async () => {
                                                     try { await this.plugin.toggleTaskInDidaList(task); } catch (t) { }

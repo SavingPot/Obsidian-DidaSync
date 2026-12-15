@@ -240,8 +240,8 @@ export class TaskView extends ItemView {
             ...states,
             [taskKey]: visibleExpanded
         };
-        await this.plugin.saveSettings();
         this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        await this.plugin.saveSettings();
     }
 
     private renderChildCountControl(element: HTMLElement, completedCount: number, totalCount: number, collapsed: boolean, interactive: boolean) {
@@ -1956,8 +1956,10 @@ export class TaskView extends ItemView {
                 this.isTaskComposerSubmitting = true;
                 if (submitBtn) submitBtn.disabled = true;
                 try {
-                    await this.plugin.addTask(title, project.name, project.id, true, null, this.taskComposerSchedule || this.createDefaultTaskComposerSchedule(), this.taskComposerPriority, this.taskComposerTags);
+                    // addTask 在首个 await 前同步加入任务并刷新列表，输入框立即重置，不等保存/远端创建
+                    const pending = this.plugin.addTask(title, project.name, project.id, true, null, this.taskComposerSchedule || this.createDefaultTaskComposerSchedule(), this.taskComposerPriority, this.taskComposerTags);
                     this.resetTaskComposer();
+                    await pending;
                 } catch (error: any) {
                     this.isTaskComposerSubmitting = false;
                     if (submitBtn) submitBtn.disabled = false;
@@ -3393,8 +3395,8 @@ export class TaskView extends ItemView {
             button.onclick = async () => {
                 this.calendarMode = mode.value;
                 this.plugin.settings.defaultCalendarMode = mode.value;
-                await this.plugin.saveSettings();
                 this.renderTaskList();
+                await this.plugin.saveSettings();
             };
         });
 
@@ -3407,12 +3409,12 @@ export class TaskView extends ItemView {
         completedInput.onchange = async () => {
             this.showCompletedInCalendar = completedInput.checked;
             this.plugin.settings.defaultShowCompletedInCalendar = this.showCompletedInCalendar;
-            await this.plugin.saveSettings();
+            this.renderTaskList({ preserveScroll: true });
             if (this.showCompletedInCalendar && (this.calendarMode === "week" || this.calendarMode === "month" || this.calendarMode === "year")) {
                 this.calendarCompletedMonthKey = "";
                 void this.ensureCalendarCompletedTasks();
             }
-            this.renderTaskList({ preserveScroll: true });
+            await this.plugin.saveSettings();
         };
     }
 
@@ -3792,6 +3794,41 @@ export class TaskView extends ItemView {
             existingBar.querySelector<HTMLElement>(".dida-time-block-checklist-progress-fill")?.setCssStyles({
                 width: `${(completed / items.length) * 100}%`
             });
+        });
+    }
+
+    /** 详情面板改标题后原地刷新所有已渲染表示（列表行、日视图块、日历 chip/长条），不等同步重建。 */
+    private refreshRenderedTaskTitle(task: DidaTask, title: string) {
+        const host = this.containerEl?.children?.[1] as HTMLElement | null;
+        if (!host) return;
+        const key = getDidaTaskTreeKey(task);
+        const id = task.id || "";
+        const matches = (el: HTMLElement) => {
+            if (key && el.getAttribute("data-task-key") === key) return true;
+            return !!id && el.getAttribute("data-task-id") === id;
+        };
+        const nextTitle = title || "";
+        host.querySelectorAll<HTMLElement>(".dida-task-item").forEach((row) => {
+            if (!matches(row)) return;
+            row.querySelectorAll<HTMLElement>(".dida-task-left-content .dida-task-title, .dida-task-left-content .dida-task-completed").forEach((titleEl) => {
+                this.renderTaskTitleContent(titleEl, nextTitle);
+            });
+        });
+        host.querySelectorAll<HTMLElement>(".dida-time-block-all-day").forEach((block) => {
+            if (!matches(block)) return;
+            block.querySelectorAll<HTMLElement>(".dida-time-block-task-text .dida-task-title, .dida-time-block-task-text .dida-task-completed").forEach((titleEl) => {
+                this.renderTaskTitleContent(titleEl, nextTitle);
+            });
+        });
+        host.querySelectorAll<HTMLElement>(".dida-time-block-task").forEach((block) => {
+            if (!matches(block)) return;
+            const titleEl = block.querySelector<HTMLElement>(".dida-time-block-task-title");
+            if (titleEl) this.renderTaskTitleContent(titleEl, nextTitle);
+        });
+        host.querySelectorAll<HTMLElement>(".dida-calendar-task-chip, .dida-calendar-month-span-bar").forEach((el) => {
+            if (!matches(el)) return;
+            el.textContent = `${task.parentId ? "↳ " : ""}${nextTitle || this.t("common.untitledTask")}`;
+            el.setAttribute("aria-label", this.getTaskPathLabel({ ...task, title: nextTitle }));
         });
     }
 
@@ -4665,8 +4702,8 @@ export class TaskView extends ItemView {
             checkbox.onchange = async () => {
                 const idx = this.resolveTaskOriginalIndex(task);
                 if (idx !== -1) {
+                    // plugin.toggleTask 会同步改状态并在首个 await 前刷新所有任务视图
                     await this.plugin.toggleTask(idx);
-                    this.renderTaskList({ preserveScroll: true });
                 } else {
                     new Notice(this.t("taskView.notFoundToggle"));
                 }
@@ -4824,6 +4861,8 @@ export class TaskView extends ItemView {
         task.completed = false;
         task.completedTime = null;
 
+        // 拖入网格改时间后保持视角；先刷新界面，保存与远端同步在后台继续
+        this.renderTaskList({ preserveScroll: true });
         await this.plugin.saveSettings();
 
         // Rescheduling a completed task back into a time slot un-completes it,
@@ -4835,9 +4874,6 @@ export class TaskView extends ItemView {
         if (this.plugin.settings.accessToken && task.didaId) {
             this.plugin.updateTaskInDidaList(task).catch(console.error);
         }
-
-        // 拖入网格改时间后保持视角
-        this.renderTaskList({ preserveScroll: true });
     }
 
     renderTimeGrid(container: HTMLElement, tasks: any[]) {
@@ -4958,8 +4994,8 @@ export class TaskView extends ItemView {
 
                     this.plugin.settings.tasks.push(newTask);
                     cleanup();
-                    await this.plugin.saveSettings();
                     this.renderTaskList({ preserveScroll: true });
+                    await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken) {
                         this.plugin.createTaskInDidaList(newTask).catch(console.error);
                     }
@@ -5434,8 +5470,8 @@ export class TaskView extends ItemView {
                 e.stopPropagation();
                 const idx = this.plugin.settings.tasks.findIndex(t => task.didaId === t.didaId);
                 if (idx !== -1) {
+                    // plugin.toggleTask 会同步改状态并在首个 await 前刷新所有任务视图
                     await this.plugin.toggleTask(idx);
-                    this.renderTaskList({ preserveScroll: true });
                 }
             };
             const windowStart = getTimeGridRange(this.selectedDate!, startHour).start.getTime();
@@ -5717,12 +5753,12 @@ export class TaskView extends ItemView {
                         current.dueDate = new Date(currentRange.due.getTime() + deltaMs).toISOString();
                     }
                     current.updatedAt = new Date().toISOString();
+                    // 重建列表会重置滚动位置：保持视角停留在拖动前的位置；先刷新界面，不等本地保存与远端同步
+                    this.renderTaskList({ preserveScroll: true });
                     await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken && task.didaId) {
                         try { await this.plugin.updateTaskInDidaList(current); } catch (e) { }
                     }
-                    // 重建列表会重置滚动位置：保持视角停留在拖动前的位置
-                    this.renderTaskList({ preserveScroll: true });
                 },
                 cancel: endBlockDrag
             });
@@ -5888,12 +5924,12 @@ export class TaskView extends ItemView {
                     current.startDate = next.start.toISOString();
                     current.dueDate = next.due.toISOString();
                     current.updatedAt = new Date().toISOString();
+                    // 重建列表会重置滚动位置：保持视角停留在缩放前的位置；先刷新界面，不等本地保存与远端同步
+                    this.renderTaskList({ preserveScroll: true });
                     await this.plugin.saveSettings();
                     if (this.plugin.settings.accessToken && task.didaId) {
                         try { await this.plugin.updateTaskInDidaList(current); } catch (e) { }
                     }
-                    // 重建列表会重置滚动位置：保持视角停留在缩放前的位置
-                    this.renderTaskList({ preserveScroll: true });
                 }
             }
         };
@@ -5924,9 +5960,8 @@ export class TaskView extends ItemView {
 
 
     async toggleTask(index: number) {
-        await this.plugin.toggleTask(index);
-        // 时间块视图不在 refreshTaskView 的刷新范围内，这里补一次渲染；保持滚动位置
-        this.renderTaskList({ preserveScroll: true });
+        // plugin.toggleTask 在首个 await 前同步改状态并刷新所有任务视图，这里不再额外重建
+        return this.plugin.toggleTask(index);
     }
 
     async deleteTask(index: number) {
@@ -6153,6 +6188,7 @@ export class TaskView extends ItemView {
         if (!tasks.length) return;
         const completeTarget = tasks.some((task) => task.status !== 2);
         this.exitTaskSelection();
+        const pendingOps: Promise<any>[] = [];
         for (const task of tasks) {
             const index = this.resolveTaskOriginalIndex(task);
             if (index === -1) continue;
@@ -6160,9 +6196,10 @@ export class TaskView extends ItemView {
             if (!current) continue;
             // 勾选父任务会级联改子任务状态，已达标的不再反向切换。
             if ((current.status === 2) === completeTarget) continue;
-            await this.plugin.toggleTask(index);
+            // toggleTask 在首个 await 前同步写入本地状态并触发刷新，批量并发等待保存即可
+            pendingOps.push(this.plugin.toggleTask(index));
         }
-        await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        await Promise.all(pendingOps);
     }
 
     setSelectedTasksSchedule(anchor: HTMLElement) {
@@ -6204,8 +6241,9 @@ export class TaskView extends ItemView {
             updatedTasks.push(current);
         }
         if (!updatedTasks.length) return;
+        // 先刷新界面，保存/原生任务同步/远端同步在后台继续
+        this.renderTaskList({ preserveScroll: true });
         await this.plugin.saveSettings();
-        await this.renderTaskList({ preserveScroll: true });
         await this.updateNativeTaskDueDatesBatch(updatedTasks);
         if (this.plugin.settings.accessToken) {
             for (const task of updatedTasks) {
@@ -6220,24 +6258,32 @@ export class TaskView extends ItemView {
     async applyPriorityToSelectedTasks(priority: number) {
         const targets = this.getSelectedTasksInRowOrder();
         this.exitTaskSelection();
+        const pendingOps: Promise<any>[] = [];
         for (const task of targets) {
             const index = this.resolveTaskOriginalIndex(task);
             if (index === -1) continue;
-            await this.setTaskPriority(index, priority);
+            // setTaskPriority 在首个 await 前同步改字段并刷新界面，并发等待本地保存即可
+            pendingOps.push(this.setTaskPriority(index, priority));
         }
+        await Promise.all(pendingOps);
     }
 
     async moveSelectedTasksToProject(project: { id: string; name: string }) {
         const targets = this.getSelectedTasksInRowOrder();
         this.exitTaskSelection();
+        const pendingOps: Promise<any>[] = [];
         for (const task of targets) {
-            try {
-                await this.plugin.moveTaskToProject(task, project.id);
-            } catch (error: any) {
+            // moveTaskToProject 在首个 await 前同步改归属并刷新界面，并发等待保存/远端同步
+            pendingOps.push(this.plugin.moveTaskToProject(task, project.id));
+        }
+        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        const results = await Promise.allSettled(pendingOps);
+        for (const result of results) {
+            if (result.status === "rejected") {
+                const error: any = result.reason;
                 new Notice(error?.message || this.t("taskView.moveFailed"));
             }
         }
-        await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
     }
 
     private moveSelectedTasks(event: MouseEvent) {
@@ -6265,12 +6311,14 @@ export class TaskView extends ItemView {
             onConfirm: async () => {
                 const targets = this.getSelectedTasksInRowOrder();
                 this.exitTaskSelection();
+                const pendingOps: Promise<any>[] = [];
                 for (const task of targets) {
                     const index = this.resolveTaskOriginalIndex(task);
                     if (index === -1) continue;
-                    await this.plugin.deleteTask(index);
+                    // deleteTask 在首个 await 前同步移除任务并刷新列表
+                    pendingOps.push(this.plugin.deleteTask(index));
                 }
-                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                await Promise.all(pendingOps);
             }
         }).open();
     }
@@ -6417,8 +6465,8 @@ export class TaskView extends ItemView {
             order.splice(toIndex, 0, draggedProject);
 
             this.plugin.settings.projectOrder = order;
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             await this.plugin.saveSettings();
-            await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         }
     }
 
@@ -6430,10 +6478,22 @@ export class TaskView extends ItemView {
         options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
     ) {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
-        new AddTaskModal(this.app, async (title, project, schedule) => {
-            const created = await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
-            await options.onCreated?.(created);
-            await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        new AddTaskModal(this.app, (title, project, schedule) => {
+            const pending = this.plugin.addTask(title, project.name, project.id, true, null, schedule);
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            if (!options.onCreated) {
+                // 普通新建：任务已同步加入列表，先关窗，保存与远端创建继续后台执行
+                void pending.catch((error: any) => {
+                    new Notice(error?.message || this.t("taskView.addTaskFailed"));
+                });
+                return;
+            }
+            return pending.then(async (created) => {
+                await options.onCreated?.(created);
+                await this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            }).catch((error: any) => {
+                new Notice(error?.message || this.t("taskView.addTaskFailed"));
+            });
         }, {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: projectId, name: projectName }],
@@ -6764,12 +6824,11 @@ export class TaskView extends ItemView {
             tab,
             onLayout: () => popup.reposition(),
             onTitleSaved: (title) => {
-                // 行可能已被同步刷新重建（编辑中浮层只换锚点不重建），按任务重新定位。
-                const row = this.findTaskRowElement(this.taskDetailsTask || task) || anchorRow;
-                const mainRow = row.querySelector(".dida-task-main-row");
-                const titleEl = mainRow?.querySelector(".dida-task-title, .dida-task-completed");
-                if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
-                this.refreshTaskDetailsSignature(task);
+                // 行可能已被同步刷新重建（编辑中浮层只换锚点不重建），按任务重新定位；
+                // 同一任务可能同时在日视图/列表/日历出现多处，全部原地刷新，不等同步重建。
+                const liveTask = this.taskDetailsTask || task;
+                this.refreshRenderedTaskTitle(liveTask, title);
+                this.refreshTaskDetailsSignature(liveTask);
             },
             // 检查项改动后面板 DOM 已自身更新，签名跟着刷新，避免下一次同步刷新误判数据变化而重绘；
             // 同时原地刷新列表中该任务的计数与日视图时间块的进度条，不等同步重建。
@@ -6889,11 +6948,12 @@ export class TaskView extends ItemView {
         if (!task) return;
 
         const oldDate = this.applyTaskScheduleValue(task, value);
+        // 先刷新界面，保存/原生任务同步/远端同步在后台继续
+        this.renderTaskList({ preserveScroll: true });
         await this.plugin.saveSettings();
         if (task.didaId) {
             await this.updateNativeTaskDueDate(task, oldDate, task.dueDate || null);
         }
-        await this.renderTaskList({ preserveScroll: true });
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
@@ -6938,13 +6998,13 @@ export class TaskView extends ItemView {
             if (!isAllDay && !task.dueDate) task.dueDate = newDateStr;
 
             task.updatedAt = new Date().toISOString();
+            // 先刷新界面，保存/原生任务同步/远端同步在后台继续
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             await this.plugin.saveSettings();
 
             if (changed && task.didaId) {
                 await this.updateNativeTaskDueDate(task, oldDate, task.dueDate || newDateStr || null);
             }
-
-            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
 
             if (this.plugin.settings.accessToken && task.didaId) {
                 setTimeout(async () => {
@@ -6992,13 +7052,14 @@ export class TaskView extends ItemView {
             task.dueDate = newDateStr;
             task.isAllDay = isAllDay;
             task.updatedAt = new Date().toISOString();
+            // 先刷新界面，保存/原生任务同步/远端同步在后台继续
+            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             await this.plugin.saveSettings();
 
             if (task.didaId) {
                 await this.updateNativeTaskDueDate(task, oldDate, newDateStr);
             }
 
-            this.renderTaskList({ preserveSearch: true, preserveScroll: true });
             if (this.plugin.settings.accessToken && task.didaId) {
                 setTimeout(async () => {
                     try {
@@ -7092,11 +7153,12 @@ export class TaskView extends ItemView {
         if (!task) return;
         task.priority = priority;
         task.updatedAt = new Date().toISOString();
+        // 先刷新界面，保存/原生任务同步/远端同步在后台继续
+        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         await this.plugin.saveSettings();
         if (task.didaId) {
             await this.updateNativeTaskDueDate(task, task.dueDate, task.dueDate);
         }
-        this.renderTaskList({ preserveSearch: true, preserveScroll: true });
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try {
@@ -7133,8 +7195,9 @@ export class TaskView extends ItemView {
                 : []
         };
         this.plugin.settings.tasks.push(copy);
-        await this.plugin.saveSettings();
+        // 副本立即出现在列表，不等本地保存与远端创建
         this.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        await this.plugin.saveSettings();
 
         if (this.plugin.settings.accessToken) {
             try {
@@ -7402,8 +7465,9 @@ export class TaskView extends ItemView {
         if (!task) return;
         task.repeatFlag = repeatFlag || undefined;
         task.updatedAt = new Date().toISOString();
+        // 先刷新界面，保存/远端同步在后台继续
+        this.renderTaskList({ preserveScroll: true });
         await this.plugin.saveSettings();
-        await this.renderTaskList({ preserveScroll: true });
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }

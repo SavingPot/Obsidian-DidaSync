@@ -922,8 +922,8 @@ export default class DidaSyncPlugin extends Plugin {
         if (hidden && !this.isInboxProject(projectId, projectName)) next.add(this.getProjectFilterKey(projectId, projectName));
         this.settings.hiddenProjectKeys = Array.from(next);
         this.sanitizeHiddenProjectKeys();
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
     }
 
     getTaskProjectFilterKey(task: DidaTask) {
@@ -1182,6 +1182,7 @@ export default class DidaSyncPlugin extends Plugin {
         ]);
         if (!Array.isArray(this.settings.projectOrder)) this.settings.projectOrder = [];
         if (!this.settings.projectOrder.includes(project.name)) this.settings.projectOrder.push(project.name);
+        this.refreshTaskView();
         await this.saveSettings();
     }
 
@@ -1207,6 +1208,7 @@ export default class DidaSyncPlugin extends Plugin {
                 delete this.settings.projectIcons[oldKey];
             }
         }
+        this.refreshTaskView();
         await this.saveSettings();
     }
 
@@ -1227,6 +1229,7 @@ export default class DidaSyncPlugin extends Plugin {
         this.settings.projectOrder = Array.isArray(snapshot.projectOrder) ? [...snapshot.projectOrder] : [];
         this.settings.projectCollapsedStates = { ...(snapshot.projectCollapsedStates || {}) };
         this.settings.projectIcons = { ...(snapshot.projectIcons || {}) };
+        this.refreshTaskView();
         await this.saveSettings();
     }
 
@@ -1345,6 +1348,7 @@ export default class DidaSyncPlugin extends Plugin {
             const nameKey = this.getProjectFilterKey("", name);
             this.settings.hiddenProjectKeys = this.settings.hiddenProjectKeys.filter((value) => value !== idKey && value !== nameKey);
         }
+        this.refreshTaskView();
         await this.saveSettings();
     }
 
@@ -1457,6 +1461,7 @@ export default class DidaSyncPlugin extends Plugin {
                 return matchById || matchByName ? { ...entry, name: nextName } : entry;
             });
         }
+        this.refreshTaskView();
         await this.saveSettings();
     }
 
@@ -1626,6 +1631,8 @@ export default class DidaSyncPlugin extends Plugin {
             ...result.segments
         ]);
         this.settings.completedTasksLastFetchedAt = fetchedAt;
+        this.refreshTaskView();
+        await this.saveSettings();
         return result;
     }
 
@@ -1644,8 +1651,8 @@ export default class DidaSyncPlugin extends Plugin {
             truncatedSegments.push(...result.truncatedSegments);
         }
 
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
         return { fetchedResults, truncatedSegments };
     }
 
@@ -1707,8 +1714,8 @@ export default class DidaSyncPlugin extends Plugin {
         this.settings.completedTasksQuery = finalQuery;
         if (this.hasCompletedTasksCache(finalQuery)) {
             const cachedTasks = this.getCompletedTasksFromCache(finalQuery);
-            await this.saveSettings();
             this.refreshTaskView();
+            await this.saveSettings();
             return cachedTasks;
         }
 
@@ -1717,8 +1724,8 @@ export default class DidaSyncPlugin extends Plugin {
             endDate
         }, finalQuery.projectIds);
         const filteredTasks = this.getCompletedTasksFromCache(finalQuery);
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (truncatedSegments.length > 0) {
             new Notice(this.t("notice.completedFetchedPartial", { count: filteredTasks.length }));
@@ -1840,8 +1847,6 @@ export default class DidaSyncPlugin extends Plugin {
                 projectPermission: task.projectPermission || display.permission
             };
 
-        await this.updateTaskInDidaList(restoredTask);
-
         if (existingIndex >= 0) {
             this.settings.tasks[existingIndex] = restoredTask;
         } else {
@@ -1849,10 +1854,16 @@ export default class DidaSyncPlugin extends Plugin {
         }
 
         this.removeCompletedTaskCache(task);
-        await this.saveSettings();
         this.emitTaskUncompletedEvent(restoredTask);
         this.refreshTaskView();
+        await this.saveSettings();
         new Notice(this.t("notice.taskRestored"));
+        // 远端恢复放在后台；失败会进入待同步队列，不阻塞本地界面刷新。
+        if (this.settings.accessToken && restoredTask.didaId) {
+            void this.updateTaskInDidaList(restoredTask).catch((e) => {
+                console.warn("[DidaSync] restore completed task failed", e);
+            });
+        }
         return restoredTask;
     }
 
@@ -2021,14 +2032,15 @@ export default class DidaSyncPlugin extends Plugin {
             descendant.syncPlacementPending = !!(this.settings.accessToken && descendant.didaId);
             this.applyTaskProject(descendant, target.projectId, target.projectName);
         }
-        await this.saveSettings();
+        // 先刷新界面，保存与远端同步在后台继续
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (!shouldSyncPlacement) {
             task.syncPlacementPending = false;
             for (const descendant of descendants) descendant.syncPlacementPending = false;
-            await this.saveSettings();
             this.refreshTaskView();
+            await this.saveSettings();
             return task;
         }
 
@@ -2208,8 +2220,8 @@ export default class DidaSyncPlugin extends Plugin {
             const before = this.settings.tasks.filter(t => t.status === 2 && t.completedTime).filter(t => new Date(t.completedTime as string) < threshold);
             if (before.length > 0) {
                 this.settings.tasks = this.settings.tasks.filter(t => t.status !== 2 || !t.completedTime || new Date(t.completedTime) >= threshold);
-                await this.saveSettings();
                 this.refreshTaskView();
+                await this.saveSettings();
             }
         }
     }
@@ -2219,8 +2231,8 @@ export default class DidaSyncPlugin extends Plugin {
             const count = this.settings.tasks.length;
             this.settings.tasks = [];
             this.settings.pendingSyncOperations = [];
-            await this.saveSettings();
             this.refreshTaskView();
+            await this.saveSettings();
             new Notice(this.t("notice.resetCleared", { count }));
             setTimeout(async () => {
                 try {
@@ -2328,8 +2340,8 @@ export default class DidaSyncPlugin extends Plugin {
                             }
                         }
                         if (changed) {
-                            await this.saveSettings();
                             this.refreshTaskView();
+                            await this.saveSettings();
                         }
                     } catch (e) {
                         if (!this._lastErrorTime || Date.now() - this._lastErrorTime > 30000) {
@@ -2547,12 +2559,13 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     refreshTaskView() {
-        const leaves = this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE);
-        leaves.forEach(leaf => {
-            if (leaf.view instanceof TaskView) {
-                // 同步 / 完成等原地刷新不应把列表视角拉回顶部
-                leaf.view.renderTaskList({ preserveScroll: true });
-            }
+        [TASK_VIEW_TYPE, TIME_BLOCK_VIEW_TYPE].forEach((viewType) => {
+            this.app.workspace.getLeavesOfType(viewType).forEach(leaf => {
+                if (leaf.view instanceof TaskView) {
+                    // 同步 / 完成等原地刷新不应把列表视角拉回顶部
+                    leaf.view.renderTaskList({ preserveScroll: true });
+                }
+            });
         });
 
         // Also refresh timeline view if open (it's a modal, handled internally or via re-render)
@@ -2666,8 +2679,8 @@ export default class DidaSyncPlugin extends Plugin {
 
         this.settings.tasks = this.settings.tasks || [];
         this.settings.tasks.push(newTask);
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (shouldSync && this.settings.accessToken) {
             try {
@@ -2750,6 +2763,7 @@ export default class DidaSyncPlugin extends Plugin {
                 playTaskCompletionSound(this.app, this.settings);
             }
 
+            this.refreshTaskView();
             await this.saveSettings();
             const completedRepeatTask = task.status === 2 && RRuleParser.hasRepeatRule(task);
             if (this.settings.accessToken && task.didaId) {
@@ -2771,7 +2785,6 @@ export default class DidaSyncPlugin extends Plugin {
             } else if (completedRepeatTask) {
                 new Notice(this.t("notice.repeatCompleteOffline"));
             }
-            this.refreshTaskView();
             if (task.didaId) {
                 setTimeout(() => {
                     const leaves = this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE);
@@ -2905,8 +2918,8 @@ export default class DidaSyncPlugin extends Plugin {
         const deleteRemote = options.deleteRemote !== false;
         if (archive) this.archiveDeletedTask(task, "local");
         this.settings.tasks.splice(index, 1);
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (deleteRemote && this.settings.accessToken && task.didaId) {
             this.deleteTaskInDidaList(task).catch(console.error);
@@ -2923,6 +2936,8 @@ export default class DidaSyncPlugin extends Plugin {
         live.abandoned = false;
         live.completedTime = null;
         live.updatedAt = new Date().toISOString();
+        this.refreshTaskView();
+        await this.saveSettings();
 
         if (this.settings.accessToken && live.didaId) {
             try {
@@ -2931,8 +2946,6 @@ export default class DidaSyncPlugin extends Plugin {
                 // updateTaskInDidaList 已把操作放入待同步队列，后续同步会重试。
             }
         }
-        await this.saveSettings();
-        this.refreshTaskView();
         return live;
     }
 
@@ -2957,8 +2970,8 @@ export default class DidaSyncPlugin extends Plugin {
         restored.parentId = null;
         restored.updatedAt = new Date().toISOString();
         this.settings.tasks.push(restored);
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (this.settings.accessToken) {
             try {
@@ -2978,8 +2991,8 @@ export default class DidaSyncPlugin extends Plugin {
         );
         if (index === -1) return;
         const [removed] = list.splice(index, 1);
-        await this.saveSettings();
         this.refreshTaskView();
+        await this.saveSettings();
 
         if (removed?.deletedFrom !== "remote" && this.settings.accessToken && removed?.didaId) {
             try {
@@ -3062,8 +3075,8 @@ export default class DidaSyncPlugin extends Plugin {
                                             if (idx !== -1) await this.toggleTask(idx);
                                         } else {
                                             this.updateTaskStatusDirectly(task, status);
-                                            await this.saveSettings();
                                             this.refreshTaskView();
+                                            await this.saveSettings();
                                             if (this.settings.accessToken) {
                                                 setTimeout(async () => {
                                                     try {
@@ -3102,8 +3115,8 @@ export default class DidaSyncPlugin extends Plugin {
                                             if (idx !== -1) await this.toggleTask(idx);
                                         } else {
                                             this.updateTaskStatusDirectly(task, status);
-                                            await this.saveSettings();
                                             this.refreshTaskView();
+                                            await this.saveSettings();
                                             if (this.settings.accessToken) {
                                                 setTimeout(async () => {
                                                     try {
@@ -3554,9 +3567,9 @@ export default class DidaSyncPlugin extends Plugin {
                             task.isAllDay = true;
                         }
                         task.updatedAt = new Date().toISOString();
+                        this.refreshTaskView();
                         await this.saveSettings();
                         await this.updateTaskInDidaList(task);
-                        this.refreshTaskView();
                     }
                 } else {
                     new Notice(this.t("notice.syncBeforeDueDate"));
@@ -3595,11 +3608,11 @@ export default class DidaSyncPlugin extends Plugin {
         if (!task) return;
         applyParsedLineToTask(task, next);
         task.updatedAt = new Date().toISOString();
+        this.refreshTaskView();
         await this.saveSettings();
         if (this.settings.accessToken) {
             await this.updateTaskInDidaList(task);
         }
-        this.refreshTaskView();
     }
 
     async handleDateChange(didaId: string, newDate: string, newTitle?: string) {
@@ -3652,9 +3665,9 @@ export default class DidaSyncPlugin extends Plugin {
                     task.title = cleanTitle;
                 }
                 task.updatedAt = new Date().toISOString();
+                this.refreshTaskView();
                 await this.saveSettings();
                 await this.updateTaskInDidaList(task);
-                this.refreshTaskView();
             }
         } catch (e: any) {
             let msg = this.t("notice.syncDateChangeFailed");
@@ -3672,9 +3685,9 @@ export default class DidaSyncPlugin extends Plugin {
             if (task && task.title !== newTitle) {
                 task.title = newTitle;
                 task.updatedAt = new Date().toISOString();
+                this.refreshTaskView();
                 await this.saveSettings();
                 await this.updateTaskInDidaList(task);
-                this.refreshTaskView();
                 new Notice(this.t("notice.titleSyncedCheck"));
             }
         } catch (e: any) {

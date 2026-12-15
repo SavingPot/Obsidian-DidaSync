@@ -1,4 +1,4 @@
-import { App } from 'obsidian';
+import { App, Notice } from 'obsidian';
 import DidaSyncPlugin from '../main';
 import { formatYearMonth, resolveUiLocale } from '../i18n';
 import { resolveTaskIndex } from '../taskIndex';
@@ -507,7 +507,8 @@ export class TimelineViewModal {
             cb.onchange = debounce(async () => {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
                 if (idx !== -1) {
-                    await this.plugin.toggleTask(idx);
+                    // 先按本地状态切换样式，保存与远端同步在后台继续
+                    const pending = this.plugin.toggleTask(idx);
                     item.classList.toggle("is-completed", cb.checked);
                     if (cb.checked) {
                         titleSpan.classList.remove("dida-timeline-task-title");
@@ -516,6 +517,7 @@ export class TimelineViewModal {
                         titleSpan.classList.remove("dida-timeline-task-completed");
                         titleSpan.classList.add("dida-timeline-task-title");
                     }
+                    await pending;
                 }
             }, 200);
 
@@ -644,7 +646,8 @@ export class TimelineViewModal {
             cb.onchange = async () => {
                 const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId);
                 if (idx !== -1) {
-                    await this.plugin.toggleTask(idx);
+                    // 先按本地状态切换样式，保存与远端同步在后台继续
+                    const pending = this.plugin.toggleTask(idx);
                     item.classList.toggle("is-completed", cb.checked);
                     if (cb.checked) {
                         titleSpan.classList.remove("dida-timeline-task-title");
@@ -653,6 +656,7 @@ export class TimelineViewModal {
                         titleSpan.classList.remove("dida-timeline-task-completed");
                         titleSpan.classList.add("dida-timeline-task-title");
                     }
+                    await pending;
                 }
             };
 
@@ -734,9 +738,13 @@ export class TimelineViewModal {
 
     showAddTaskModal(triggerElement: HTMLElement | null = null) {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
-        new AddTaskModal(this.app, async (title, project, schedule) => {
-            await this.plugin.addTask(title, project.name, project.id, true, null, schedule);
+        new AddTaskModal(this.app, (title, project, schedule) => {
+            const pending = this.plugin.addTask(title, project.name, project.id, true, null, schedule);
+            // addTask 在首个 await 前同步加入任务；先绘制时间线并关窗，保存与远端创建继续后台执行
             this.renderTimelineView({ preserveScroll: true });
+            void pending.catch((error: any) => {
+                new Notice(error?.message || this.plugin.t("taskView.addTaskFailed"));
+            });
         }, {
             plugin: this.plugin,
             projects: projects.length > 0 ? projects : [{ id: "inbox", name: INBOX_PROJECT_NAME }],
@@ -778,6 +786,12 @@ export class TimelineViewModal {
                 if (titleEl) this.renderTimelineTaskTitleContent(titleEl as HTMLElement, title);
                 this.plugin.refreshTaskView();
             },
+            onCheckItemsChanged: () => {
+                const liveIndex = resolveTaskIndex(this.plugin.settings.tasks, currentTask);
+                const liveTask = liveIndex !== -1 ? this.plugin.settings.tasks[liveIndex] : currentTask;
+                this.refreshTimelineTaskCheckItems(item, liveTask);
+                this.plugin.refreshTaskView();
+            },
             onProjectChanged: () => {
                 this.renderTimelineView({ preserveScroll: true });
                 this.plugin.refreshTaskView();
@@ -797,15 +811,38 @@ export class TimelineViewModal {
         else if (priority === 1) element.classList.add("dida-priority-low");
     }
 
+    /** 详情面板改动检查项后原地刷新时间线任务项的计数，不等同步重建。 */
+    private refreshTimelineTaskCheckItems(item: HTMLElement, task: DidaTask) {
+        const items = Array.isArray(task.items) ? task.items : [];
+        const existing = item.querySelector<HTMLElement>(".dida-subtask-count");
+        if (items.length === 0) {
+            existing?.remove();
+            return;
+        }
+        const activeCount = items.filter((entry: any) => entry && entry.status === 1).length;
+        if (existing) {
+            setTextWithIcon(existing, `${activeCount}/${items.length}`, "list-todo");
+            return;
+        }
+        const subSpan = item.createEl("span", { cls: "dida-subtask-count" });
+        setTextWithIcon(subSpan, `${activeCount}/${items.length}`, "list-todo");
+        subSpan.addClass("dida-task-count-base", "dida-task-count-sub");
+        subSpan.setAttribute("aria-label", this.plugin.t("timeline.checkItemsHint"));
+        subSpan.onclick = () => this.toggleTimelineTaskDetails(item, task, "check-items-tab");
+        const anchor = item.querySelector<HTMLElement>(".dida-child-task-count, .dida-task-due-date");
+        if (anchor && anchor.parentElement === item) item.insertBefore(subSpan, anchor);
+    }
+
     private async setTimelineTaskPriority(task: DidaTask, priority: number) {
         const index = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
         if (index === -1) return;
         const target = this.plugin.settings.tasks[index];
         target.priority = priority;
         target.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
+        // 先刷新时间线与任务视图，保存/远端同步在后台继续
         this.renderTimelineView({ preserveScroll: true });
         this.plugin.refreshTaskView();
+        await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && target.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(target); } catch (e) { }
@@ -816,8 +853,9 @@ export class TimelineViewModal {
     async updateTimelineTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
-            await taskView.updateTaskSchedule(index, value);
+            const pending = taskView.updateTaskSchedule(index, value);
             this.renderTimelineView({ preserveScroll: true });
+            await pending;
             return;
         }
         const task = this.plugin.settings.tasks[index];
@@ -842,9 +880,10 @@ export class TimelineViewModal {
             task.repeatFlag = value.repeatFlag || undefined;
         }
         task.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
+        // 先刷新时间线与任务视图，保存/远端同步在后台继续
         this.renderTimelineView({ preserveScroll: true });
         this.plugin.refreshTaskView();
+        await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }

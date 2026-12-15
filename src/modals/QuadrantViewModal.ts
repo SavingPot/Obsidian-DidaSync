@@ -253,9 +253,11 @@ export class QuadrantViewModal {
                 return;
             }
             checkbox.disabled = true;
-            await this.plugin.toggleTask(index);
+            // 先按本地状态立刻重绘，保存与远端同步在后台继续
+            const pending = this.plugin.toggleTask(index);
             this.render({ preserveScroll: true });
             this.plugin.refreshTaskView();
+            await pending;
         };
 
         const body = item.createDiv("dida-quadrant-task-body");
@@ -317,7 +319,8 @@ export class QuadrantViewModal {
             }
             const projects = this.plugin.getAvailableProjectConfigs();
             const inbox = projects.find(project => this.plugin.isInboxProject(project.id, project.name));
-            await this.plugin.addTask(
+            // addTask 在首个 await 前同步加入任务，先重绘象限并移掉输入行，不等保存/远端创建
+            const pending = this.plugin.addTask(
                 title,
                 inbox?.name || INBOX_PROJECT_NAME,
                 inbox?.id || "inbox",
@@ -330,6 +333,7 @@ export class QuadrantViewModal {
             row.remove();
             this.render({ preserveScroll: true });
             this.plugin.refreshTaskView();
+            await pending;
         };
         input.addEventListener("keydown", (event) => {
             if (event.key === "Enter" && !event.isComposing) {
@@ -361,9 +365,10 @@ export class QuadrantViewModal {
         if (!task) return;
         task.priority = priority;
         task.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
+        // 先重绘象限与任务视图，保存/远端同步在后台继续
         this.render({ preserveScroll: true });
         this.plugin.refreshTaskView();
+        await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (error) { }
@@ -401,6 +406,7 @@ export class QuadrantViewModal {
                 if (titleEl) titleEl.setText(title);
                 this.plugin.refreshTaskView();
             },
+            onCheckItemsChanged: () => this.plugin.refreshTaskView(),
             onProjectChanged: () => {
                 this.render({ preserveScroll: true });
                 this.plugin.refreshTaskView();
@@ -419,8 +425,9 @@ export class QuadrantViewModal {
     private async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
         const taskView = this.plugin.getTaskViewSafely();
         if (taskView) {
-            await taskView.updateTaskSchedule(index, value);
+            const pending = taskView.updateTaskSchedule(index, value);
             this.render({ preserveScroll: true });
+            await pending;
             return;
         }
         const task = this.plugin.settings.tasks[index];
@@ -445,9 +452,9 @@ export class QuadrantViewModal {
             task.repeatFlag = value.repeatFlag || undefined;
         }
         task.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
         this.render({ preserveScroll: true });
         this.plugin.refreshTaskView();
+        await this.plugin.saveSettings();
         if (this.plugin.settings.accessToken && task.didaId) {
             setTimeout(async () => {
                 try { await this.plugin.updateTaskInDidaList(task); } catch (error) { }

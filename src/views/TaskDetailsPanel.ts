@@ -550,8 +550,11 @@ export class TaskDetailsPanel {
                 task.content = nextContent;
                 task.desc = nextContent;
             }
-            await plugin.saveTaskDetails(index, nextTitle, nextContent, this.contentField);
+            // saveTaskDetails 会在首个 await 前同步写入 task 字段；先通知宿主原地刷新标题，
+            // 再等本地保存/远端同步，避免界面等同步完成才更新。
+            const pending = plugin.saveTaskDetails(index, nextTitle, nextContent, this.contentField);
             this.options.onTitleSaved?.(nextTitle);
+            await pending;
         };
         this.flushDetails = flushDetails;
 
@@ -572,15 +575,16 @@ export class TaskDetailsPanel {
             }
         });
 
-        dateChip.onclick = async (e) => {
+        dateChip.onclick = (e) => {
             e.stopPropagation();
-            await flushDetails();
+            void flushDetails();
             const index = this.resolveLiveIndex();
             if (index === -1) return;
             new DatePickerModal(this.options.app, currentTask.startDate || currentTask.dueDate || null, async (value) => {
-                await this.options.onScheduleChange(index, value);
+                const pending = this.options.onScheduleChange(index, value);
                 renderDateChip();
                 this.relayout();
+                await pending;
             }, dateChip, plugin, index, { popupClass: "dida-sidebar-date-popup" }).open();
         };
 
@@ -619,8 +623,9 @@ export class TaskDetailsPanel {
                     item.setTitle(buildPriorityMenuTitle(option.label, priorityClassName(option.value)))
                         .setChecked(current === option.value)
                         .onClick(async () => {
-                            await this.options.onPriorityChange?.(this.task, option.value);
                             applyPriorityButtonState(plugin, anchor, option.value);
+                            const pending = this.options.onPriorityChange?.(this.task, option.value);
+                            await pending;
                         });
                 });
             });
@@ -648,9 +653,10 @@ export class TaskDetailsPanel {
                     .onClick(async () => {
                         if (isCurrent) return;
                         try {
-                            await plugin.moveTaskToProject(this.task, entry.id);
-                            new Notice(plugin.t("taskView.taskMovedTo", { name: entry.name }));
+                            const pending = plugin.moveTaskToProject(this.task, entry.id);
                             this.options.onProjectChanged?.();
+                            await pending;
+                            new Notice(plugin.t("taskView.taskMovedTo", { name: entry.name }));
                         } catch (error: any) {
                             new Notice(error?.message || plugin.t("taskView.subtaskSetFailed"));
                         }
