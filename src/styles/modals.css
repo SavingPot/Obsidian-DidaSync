@@ -1,0 +1,1726 @@
+/* modals.css — 独立弹窗、四象限、番茄钟、任务写入笔记、笔记同步与确认框 */
+
+/* 滴答清单同步插件样式 */
+.dida-sync-modal {
+    max-width: 500px;
+}
+
+.dida-sync-modal h2 {
+    margin-bottom: 20px;
+    color: var(--text-accent);
+}
+
+.dida-sync-modal p {
+    margin-bottom: 15px;
+    line-height: 1.5;
+}
+
+.dida-sync-modal a {
+    color: var(--text-accent);
+    text-decoration: none;
+    padding: var(--dida-space-8) var(--dida-space-16);
+    background: var(--background-modifier-border);
+    border-radius: var(--dida-radius-sm);
+    display: inline-block;
+    margin-bottom: 15px;
+}
+
+.dida-sync-modal a:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-sync-modal input {
+    width: 100%;
+    padding: var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-sm);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    margin-bottom: 15px;
+}
+
+.dida-sync-modal button {
+    padding: 8px 16px;
+    background: var(--interactive-accent);
+    color: var(--text-on-accent);
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    cursor: pointer;
+}
+
+.dida-sync-modal button:hover {
+    background: var(--interactive-accent-hover);
+}
+
+/* 添加任务弹出窗口样式 */
+.dida-add-task-popup {
+    position: absolute;
+    z-index: 1000;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    box-shadow: var(--dida-shadow-popover);
+    padding: var(--dida-space-16);
+    min-width: 280px;
+    max-width: 400px;
+    display: none;
+}
+
+.dida-add-task-popup.show {
+    display: block;
+    animation: fadeInUp 0.2s ease-out;
+}
+
+.dida-add-task-popup h4 {
+    margin: 0 0 12px 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-normal);
+}
+
+.dida-add-task-popup input {
+    width: 100%;
+    padding: var(--dida-space-8) var(--dida-space-12);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 14px;
+    margin-bottom: var(--dida-space-12);
+    box-sizing: border-box;
+}
+
+.dida-add-task-popup input:focus {
+    outline: none;
+    border-color: var(--interactive-accent);
+    box-shadow: 0 0 0 2px var(--interactive-accent-hover);
+}
+
+.dida-add-task-popup .button-container {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--dida-space-8);
+}
+
+.dida-add-task-popup button {
+    padding: 6px 12px;
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.dida-add-task-popup .cancel-btn {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.dida-add-task-popup .cancel-btn:hover {
+    background: var(--background-modifier-border);
+}
+
+.dida-add-task-popup .submit-btn {
+    background: var(--interactive-accent);
+    color: var(--text-on-accent);
+}
+
+.dida-add-task-popup .submit-btn:hover {
+    background: var(--interactive-accent-hover);
+}
+
+.dida-modal-input-full {
+    width: 100%;
+}
+
+.dida-modal-input-margin-sm {
+    margin-bottom: 10px;
+}
+
+.dida-modal-input-margin-md {
+    margin-bottom: 12px;
+}
+
+.dida-modal-actions {
+    text-align: right;
+    margin-top: var(--dida-space-20);
+}
+
+.dida-modal-actions > button + button {
+    margin-left: 10px;
+}
+
+.dida-modal-actions-row {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--dida-space-8);
+}
+
+.dida-task-note-block-row:first-child {
+    border-top: 0;
+}
+
+.dida-task-note-sync-modal-shell {
+    width: min(780px, 92vw);
+}
+
+.dida-task-note-sync-modal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dida-space-10);
+}
+
+.dida-task-note-sync-modal h3 {
+    margin: 0 0 2px;
+}
+
+.dida-task-note-legacy-mode {
+    display: none;
+}
+
+.dida-task-note-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dida-space-4);
+    width: fit-content;
+    min-width: min(360px, 100%);
+    padding: var(--dida-space-4);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-10);
+    background: var(--background-secondary);
+}
+
+.dida-task-note-mode-tab {
+    min-width: 0;
+    padding: 7px var(--dida-space-16);
+    border: 1px solid transparent;
+    border-radius: 7px;
+    cursor: pointer;
+    color: var(--text-muted);
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dida-task-note-mode-tab:hover {
+    color: var(--text-normal);
+    background: var(--background-primary);
+}
+
+.dida-task-note-mode-tab.is-active {
+    color: var(--text-normal);
+    background: var(--background-primary);
+    border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+}
+
+.dida-task-note-mode-tab-label {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.dida-task-note-mode-tab-desc {
+    display: none;
+}
+
+.dida-task-note-summary-panel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dida-space-6);
+    margin: var(--dida-space-6) 0;
+    padding: var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+}
+
+.dida-task-note-block-status {
+    line-height: 1.5;
+
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dida-space-6);
+    margin: var(--dida-space-6) 0;
+    padding: var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+}
+
+.dida-task-note-summary-panel>div:not(.dida-task-note-summary-item), .dida-task-note-block-status>div:not(.dida-task-note-summary-item), .dida-task-note-config-preview>div:not(.dida-task-note-summary-item), .dida-task-note-block-row>div:not(.dida-task-note-block-row-main):not(.dida-task-note-block-row-meta) {
+    display: none;
+}
+
+.dida-task-note-summary-item {
+    min-width: 0;
+    flex: 1 1 150px;
+    padding: 5px var(--dida-space-8);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-primary);
+    border: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
+}
+
+.dida-task-note-summary-label {
+    margin-bottom: 2px;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.dida-task-note-summary-value {
+    color: var(--text-normal);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.dida-task-note-summary-item--path .dida-task-note-summary-value {
+    font-family: var(--font-monospace);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.dida-task-note-summary-item--error {
+    border-color: color-mix(in srgb, var(--text-error) 55%, var(--background-modifier-border));
+}
+
+.dida-task-note-summary-item--error .dida-task-note-summary-value {
+    color: var(--text-error);
+}
+
+.dida-task-note-block-editor {
+    margin: 14px 0;
+    padding: var(--dida-space-12) 14px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-secondary);
+
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: var(--dida-space-8) 0;
+    padding: var(--dida-space-8) var(--dida-space-12);
+}
+
+.dida-task-note-block-editor .setting-item {
+    padding: 7px 0;
+    min-height: 0;
+}
+
+.dida-task-note-config-preview {
+    margin: 10px 0;
+    padding: var(--dida-space-8) var(--dida-space-10);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-primary);
+    color: var(--text-muted);
+    font-family: var(--font-monospace);
+    font-size: 12px;
+    line-height: 1.5;
+    word-break: break-all;
+
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dida-space-6);
+    margin: var(--dida-space-6) 0;
+    padding: var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+
+    align-items: center;
+    font-family: inherit;
+    font-size: inherit;
+    word-break: normal;
+}
+
+.dida-task-note-block-list {
+    margin: 12px 0;
+
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: var(--dida-space-6) 0;
+}
+
+.dida-task-note-block-row {
+    padding: 8px 0;
+    border-top: 1px solid var(--background-modifier-border);
+    line-height: 1.45;
+
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 1.4fr);
+    gap: var(--dida-space-8);
+    padding: 7px var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 7px;
+    background: var(--background-primary);
+}
+
+.dida-task-note-block-row.has-error {
+    border-color: color-mix(in srgb, var(--text-error) 40%, var(--background-modifier-border));
+}
+
+.dida-task-note-block-row-main {
+    min-width: 0;
+}
+
+.dida-task-note-block-row-title {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-6);
+    min-width: 0;
+}
+
+.dida-task-note-block-row-index {
+    flex: 0 0 auto;
+    padding: var(--dida-space-2) var(--dida-space-6);
+    border-radius: var(--dida-radius-pill);
+    background: var(--background-secondary);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.dida-task-note-block-row-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-normal);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.dida-task-note-block-row-line {
+    margin-top: 3px;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.dida-task-note-block-row-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.dida-task-note-block-row-meta .dida-task-note-summary-item--error {
+    grid-column: 1 / -1;
+}
+
+.dida-auth-box {
+    background: #f5f5f5;
+    padding: var(--dida-space-10);
+    border-radius: 5px;
+    margin: var(--dida-space-10) 0;
+    word-break: break-all;
+}
+
+.dida-repeat-inline-meta {
+    font-size: 8px;
+    color: var(--dida-color-link);
+    margin-top: var(--dida-space-2);
+    margin-left: var(--dida-space-20);
+}
+
+/* [Deprecated] 项目图标功能已移除，保留样式以保持向后兼容 */
+.dida-project-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: var(--dida-space-6);
+    vertical-align: middle;
+}
+
+.dida-project-icon svg {
+    width: 16px;
+    height: 16px;
+    stroke: #ff6565;
+    margin-left: var(--dida-space-2);
+}
+
+.dida-icon-picker-modal {
+    min-width: 520px;
+}
+
+.dida-icon-search-container {
+    margin-bottom: 12px;
+}
+
+.dida-icon-search-input {
+    width: 100%;
+}
+
+.dida-icon-grid-container {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--dida-space-10);
+    max-height: 360px;
+    overflow-y: auto;
+    margin-bottom: var(--dida-space-12);
+}
+
+.dida-icon-grid-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dida-space-8);
+    padding: var(--dida-space-10) var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    cursor: pointer;
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.dida-icon-grid-item:hover, .dida-icon-grid-item.is-focused {
+    background: var(--background-modifier-hover);
+    border-color: var(--interactive-accent);
+}
+
+.dida-icon-preview {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+}
+
+.dida-icon-name {
+    font-size: 12px;
+    text-align: center;
+    word-break: break-word;
+}
+
+.dida-icon-no-results {
+    color: var(--text-muted);
+    text-align: center;
+    padding: var(--dida-space-24) 0;
+}
+
+.dida-icon-button-container {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--dida-space-8);
+}
+
+/* 重复设置弹窗样式 */
+.dida-repeat-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.3);
+    z-index: 1001;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.dida-repeat-modal {
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-xl);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.2);
+    padding: var(--dida-space-24);
+    width: 420px;
+    max-height: 80vh;
+    overflow-y: auto;
+    animation: fadeInScale 0.2s ease-out;
+}
+
+.dida-repeat-title {
+    margin: 0 0 20px 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-normal);
+    text-align: center;
+    border-bottom: 1px solid var(--background-modifier-border);
+    padding-bottom: var(--dida-space-12);
+}
+
+.dida-repeat-type-container {
+    margin-bottom: 20px;
+}
+
+.dida-repeat-type-label {
+    display: block;
+    margin-bottom: var(--dida-space-8);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-normal);
+}
+
+.dida-repeat-type-select {
+    width: 100%;
+    padding: var(--dida-space-10) var(--dida-space-12);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 14px;
+    cursor: pointer;
+    transition: border-color 0.2s ease;
+}
+
+.dida-repeat-type-select:hover {
+    border-color: var(--interactive-accent);
+}
+
+.dida-repeat-type-select:focus {
+    outline: none;
+    border-color: var(--interactive-accent);
+    box-shadow: 0 0 0 2px rgba(var(--interactive-accent-rgb), 0.2);
+}
+
+.dida-repeat-details {
+    margin-bottom: 20px;
+    padding: var(--dida-space-16);
+    background: var(--background-secondary);
+    border-radius: var(--dida-radius-lg);
+    border: 1px solid var(--background-modifier-border);
+}
+
+.dida-repeat-details-title {
+    margin: 0 0 12px 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-normal);
+}
+
+.dida-repeat-option {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--dida-space-12);
+    gap: var(--dida-space-8);
+}
+
+.dida-repeat-option:last-child {
+    margin-bottom: 0;
+}
+
+.dida-repeat-option label {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-6);
+    font-size: 13px;
+    color: var(--text-normal);
+    cursor: pointer;
+    flex: 1;
+}
+
+.dida-repeat-option input[type="radio"] {
+    margin: 0;
+    accent-color: var(--interactive-accent);
+}
+
+.dida-repeat-option input[type="number"] {
+    width: 60px;
+    padding: var(--dida-space-4) var(--dida-space-6);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-sm);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 13px;
+    text-align: center;
+}
+
+.dida-repeat-weekdays {
+    display: flex;
+    gap: var(--dida-space-4);
+    flex-wrap: wrap;
+    margin-top: var(--dida-space-8);
+}
+
+.dida-repeat-weekday {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-4);
+    font-size: 12px;
+    color: var(--text-normal);
+}
+
+.dida-repeat-weekday input[type="checkbox"] {
+    margin: 0;
+    accent-color: var(--interactive-accent);
+}
+
+.dida-repeat-custom-input {
+    width: 100%;
+    padding: var(--dida-space-8) var(--dida-space-12);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 13px;
+    resize: vertical;
+    min-height: 60px;
+}
+
+.dida-repeat-custom-input:focus {
+    outline: none;
+    border-color: var(--interactive-accent);
+    box-shadow: 0 0 0 2px rgba(var(--interactive-accent-rgb), 0.2);
+}
+
+.dida-repeat-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--dida-space-12);
+    margin-top: var(--dida-space-24);
+    padding-top: var(--dida-space-16);
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-repeat-button {
+    padding: 8px 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.dida-repeat-button:hover {
+    background: var(--background-modifier-hover);
+    border-color: var(--interactive-accent);
+}
+
+.dida-repeat-button.mod-cta {
+    background: var(--interactive-accent);
+    color: var(--text-on-accent);
+    border-color: var(--interactive-accent);
+}
+
+.dida-repeat-button.mod-cta:hover {
+    background: var(--interactive-accent-hover);
+    border-color: var(--interactive-accent-hover);
+}
+
+.dida-repeat-preview {
+    margin-top: 12px;
+    padding: var(--dida-space-8) var(--dida-space-12);
+    background: var(--background-modifier-form-field);
+    border-radius: var(--dida-radius-md);
+    font-size: 12px;
+    color: var(--text-muted);
+    word-break: break-all;
+}
+
+/* 添加按钮样式 */
+.dida-add-task-btn {
+    margin-top: 10px;
+    padding: var(--dida-space-8) var(--dida-space-16);
+    background-color: #28a745;
+    color: white;
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.dida-add-task-btn:hover {
+    background-color: #218838;
+}
+
+.dida-pomodoro-toggle-btn.is-active {
+    background: var(--background-modifier-hover);
+}
+
+.dida-pomodoro-toggle-btn.is-active svg {
+    color: var(--text-accent);
+}
+
+.dida-pomodoro-toggle-btn.is-locked, .dida-pomodoro-toggle-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.dida-pomodoro-toggle-btn:disabled:hover {
+    transform: none;
+    background: transparent;
+}
+
+.dida-pomodoro-toggle-btn:disabled:hover svg {
+    color: var(--text-muted);
+}
+
+.dida-pomodoro-host {
+    margin: 10px 0 12px;
+}
+
+.dida-pomodoro-only-view {
+    display: none;
+}
+
+.dida-pomodoro-panel {
+    padding: 14px 12px 12px;
+}
+
+.dida-pomodoro-summary {
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: var(--dida-space-10);
+}
+
+.dida-pomodoro-ring-card {
+    display: flex;
+    justify-content: center;
+    min-height: 220px;
+    align-items: center;
+}
+
+.dida-pomodoro-ring-button {
+    width: 180px;
+    height: 180px;
+    border: none;
+    background: transparent !important;
+    box-shadow: none !important;
+    position: relative;
+    padding: 0;
+    cursor: pointer;
+}
+
+.dida-pomodoro-ring {
+    width: 180px;
+    height: 180px;
+    transform: rotate(-90deg);
+}
+
+.dida-pomodoro-ring-track {
+    fill: none;
+    stroke-width: 3;
+
+    stroke: color-mix(in srgb,
+            var(--background-modifier-border) 76%,
+            transparent);
+}
+
+.dida-pomodoro-ring-progress {
+    fill: none;
+    stroke-width: 3;
+
+    stroke: #f97316;
+    stroke-linecap: round;
+    transition:
+        stroke-dashoffset 0.25s linear,
+        stroke 0.2s ease;
+}
+
+.dida-pomodoro-panel[data-phase="shortBreak"] .dida-pomodoro-ring-progress {
+    stroke: #22c55e;
+}
+
+.dida-pomodoro-panel[data-phase="longBreak"] .dida-pomodoro-ring-progress {
+    stroke: var(--dida-color-info);
+}
+
+.dida-pomodoro-ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dida-space-4);
+}
+
+.dida-pomodoro-phase {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.dida-pomodoro-time {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-normal);
+    cursor: pointer;
+    border-radius: var(--dida-radius-10);
+    padding: 0 var(--dida-space-4);
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.dida-pomodoro-time:hover, .dida-pomodoro-time:focus-visible {
+    color: var(--text-accent);
+    outline: none;
+}
+
+.dida-pomodoro-hint {
+    font-size: 11px;
+    color: var(--text-faint);
+}
+
+.dida-pomodoro-picker {
+    width: 100%;
+    max-width: 200px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--background-primary) 94%, white 6%);
+    padding: 18px var(--dida-space-16) var(--dida-space-16);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--background-modifier-border) 78%, transparent);
+}
+
+.dida-pomodoro-picker-header {
+    position: relative;
+    margin-bottom: 14px;
+}
+
+.dida-pomodoro-picker-title {
+    text-align: center;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-normal);
+}
+
+.dida-pomodoro-picker-close-btn {
+    position: absolute;
+    top: -10px;
+    right: -10px;
+    width: 24px;
+    height: 24px;
+    border: none;
+    background-color: transparent !important;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 0;
+    box-shadow: none !important;
+}
+
+.dida-pomodoro-picker-close-btn:hover {
+    background: var(--background-modifier-hover) !important;
+    color: var(--text-normal);
+}
+
+.dida-pomodoro-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dida-space-12);
+}
+
+.dida-pomodoro-picker-option {
+    position: relative;
+    min-height: 35px;
+    border: none;
+    border-radius: var(--dida-radius-2xl);
+    background: var(--background-modifier-hover) !important;
+    font-size: 16px;
+    cursor: pointer;
+    transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease;
+    box-shadow: none !important;
+}
+
+.dida-pomodoro-picker-option:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+}
+
+.dida-pomodoro-picker-remove-btn {
+    position: absolute;
+    top: 0px;
+    right: 0px;
+    width: 18px;
+    height: 18px;
+    border: none;
+    border-radius: var(--dida-radius-pill);
+    background: rgba(0, 0, 0, 0.08) !important;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        opacity 0.15s ease,
+        background 0.15s ease,
+        color 0.15s ease;
+    box-shadow: none !important;
+}
+
+.dida-pomodoro-picker-option.is-removable:hover .dida-pomodoro-picker-remove-btn {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.dida-pomodoro-picker-remove-btn:hover {
+    background: rgba(220, 38, 38, 0.12) !important;
+    color: #dc2626;
+}
+
+.dida-pomodoro-picker-custom-toggle {
+    font-size: 18px;
+}
+
+.dida-pomodoro-picker-custom-row {
+    display: flex;
+    gap: var(--dida-space-8);
+    margin-top: var(--dida-space-12);
+}
+
+.dida-pomodoro-picker-custom-input {
+    flex: 1;
+    text-align: center;
+    border-radius: var(--dida-radius-xl);
+    border: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+}
+
+.dida-pomodoro-picker-apply-btn {
+    border-radius: 12px;
+    border: none;
+    padding: 0 var(--dida-space-12);
+    background: var(--interactive-accent);
+    color: var(--text-on-accent);
+}
+
+.dida-pomodoro-controls {
+    display: flex;
+    justify-content: center;
+    gap: var(--dida-space-8);
+    margin-top: var(--dida-space-12);
+}
+
+.dida-pomodoro-control-btn {
+    border: none;
+    border-radius: var(--dida-radius-pill);
+    padding: var(--dida-space-6) var(--dida-space-12);
+    background: var(--background-modifier-hover) !important;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease;
+}
+
+.dida-pomodoro-control-btn:hover {
+    transform: translateY(-1px);
+}
+
+.dida-pomodoro-control-btn svg {
+    width: 18px;
+    height: 18px;
+}
+
+.dida-pomodoro-single-start-btn {
+    padding: 6px 24px;
+    font-weight: 600;
+}
+
+.dida-pomodoro-controls.is-break-ready .dida-pomodoro-single-start-btn {
+    background: var(--interactive-accent) !important;
+    color: var(--text-on-accent);
+}
+
+.dida-pomodoro-trend-section {
+    margin-top: 16px;
+}
+
+.dida-pomodoro-trend-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--dida-space-8);
+}
+
+.dida-pomodoro-trend-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.dida-pomodoro-trend-tabs {
+    display: flex;
+    gap: var(--dida-space-4);
+}
+
+.dida-pomodoro-trend-tab {
+    border: none;
+    border-radius: var(--dida-radius-lg);
+    padding: var(--dida-space-4) var(--dida-space-8);
+    font-size: 11px;
+    cursor: pointer;
+    background: var(--background-modifier-hover) !important;
+    color: var(--text-muted);
+}
+
+.dida-pomodoro-trend-tab.is-active {
+    background: var(--interactive-accent) !important;
+    color: var(--text-on-accent);
+}
+
+.dida-pomodoro-trend-chart {
+    overflow-x: auto;
+    padding-bottom: var(--dida-space-6);
+}
+
+.dida-pomodoro-trend-plot {
+    position: relative;
+}
+
+.dida-pomodoro-trend-svg {
+    width: 100%;
+    height: 150px;
+}
+
+.dida-pomodoro-trend-area {
+    fill: url(#dida-pomodoro-trend-gradient);
+}
+
+.dida-pomodoro-trend-line {
+    fill: none;
+    stroke: #5c6ff7;
+    stroke-width: 1.8;
+}
+
+.dida-pomodoro-trend-dot {
+    fill: #5c6ff7;
+}
+
+.dida-pomodoro-trend-axis {
+    position: relative;
+    height: 18px;
+}
+
+.dida-pomodoro-trend-axis-item {
+    position: absolute;
+    transform: translateX(-50%);
+    top: 0;
+}
+
+.dida-pomodoro-trend-label {
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.dida-pomodoro-trend-tooltip {
+    position: absolute;
+    padding: var(--dida-space-2) var(--dida-space-6);
+    border-radius: var(--dida-radius-md);
+    background: var(--background-secondary);
+    font-size: 10px;
+    color: var(--text-normal);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.dida-pomodoro-trend-tooltip.is-visible {
+    opacity: 1;
+}
+
+/* 自定义时间线窗口遮罩层样式 */
+.dida-timeline-custom-window-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.15);
+    z-index: 14;
+}
+
+/* 自定义时间线窗口样式 */
+.dida-timeline-custom-window {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 900px;
+    max-width: 900px;
+    max-height: 60vh;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    z-index: 15;
+}
+
+.dida-timeline-custom-window-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--dida-space-16) var(--dida-space-20);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+    flex-shrink: 0;
+}
+
+.dida-timeline-custom-window-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-normal);
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+}
+
+.dida-timeline-custom-window-close {
+    background: transparent !important;
+    border: none;
+    cursor: pointer;
+    padding: var(--dida-space-4);
+    border-radius: var(--dida-radius-sm);
+    color: var(--text-muted);
+    transition: all 0.2s ease;
+    box-shadow: none !important;
+}
+
+.dida-timeline-custom-window-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--dida-space-20);
+    background: var(--background-primary);
+}
+
+/* 文件选择对话框样式 */
+.file-selection-list {
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-sm);
+    margin: var(--dida-space-8) 0;
+}
+
+.file-item {
+    display: flex;
+    flex-direction: column;
+    padding: var(--dida-space-8) var(--dida-space-12);
+    border-bottom: 1px solid var(--background-modifier-border);
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.file-item:hover {
+    background: var(--background-modifier-hover);
+}
+
+.file-item:last-child {
+    border-bottom: none;
+}
+
+.file-name {
+    font-weight: 500;
+    color: var(--text-normal);
+}
+
+.file-path {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: var(--dida-space-2);
+}
+
+.dida-note-sync-record {
+    cursor: pointer;
+}
+
+.dida-note-sync-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dida-space-10);
+    margin: var(--dida-space-6) var(--dida-space-8) var(--dida-space-6);
+    padding: 0 var(--dida-space-4);
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.dida-note-sync-footer-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dida-space-8);
+}
+
+.dida-note-sync-footer-summary .is-update {
+    color: #18794e;
+}
+
+.dida-note-sync-footer-summary .is-error {
+    color: var(--text-error);
+}
+
+.dida-note-sync-footer-summary .is-ok {
+    color: var(--text-muted);
+}
+
+.dida-note-sync-record-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-note-sync-record-meta, .dida-note-sync-empty {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin-top: var(--dida-space-2);
+}
+
+.dida-note-sync-record.is-conflict .dida-note-sync-record-meta {
+    color: var(--text-warning);
+}
+
+.dida-note-sync-record.is-error .dida-note-sync-record-meta {
+    color: var(--text-error);
+}
+
+.dida-sync-failure-modal .dida-sync-failure-summary {
+    color: var(--text-muted);
+    margin-bottom: 0.75em;
+}
+
+.dida-sync-failure-actions {
+    display: flex;
+    gap: var(--dida-space-8);
+    margin-top: var(--dida-space-12);
+}
+
+.dida-sync-failure-list {
+    max-height: 55vh;
+    overflow-y: auto;
+    padding-right: 0.5em;
+}
+
+.dida-sync-failure-list li {
+    margin-bottom: 0.8em;
+}
+
+.dida-sync-failure-title {
+    font-weight: 600;
+}
+
+.dida-sync-failure-meta, .dida-sync-failure-reason, .dida-sync-failure-empty {
+    color: var(--text-muted);
+    font-size: var(--font-small);
+    margin-top: 0.2em;
+    overflow-wrap: anywhere;
+}
+
+/* ---- 四象限视图（按优先级分区，拖动任务可修改优先级） ---- */
+.dida-quadrant-window {
+    width: min(1120px, calc(100vw - 40px));
+    max-width: calc(100vw - 40px);
+    height: min(820px, 86vh);
+    max-height: 86vh;
+}
+
+.dida-quadrant-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dida-space-10);
+    overflow: hidden;
+    padding: var(--dida-space-16);
+}
+
+.dida-quadrant-intro {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dida-space-6) var(--dida-space-12);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.dida-quadrant-intro .dida-quadrant-intro-text {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.dida-quadrant-intro .dida-quadrant-date-filter-tabs {
+    flex: 0 0 auto;
+    padding: 0;
+    margin: 0;
+}
+
+.dida-quadrant-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: var(--dida-space-12);
+}
+
+.dida-quadrant {
+    --dida-quadrant-accent: #8b8f97;
+    --dida-quadrant-tint: rgba(139, 143, 151, 0.08);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-xl);
+    background: var(--dida-quadrant-tint);
+    overflow: hidden;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.dida-quadrant-q1 {
+    --dida-quadrant-accent: var(--dida-color-danger); --dida-quadrant-tint: rgba(229, 83, 75, 0.12); 
+}
+
+.dida-quadrant-q2 {
+    --dida-quadrant-accent: var(--dida-color-warning); --dida-quadrant-tint: rgba(212, 167, 44, 0.13); 
+}
+
+.dida-quadrant-q3 {
+    --dida-quadrant-accent: var(--dida-color-info); --dida-quadrant-tint: rgba(59, 130, 246, 0.12); 
+}
+
+.dida-quadrant-q4 {
+    --dida-quadrant-accent: #8b8f97; --dida-quadrant-tint: rgba(139, 143, 151, 0.10); 
+}
+
+.theme-dark .dida-quadrant-q1 {
+    --dida-quadrant-tint: rgba(229, 83, 75, 0.18); 
+}
+
+.theme-dark .dida-quadrant-q2 {
+    --dida-quadrant-tint: rgba(212, 167, 44, 0.19); 
+}
+
+.theme-dark .dida-quadrant-q3 {
+    --dida-quadrant-tint: rgba(59, 130, 246, 0.18); 
+}
+
+.theme-dark .dida-quadrant-q4 {
+    --dida-quadrant-tint: rgba(139, 143, 151, 0.15); 
+}
+
+.dida-quadrant.is-drop-target {
+    border-color: var(--dida-quadrant-accent);
+    box-shadow: inset 0 0 0 1px var(--dida-quadrant-accent);
+}
+
+.dida-quadrant-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+    padding: 9px var(--dida-space-12);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.dida-quadrant-title-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.dida-quadrant-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--dida-quadrant-accent);
+}
+
+.dida-quadrant-icon svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-quadrant-count {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: var(--dida-radius-pill);
+    background: var(--background-modifier-hover);
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.dida-quadrant .dida-quadrant-add {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: var(--dida-radius-md);
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.dida-quadrant .dida-quadrant-add:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.dida-quadrant .dida-quadrant-add svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--dida-space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--dida-space-2);
+}
+
+.dida-quadrant-task {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dida-space-8);
+    padding: 7px var(--dida-space-8);
+    border-radius: var(--dida-radius-lg);
+}
+
+.dida-quadrant-task:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-quadrant-task.is-dragging {
+    opacity: 0.5;
+}
+
+.dida-quadrant-checkbox {
+    margin: 3px 0 0;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-task-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.dida-quadrant-task-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+    flex-wrap: wrap;
+    row-gap: 3px;
+}
+
+.dida-quadrant-task-title {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text-normal);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.dida-quadrant-task-title:hover {
+    color: var(--interactive-accent);
+}
+
+.dida-quadrant-task-project, .dida-quadrant-task-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+.dida-quadrant-task-date.is-overdue {
+    color: var(--text-error);
+}
+
+.dida-quadrant-task-date-icon {
+    display: inline-flex;
+    align-items: center;
+}
+
+.dida-quadrant-task-date-icon svg {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+}
+
+.dida-quadrant-task-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dida-space-4);
+    margin-top: var(--dida-space-4);
+}
+
+.dida-quadrant-empty {
+    padding: 16px 10px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12px;
+}
+
+.dida-quadrant-add-row {
+    flex: 0 0 auto;
+    padding: var(--dida-space-6) var(--dida-space-8) var(--dida-space-8);
+}
+
+.dida-quadrant-add-input {
+    width: 100%;
+    height: 30px;
+    font-size: 12px;
+}
+
+/* ---- 番茄钟独立窗口：计时状态留在任务视图，这里只承载面板 ---- */
+.dida-pomodoro-window {
+    width: min(420px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: min(760px, 86vh);
+}
+
+.dida-pomodoro-window .dida-timeline-custom-window-content.dida-pomodoro-window-content {
+    padding: 0;
+}
+
+.dida-pomodoro-window .dida-pomodoro-panel {
+    padding: 16px 16px 14px;
+}
+
+/* 番茄钟窗口标题栏可拖动（窗口常驻，需要能挪开） */
+.dida-pomodoro-window .dida-timeline-custom-window-header {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+
+.dida-pomodoro-window.is-dragging .dida-timeline-custom-window-header {
+    cursor: grabbing;
+}
+
+/* 任务删除确认浮层：覆盖并居中于 DidaSync 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
+宿主容器作为绝对定位参照；本身非 static 的宿主（如 fixed 的时间线窗口）不需要补类。 */
+.dida-confirm-host {
+    position: relative;
+}
+
+.dida-confirm-overlay {
+    position: absolute;
+    inset: 0;
+    /* 必须高于吸顶的创建任务输入条（z-index: 90），否则输入条会浮在蒙板上面 */
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--dida-space-16);
+    box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.dida-confirm-dialog {
+    width: min(360px, 100%);
+    padding: var(--dida-space-20) var(--dida-space-24);
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--modal-radius, 8px);
+    box-shadow: var(--shadow-l);
+}
+
+.dida-confirm-dialog p {
+    margin: 0 0 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---- 桌面端删除 / 放弃确认框：无遮罩 body 级浮层，贴近触发按钮（优先下方，空间不足翻到上方） ---- */
+.dida-confirm-dialog.is-anchored {
+    position: fixed;
+    width: min(300px, calc(100vw - 24px));
+    padding: var(--dida-space-12) var(--dida-space-16);
+    box-sizing: border-box;
+    z-index: 952;
+}
+
+.dida-confirm-dialog.is-anchored p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.dida-confirm-dialog.is-anchored .dida-modal-actions-row {
+    gap: 6px;
+}
+
+.dida-confirm-dialog.is-anchored .dida-modal-actions-row button {
+    height: auto;
+    min-height: 26px;
+    padding: var(--dida-space-4) var(--dida-space-10);
+    font-size: 12px;
+}
+
+@media (max-width: 700px) {
+    .dida-task-note-summary-panel, .dida-task-note-block-status, .dida-task-note-config-preview, .dida-task-note-block-row, .dida-task-note-block-row-meta {
+        grid-template-columns: 1fr;
+    }
+
+    .dida-task-note-mode-tabs {
+        grid-template-columns: 1fr;
+
+
+        width: 100%;
+    }
+
+}
+
+@media (max-width: 760px) {
+    .dida-quadrant-window {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        height: calc(100vh - 16px);
+        max-height: calc(100vh - 16px);
+    }
+
+    .dida-quadrant-content {
+        padding: 10px;
+    }
+
+    .dida-quadrant-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        overflow-y: auto;
+    }
+
+    .dida-quadrant {
+        min-height: 200px;
+    }
+
+    .dida-pomodoro-window {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        max-height: calc(100vh - 16px);
+    }
+
+}

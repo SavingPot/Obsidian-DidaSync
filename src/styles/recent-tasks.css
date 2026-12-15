@@ -1,0 +1,683 @@
+/* recent-tasks.css — 最近事项视图 */
+
+/* 标题内标签样式（#tag），尽量贴近 Obsidian 标签风格：
+列表视图、时间块视图、时间线视图统一使用 */
+.dida-timeline-task-title .dida-task-tag {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 1px var(--dida-space-4);
+    margin: 0 var(--dida-space-2);
+    border-radius: var(--dida-radius-lg);
+    font-size: 10px;
+    line-height: 1.2;
+    background-color: var(--tag-background, rgba(120, 120, 120, 0.08));
+    color: var(--tag-color, var(--text-muted));
+    border: 1px solid var(--tag-border-color, rgba(120, 120, 120, 0.4));
+    white-space: nowrap;
+}
+
+.theme-dark .dida-timeline-task-title .dida-task-tag {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* 时间线任务项中的任务详情容器样式 */
+.dida-timeline-task-item .dida-task-details {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    margin-top: var(--dida-space-10);
+    order: 999;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    position: relative;
+}
+
+/* 时间线任务详情中的按钮容器和按钮样式 */
+.dida-timeline-task-item .dida-task-details .dida-task-button-container {
+    display: flex;
+    gap: var(--dida-space-8);
+    margin: var(--dida-space-8) 0;
+    align-items: center;
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-save-btn {
+    background: var(--interactive-accent);
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+    height: 23px;
+    padding: var(--dida-space-4) var(--dida-space-12);
+    color: var(--text-on-accent);
+    font-weight: 500;
+    flex-shrink: 0;
+    margin-left: var(--dida-space-16);
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-jump-btn {
+    background: transparent !important;
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    font-size: 12px;
+    cursor: pointer;
+    transition: color 0.2s ease;
+    height: 23px;
+    padding: var(--dida-space-4) var(--dida-space-12);
+    color: var(--color-red) !important;
+    font-weight: 500;
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-save-btn:hover {
+    background: var(--interactive-accent-hover);
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-jump-btn:hover {
+    background: transparent !important;
+    color: var(--color-red-hover) !important;
+}
+
+/* 确保时间线视图中的mod-warning类不会覆盖我们的样式 */
+.dida-timeline-task-item .dida-task-details .dida-task-jump-btn.mod-warning {
+    background: transparent !important;
+    color: var(--color-red) !important;
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-jump-btn.mod-warning:hover {
+    background: transparent !important;
+    color: var(--color-red-hover) !important;
+}
+
+/* 时间线任务详情中的检查项和子任务复选框样式 - 更具体的规则 */
+.dida-timeline-task-item .dida-task-details .dida-task-item.dida-check-item input[type="checkbox"], .dida-timeline-task-item .dida-task-details .dida-task-item.dida-subtask-item input[type="checkbox"] {
+    position: static !important;
+    top: auto !important;
+    right: auto !important;
+    transform: none !important;
+    z-index: auto !important;
+    box-shadow: none !important;
+    margin: 0 var(--dida-space-8) 0 0 !important;
+    width: 14px !important;
+    height: 14px !important;
+    border-radius: var(--dida-radius-sm);
+    background: var(--background-primary) !important;
+    border: 1px solid var(--background-modifier-border) !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-item.dida-check-item input[type="checkbox"]:checked, .dida-timeline-task-item .dida-task-details .dida-task-item.dida-subtask-item input[type="checkbox"]:checked {
+    background: var(--interactive-accent) !important;
+    border-color: var(--interactive-accent) !important;
+}
+
+/* 时间线模态框样式 */
+.dida-timeline-modal {
+    max-width: 850px;
+    width: 850px;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+.dida-timeline-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--dida-space-20);
+    padding-bottom: 15px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.dida-timeline-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-normal);
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+}
+
+.dida-timeline-nav-btn {
+    background: transparent !important;
+    padding: var(--dida-space-4);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: none !important;
+    font-size: 16px;
+}
+
+.dida-timeline-expand-btn {
+    background: transparent !important;
+    padding: var(--dida-space-4);
+    cursor: pointer;
+    font-size: 12px;
+    box-shadow: none !important;
+}
+
+.dida-time-block-view .dida-timeline-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    min-width: 28px;
+    padding: 0 9px;
+    border: none;
+    border-radius: var(--dida-radius-md);
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dida-time-block-view .dida-timeline-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    min-width: 28px;
+    padding: 0 9px;
+    border: none;
+    border-radius: var(--dida-radius-md);
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    padding: 0;
+    font-size: 15px;
+}
+
+.dida-time-block-view .dida-timeline-nav-btn:hover, .dida-time-block-view .dida-timeline-expand-btn:hover {
+    background: var(--background-modifier-hover) !important;
+    color: var(--text-normal);
+}
+
+.dida-timeline-month-display {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-normal);
+    flex-grow: 1;
+    text-align: center;
+}
+
+.dida-timeline-week-header {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: var(--dida-space-8);
+    margin-bottom: var(--dida-space-10);
+}
+
+.dida-timeline-week-day {
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    font-weight: 500;
+    padding: var(--dida-space-4);
+}
+
+.dida-timeline-date-picker {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: var(--dida-space-8);
+    margin-bottom: 5px;
+}
+
+.dida-timeline-date-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--dida-space-2) var(--dida-space-4);
+    border-radius: var(--dida-radius-lg);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+}
+
+.dida-timeline-date-item:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-timeline-date-number {
+    font-size: 16px;
+    color: var(--text-normal);
+}
+
+.dida-timeline-other-month {
+    opacity: 0.3;
+}
+
+.dida-timeline-other-month .dida-timeline-date-number {
+    color: var(--text-muted);
+}
+
+.dida-timeline-date-item.dida-timeline-today .dida-timeline-date-number, .dida-timeline-date-item.dida-timeline-today .dida-timeline-lunar-info {
+    color: var(--text-normal);
+}
+
+.dida-timeline-date-item.dida-timeline-today {
+    background: rgba(var(--interactive-accent-rgb), 0.2);
+}
+
+.dida-timeline-date-item.dida-timeline-selected {
+    background: var(--color-accent);
+    color: var(--text-on-accent);
+}
+
+.dida-timeline-date-item.dida-timeline-selected .dida-timeline-date-number, .dida-timeline-date-item.dida-timeline-selected .dida-timeline-lunar-info {
+    color: var(--text-on-accent);
+}
+
+/* 时间线日期任务数量指示器样式 */
+.dida-timeline-task-count {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: var(--dida-space-2);
+    margin-top: 3px;
+    font-size: 10px;
+    color: var(--text-muted);
+    line-height: 1;
+    min-height: 10px;
+}
+
+.dida-timeline-task-dots-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--dida-space-2);
+    line-height: 1;
+}
+
+.dida-timeline-task-dot {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1;
+    transition: color 0.2s ease;
+    font-weight: bold;
+}
+
+/* 已完成任务在时间线上的小点*/
+.dida-timeline-task-dot-completed {
+    color: #ff4b0080;
+}
+
+.dida-timeline-task-more {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1;
+    margin-left: 1px;
+    font-weight: bold;
+}
+
+/* 选中状态下的任务数量指示器 */
+.dida-timeline-date-item.dida-timeline-selected .dida-timeline-task-count, .dida-timeline-date-item.dida-timeline-selected .dida-timeline-task-dot, .dida-timeline-date-item.dida-timeline-selected .dida-timeline-task-more {
+    color: var(--text-on-accent);
+}
+
+/* 选中日期下，覆盖上面的通用颜色设置 */
+.dida-timeline-date-item.dida-timeline-selected .dida-timeline-task-dot-completed {
+    color: #ff4b0080;
+}
+
+/* 今天状态下的任务数量指示器 */
+.dida-timeline-date-item.dida-timeline-today .dida-timeline-task-count, .dida-timeline-date-item.dida-timeline-today .dida-timeline-task-dot, .dida-timeline-date-item.dida-timeline-today .dida-timeline-task-more {
+    color: var(--text-on-accent);
+}
+
+/* 今天状态下 */
+.dida-timeline-date-item.dida-timeline-today .dida-timeline-task-dot-completed {
+    color: #ff4b0080;
+}
+
+/* 时间线容器样式 */
+.dida-timeline-container {
+    position: relative;
+    min-height: 400px;
+}
+
+.dida-timeline-task-list {
+    position: relative;
+    padding-left: 80px;
+    padding-bottom: 60px;
+}
+
+/* 时间线元素容器样式 */
+.dida-timeline-element-container {
+    position: absolute;
+    left: -80px;
+    top: 0;
+    width: 50px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    padding-right: 0;
+    box-sizing: border-box;
+}
+
+/* 全天任务样式 */
+.dida-timeline-all-day-section {
+    margin-bottom: 8px;
+}
+
+/* 去掉默认 box-shadow 后补一个键盘焦点环 */
+.dida-time-block-view .dida-timeline-nav-btn:focus-visible, .dida-time-block-view .dida-timeline-expand-btn:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+}
+
+.dida-timeline-task-item {
+    display: flex;
+    align-items: center;
+    padding: var(--dida-space-12) 15px;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    transition: all 0.2s ease;
+    margin-left: var(--dida-space-20);
+    margin-bottom: var(--dida-space-8);
+    position: relative;
+    min-height: 60px;
+    flex-wrap: wrap;
+}
+
+.dida-timeline-task-item:hover {
+    background: var(--background-modifier-hover);
+    border-color: var(--interactive-accent);
+}
+
+.dida-timeline-task-item::before {
+    content: '';
+    position: absolute;
+    left: -20px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0;
+    height: 0;
+    border-left: 8px solid var(--background-primary);
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+}
+
+.dida-timeline-task-item:hover::before {
+    border-left-color: var(--background-modifier-hover);
+}
+
+/* 优先级：复选框描边与详情底部的优先级按钮都跟随优先级颜色；描边加粗以保证颜色可辨 */
+.dida-timeline-task-item input[type="checkbox"] {
+    border-width: 2px !important;
+    border-style: solid;
+
+    margin: 0;
+    flex-shrink: 0;
+    width: var(--checkbox-size);
+    height: var(--checkbox-size);
+    border-radius: var(--dida-radius-round);
+    position: absolute;
+    top: 50%;
+    right: -8px;
+    transform: translateY(-50%);
+    z-index: 3;
+    background: var(--background-primary);
+    border: 2px solid var(--background-modifier-border);
+    cursor: pointer;
+    box-shadow: 0 0 0 2px var(--background-primary);
+    margin-right: 0;
+}
+
+.dida-timeline-task-item input[type="checkbox"]:checked {
+    background: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+}
+
+.dida-timeline-task-title {
+    flex-grow: 1;
+    font-size: 14px;
+    color: var(--text-normal);
+    line-height: 1.4;
+}
+
+.dida-timeline-task-completed {
+    flex-grow: 1;
+    font-size: 14px;
+    color: var(--text-muted);
+    text-decoration: line-through;
+    line-height: 1.4;
+}
+
+.dida-timeline-task-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dida-space-2);
+}
+
+.dida-timeline-task-main .dida-timeline-task-title, .dida-timeline-task-main .dida-timeline-task-completed {
+    flex-grow: 0;
+    min-width: 0;
+}
+
+.dida-timeline-subtask-row {
+    margin-left: 20px;
+}
+
+.dida-timeline-subtask-row::after {
+    display: none;
+}
+
+.dida-timeline-parent-label {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-timeline-repeat-icon {
+    flex-shrink: 0;
+    opacity: 0.6;
+}
+
+.dida-timeline-repeat-icon svg {
+    width: 16px;
+    height: 16px;
+    color: var(--text-muted);
+}
+
+/* 时间任务样式 */
+.dida-timeline-time-task {
+    position: relative;
+    margin-bottom: var(--dida-space-8);
+    min-height: 35px;
+}
+
+.dida-timeline-time-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-weight: 500;
+    text-align: left;
+    width: 100%;
+    margin-bottom: var(--dida-space-4);
+    z-index: 2;
+    position: relative;
+    line-height: 1.2;
+}
+
+/* 空状态样式 */
+.dida-timeline-empty-state {
+    text-align: center;
+    color: var(--text-muted);
+    font-style: italic;
+    padding: 40px var(--dida-space-20);
+}
+
+.dida-timeline-empty-state p {
+    margin: 0;
+    font-size: 14px;
+}
+
+/* 浮动操作按钮样式 */
+.dida-timeline-fab {
+    position: fixed;
+    bottom: 20px;
+    right: 30px;
+    width: 56px;
+    height: 56px;
+    background: var(--interactive-accent);
+    border-radius: var(--dida-radius-round);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--dida-shadow-popover);
+    transition: all 0.2s ease;
+    z-index: 1000;
+}
+
+.dida-timeline-fab:hover {
+    background: var(--interactive-accent-hover);
+    transform: scale(1.05);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.dida-timeline-fab svg {
+    width: 24px;
+    height: 24px;
+    color: var(--text-on-accent);
+}
+
+/* 时间线视图中的删除链接按钮样式 */
+.dida-timeline-task-item .dida-task-details .dida-task-delete-link-btn {
+    background: transparent !important;
+    border: none;
+    border-radius: var(--dida-radius-sm);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    height: 23px;
+    width: 23px;
+    padding: 0;
+    color: var(--text-muted) !important;
+    font-weight: 500;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: var(--dida-space-4);
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-delete-link-btn:hover {
+    background: var(--background-modifier-hover) !important;
+    color: var(--color-red) !important;
+    transform: scale(1.1);
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-delete-link-btn svg {
+    width: 16px;
+    height: 16px;
+    transition: all 0.2s ease;
+}
+
+.dida-timeline-task-item .dida-task-details .dida-task-delete-link-btn:hover svg {
+    stroke: var(--color-red);
+}
+
+/* ============================================================
+时间线日历弹窗（TimelineViewModal）顶部月份导航
+1) 月份标题与下面的星期 / 日期行之间留出间距
+2) 左右箭头向中间收拢，围绕月份标题居中；「收起/展开」固定在右侧
+============================================================ */
+.dida-timeline-month-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 15px;
+    gap: var(--dida-space-10);
+    margin: 0px var(--dida-space-10);
+
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dida-space-12);
+    margin: 0 var(--dida-space-10) var(--dida-space-12);
+}
+
+.dida-timeline-month-nav .dida-timeline-month-display {
+    flex: 0 0 auto;
+    min-width: 120px;
+    text-align: center;
+}
+
+.dida-timeline-month-nav .dida-timeline-nav-btn {
+    flex: 0 0 auto;
+}
+
+.dida-timeline-month-nav .dida-timeline-expand-btn {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+}
+
+/* 时间线日历：每行单独绘制的竖线向下多延伸一段，跨过行间距（1px 边框 + 8px margin + 1px 边框），
+让相邻两段接上，视觉上成为一条连续的竖线（圆点仍压在线上）。 */
+.dida-timeline-element-container::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--background-modifier-border);
+    z-index: 1;
+
+    bottom: -10px;
+}
+
+/* 圆形复选框勾歪：原生 :checked::after 用 top/left:-1px 只补偿 1px 边框，
+插件的 2px 边框让勾盒（尺寸仍是 --checkbox-size）整体右下偏 1px。按内盒居中
+重新定位勾盒，任意边框宽度都与原生几何一致（scale(0.8) 后偏 0.8px 肉眼可见）。 */
+.dida-timeline-task-item input[type="checkbox"]:checked::after {
+    top: calc((100% - var(--checkbox-size)) / 2);
+    inset-inline-start: calc((100% - var(--checkbox-size)) / 2);
+}
+
+/* 时间线视图：已完成任务整行变淡（含未安排时间的全天任务）。
+完成状态由条目上的 is-completed 标记，勾选切换时同步更新。 */
+.dida-timeline-task-item.is-completed {
+    opacity: 0.35;
+}
+
+.dida-timeline-time-section {
+    margin-bottom: 8px;
+}
+
+.dida-timeline-all-day-tasks, .dida-timeline-time-tasks {
+    display: flex;
+    flex-direction: column;
+}

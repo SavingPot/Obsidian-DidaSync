@@ -1,6 +1,7 @@
 import esbuild from "esbuild";
 import { builtinModules } from "node:module";
 import process from "process";
+import { buildStyles, watchStyles } from "./scripts/build-styles.mjs";
 
 const banner =
     `/*
@@ -40,9 +41,12 @@ const context = await esbuild.context({
     outfile: "main.js",
 });
 
+await buildStyles();
+
 if (prod) {
     await context.rebuild();
     process.exit(0);
 } else {
+    watchStyles();
     await context.watch();
 }

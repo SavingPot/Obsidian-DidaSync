@@ -1,0 +1,37 @@
+/* 设计令牌：颜色、间距、圆角、阴影与基础动效，供各组件样式复用。 */
+:root {
+    /* 间距 */
+    --dida-space-2: 2px;
+    --dida-space-4: 4px;
+    --dida-space-6: 6px;
+    --dida-space-8: 8px;
+    --dida-space-10: 10px;
+    --dida-space-12: 12px;
+    --dida-space-16: 16px;
+    --dida-space-20: 20px;
+    --dida-space-24: 24px;
+
+    /* 圆角 */
+    --dida-radius-sm: 4px;
+    --dida-radius-md: 6px;
+    --dida-radius-lg: 8px;
+    --dida-radius-10: 10px;
+    --dida-radius-xl: 12px;
+    --dida-radius-2xl: 16px;
+    --dida-radius-pill: 999px;
+    --dida-radius-round: 50%;
+
+    /* 语义色 */
+    --dida-color-danger: #e5534b;
+    --dida-color-danger-strong: #e5484d;
+    --dida-color-warning: #d4a72c;
+    --dida-color-info: #3b82f6;
+    --dida-color-accent-blue: #4c8dd8;
+    --dida-color-link: #0066cc;
+    --dida-color-link-hover: #0052a3;
+
+    /* 阴影 */
+    --dida-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.12);
+    --dida-shadow-md: 0 2px 6px rgba(0, 0, 0, 0.14);
+    --dida-shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.15);
+}

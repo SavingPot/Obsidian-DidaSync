@@ -1,0 +1,391 @@
+/* task-common.css — 任务行 / 任务块 / 详情共用的任务基础元素样式 */
+
+.dida-completed-task-item .dida-task-title-clickable {
+    width: 100%;
+}
+
+.dida-task-title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: calc(100% - 120px);
+    /* 为右侧按钮预留空间 */
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 标题内标签样式（#tag），尽量贴近 Obsidian 标签风格：
+列表视图、时间块视图、时间线视图统一使用 */
+.dida-task-title .dida-task-tag {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 1px var(--dida-space-4);
+    margin: 0 var(--dida-space-2);
+    border-radius: var(--dida-radius-lg);
+    font-size: 10px;
+    line-height: 1.2;
+    background-color: var(--tag-background, rgba(120, 120, 120, 0.08));
+    color: var(--tag-color, var(--text-muted));
+    border: 1px solid var(--tag-border-color, rgba(120, 120, 120, 0.4));
+    white-space: nowrap;
+}
+
+.theme-dark .dida-task-title .dida-task-tag {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* 标题内脚注样式（[^1]）右上角小号文字 */
+.dida-task-title .dida-task-footnote {
+    font-size: 10px;
+    vertical-align: super;
+    opacity: 0.7;
+    margin-left: var(--dida-space-2);
+}
+
+.dida-task-completed {
+    width: 100%;
+    opacity: 0.6;
+}
+
+.dida-task-delete {
+    background: transparent !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: none !important;
+    padding: 0;
+}
+
+.dida-task-delete svg {
+    width: 14px;
+    height: 14px;
+    opacity: 0.6;
+    color: var(--text-muted);
+}
+
+.dida-task-delete:hover svg {
+    color: var(--text-normal);
+}
+
+.dida-empty-state {
+    text-align: center;
+    color: var(--text-muted);
+    font-style: italic;
+    margin: 32px 0;
+}
+
+/* 可点击的任务标题样式 */
+.dida-task-title-clickable {
+    cursor: pointer;
+    padding: var(--dida-space-6) var(--dida-space-4);
+    border-radius: var(--dida-radius-md);
+    font-size: 14px;
+    line-height: 1.4;
+    transition: color 0.15s ease;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: calc(100%);
+    /* 为右侧按钮预留空间 */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dida-task-title-clickable:hover {
+    background-color: transparent;
+}
+
+/* 优先级：复选框描边与详情底部的优先级按钮都跟随优先级颜色 */
+input[type="checkbox"].dida-priority-high {
+    border-color: var(--dida-color-danger-strong) !important;
+}
+
+input[type="checkbox"].dida-priority-high:checked {
+    background-color: var(--dida-color-danger-strong);
+    border-color: var(--dida-color-danger-strong);
+}
+
+input[type="checkbox"].dida-priority-medium {
+    border-color: #f2a63b !important;
+}
+
+input[type="checkbox"].dida-priority-medium:checked {
+    background-color: #f2a63b;
+    border-color: #f2a63b;
+}
+
+input[type="checkbox"].dida-priority-low {
+    border-color: var(--dida-color-accent-blue) !important;
+}
+
+input[type="checkbox"].dida-priority-low:checked {
+    background-color: var(--dida-color-accent-blue);
+    border-color: var(--dida-color-accent-blue);
+}
+
+.dida-task-due-date {
+    font-size: 11px;
+    opacity: 0.7;
+    padding: var(--dida-space-2) var(--dida-space-6);
+    border-radius: var(--dida-radius-sm);
+    flex-shrink: 0;
+    min-width: 32px;
+    text-align: center;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.dida-task-due-date.today {
+    color: var(--text-accent);
+    background: color-mix(in srgb, var(--text-accent) 12%, transparent);
+    opacity: 1;
+}
+
+.dida-task-due-date.overdue {
+    background: color-mix(in srgb, var(--text-error) 12%, transparent);
+    color: var(--text-error);
+    opacity: 1;
+}
+
+.dida-task-due-date:empty {
+    display: none;
+}
+
+.dida-task-due-date.no-date {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.7;
+    padding: var(--dida-space-2);
+}
+
+.dida-task-due-date.no-date svg {
+    width: 16px;
+    height: 16px;
+    opacity: 0.8;
+}
+
+.dida-task-title-input {
+    width: 100%;
+    font-size: 12px !important;
+    box-sizing: border-box;
+    height: 25px !important;
+}
+
+/* 任务列表：删除按钮与前面的日期按钮留出一点间距，让右侧按钮组左右间距更平衡 */
+.dida-task-right-buttons .dida-task-delete {
+    margin-left: 4px;
+}
+
+/* ---- 标签颜色：滴答开放 API 不返回标签颜色，本地按名称稳定生成（src/tagColor.ts） ---- */
+.dida-tag-color-red {
+    --dida-tag-hue: 0; 
+}
+
+.dida-tag-color-orange {
+    --dida-tag-hue: 24; 
+}
+
+.dida-tag-color-amber {
+    --dida-tag-hue: 42; 
+}
+
+.dida-tag-color-green {
+    --dida-tag-hue: 100; 
+}
+
+.dida-tag-color-teal {
+    --dida-tag-hue: 168; 
+}
+
+.dida-tag-color-cyan {
+    --dida-tag-hue: 192; 
+}
+
+.dida-tag-color-blue {
+    --dida-tag-hue: 212; 
+}
+
+.dida-tag-color-indigo {
+    --dida-tag-hue: 245; 
+}
+
+.dida-tag-color-purple {
+    --dida-tag-hue: 275; 
+}
+
+.dida-tag-color-pink {
+    --dida-tag-hue: 330; 
+}
+
+.dida-task-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: var(--dida-radius-pill);
+    border: 1px solid hsl(var(--dida-tag-hue, 212) 70% 50% / 0.26);
+    background: hsl(var(--dida-tag-hue, 212) 70% 50% / 0.12);
+    color: hsl(var(--dida-tag-hue, 212) 62% 34%);
+    font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
+}
+
+.theme-dark .dida-task-tag-chip {
+    border-color: hsl(var(--dida-tag-hue, 212) 70% 62% / 0.32);
+    background: hsl(var(--dida-tag-hue, 212) 70% 62% / 0.18);
+    color: hsl(var(--dida-tag-hue, 212) 82% 74%);
+}
+
+/* 任务列表行内：标题下方的标签行，缩进与时间/重复提示对齐 */
+.dida-task-tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dida-space-4);
+    margin: 0 var(--dida-space-8) var(--dida-space-4) 25px;
+    line-height: 1;
+}
+
+.dida-task-selection-header {
+    position: sticky;
+    top: -16px;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-2);
+    margin: -16px -16px var(--dida-space-2);
+    padding: var(--dida-space-8) var(--dida-space-8) var(--dida-space-6);
+    background: var(--dida-task-surface, var(--background-secondary));
+}
+
+.dida-task-selection-header .dida-task-selection-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--dida-space-4);
+    min-width: 30px;
+    min-height: 30px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: var(--dida-radius-md);
+    color: var(--text-normal);
+    cursor: pointer;
+}
+
+.dida-task-selection-header .dida-task-selection-back:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-task-selection-header .dida-task-selection-back svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+
+.dida-task-selection-header .dida-task-selection-count {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-normal);
+    line-height: 1.4;
+}
+
+.dida-task-selection-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-4);
+    margin: var(--dida-space-4) -16px -16px;
+    padding: var(--dida-space-6) var(--dida-space-8);
+    background: var(--dida-task-surface, var(--background-secondary));
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-task-selection-bar .dida-task-selection-text {
+    margin-right: auto;
+    padding: var(--dida-space-4) var(--dida-space-8);
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-accent);
+    font-size: 14px;
+    min-height: 32px;
+    cursor: pointer;
+}
+
+.dida-task-selection-bar .dida-task-selection-text:hover {
+    background: var(--background-modifier-hover);
+    border-radius: var(--dida-radius-md);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--dida-space-6);
+    min-width: 38px;
+    min-height: 38px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    border-radius: var(--dida-radius-lg);
+    color: var(--text-normal);
+    cursor: pointer;
+}
+
+.dida-task-selection-bar .dida-task-selection-icon:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon.is-danger {
+    color: var(--text-error);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon.is-danger:hover {
+    background: color-mix(in srgb, var(--text-error) 12%, transparent);
+}
+
+.dida-task-selection-bar .dida-task-selection-icon svg {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+}
+
+/* 多选：行首选择勾（多选模式下替代完成勾选框） */
+.dida-task-select-marker {
+    display: none;
+    width: var(--checkbox-size, 18px);
+    height: var(--checkbox-size, 18px);
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid var(--text-faint);
+    border-radius: var(--dida-radius-round);
+    box-sizing: border-box;
+    color: #fff;
+    transform: scale(0.8);
+}
+
+.dida-task-select-marker svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0;
+}
+
+/* 桌面端多选不显示底栏：批量操作改走右键菜单（菜单对整组选中任务生效）。
+顶部选择头部（返回 + 计数）保留，Esc / 返回箭头照常退出多选。 */
+body:not(.is-mobile) .dida-task-selection-bar {
+    display: none;
+}

@@ -485,10 +485,7 @@ export class TaskSchedulePicker {
     }
 
     private showTodayMonth(): void {
-        const today = new Date();
-        this.state.displayYear = today.getFullYear();
-        this.state.displayMonth = today.getMonth();
-        this.renderCalendar();
+        this.selectQuickDay(new Date());
     }
 
     private toggleTimePopover(anchor: HTMLButtonElement, which: "start" | "end"): void {
