@@ -610,7 +610,7 @@ export class TimelineViewModal {
                 childSpan.empty();
                 childSpan.addClass("dida-child-task-count-static");
                 const branchIcon = childSpan.createSpan({ cls: "dida-child-task-count-icon" });
-                setIconElement(branchIcon, "git-branch-plus");
+                setIconElement(branchIcon, "git-branch");
                 childSpan.createSpan({
                     cls: "dida-child-task-count-label",
                     text: `${completedChilds}/${childTasks.length}`

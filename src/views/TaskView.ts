@@ -308,7 +308,7 @@ export class TaskView extends ItemView {
         element.setAttribute("data-collapsed", collapsed ? "true" : "false");
 
         const branchIcon = element.createSpan({ cls: "dida-child-task-count-icon" });
-        setIconElement(branchIcon, "git-branch-plus");
+        setIconElement(branchIcon, "git-branch");
 
         element.createSpan({
             cls: "dida-child-task-count-label",
