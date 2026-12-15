@@ -318,6 +318,7 @@ export class TaskDetailsPanel {
                 else if (task.desc && !task.content) task.content = task.desc;
             }
             task.updatedAt = new Date().toISOString();
+            this.options.onCheckItemsChanged?.();
             await plugin.saveSettings();
             if (plugin.settings.accessToken && task.didaId) {
                 if (immediate) {
@@ -328,7 +329,6 @@ export class TaskDetailsPanel {
                     }, 0);
                 }
             }
-            this.options.onCheckItemsChanged?.();
         };
 
         const renderCheckItems = () => {

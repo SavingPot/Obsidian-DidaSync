@@ -3745,6 +3745,56 @@ export class TaskView extends ItemView {
         return span;
     }
 
+    /** 详情面板改动检查项后原地刷新已渲染的任务行计数与日视图任务块进度，不等同步重建。 */
+    private refreshTaskCheckItemsProgress(task: DidaTask) {
+        const host = this.containerEl?.children?.[1] as HTMLElement | null;
+        if (!host) return;
+        const key = getDidaTaskTreeKey(task);
+        const id = task.id || "";
+        const matches = (el: HTMLElement) => {
+            if (key && el.getAttribute("data-task-key") === key) return true;
+            return !!id && el.getAttribute("data-task-id") === id;
+        };
+        host.querySelectorAll<HTMLElement>(".dida-task-item").forEach((row) => {
+            if (matches(row)) this.updateTaskRowSubtaskCount(row, task);
+        });
+        const items = Array.isArray(task.items) ? task.items : [];
+        host.querySelectorAll<HTMLElement>(".dida-time-block-task, .dida-time-block-all-day").forEach((el) => {
+            if (!matches(el)) return;
+            const timedBlock = el.classList.contains("dida-time-block-task");
+            const countHost = timedBlock
+                ? (el.querySelector<HTMLElement>(".dida-time-block-task-content") || el)
+                : el;
+            const existingSpan = countHost.querySelector<HTMLElement>(".dida-time-block-subtask-count");
+            const existingBar = el.querySelector<HTMLElement>(".dida-time-block-checklist-progress");
+            if (items.length === 0) {
+                existingSpan?.remove();
+                existingBar?.remove();
+                return;
+            }
+            if (!existingSpan || !existingBar) {
+                existingSpan?.remove();
+                existingBar?.remove();
+                const childToggle = timedBlock ? null : el.querySelector<HTMLElement>(".dida-time-block-child-count");
+                const span = this.renderTimeBlockCheckItemsProgress(countHost, task, el);
+                if (span && childToggle && childToggle.parentElement === el) {
+                    el.insertBefore(span, childToggle);
+                }
+                return;
+            }
+            const completed = items.filter((item: any) => item && item.status === 1).length;
+            const ariaLabel = this.t("taskView.checkItemsProgress", { done: completed, total: items.length });
+            setTextWithIcon(existingSpan, `${completed}/${items.length}`, "list-todo");
+            existingSpan.setAttribute("aria-label", ariaLabel);
+            existingBar.setAttribute("aria-valuemax", String(items.length));
+            existingBar.setAttribute("aria-valuenow", String(completed));
+            existingBar.setAttribute("aria-label", ariaLabel);
+            existingBar.querySelector<HTMLElement>(".dida-time-block-checklist-progress-fill")?.setCssStyles({
+                width: `${(completed / items.length) * 100}%`
+            });
+        });
+    }
+
     private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
         // 只统计当天能显示出来的子任务，避免“0/18 点开却是空的”
         const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
@@ -6721,8 +6771,13 @@ export class TaskView extends ItemView {
                 if (titleEl) this.renderTaskTitleContent(titleEl as HTMLElement, title);
                 this.refreshTaskDetailsSignature(task);
             },
-            // 检查项改动后面板 DOM 已自身更新，签名跟着刷新，避免下一次同步刷新误判数据变化而重绘。
-            onCheckItemsChanged: () => this.refreshTaskDetailsSignature(task),
+            // 检查项改动后面板 DOM 已自身更新，签名跟着刷新，避免下一次同步刷新误判数据变化而重绘；
+            // 同时原地刷新列表中该任务的计数与日视图时间块的进度条，不等同步重建。
+            onCheckItemsChanged: () => {
+                const liveTask = this.taskDetailsTask || task;
+                this.refreshTaskDetailsSignature(liveTask);
+                this.refreshTaskCheckItemsProgress(liveTask);
+            },
             onPriorityChange: async (target, priority) => {
                 const index = this.resolveTaskOriginalIndex(target);
                 if (index === -1) {
