@@ -1,5 +1,6 @@
 import { App, Editor, EditorPosition } from "obsidian";
 import { RRuleParser } from "../core/RRuleParser";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 import DidaSyncPlugin from "../main";
 import { TaskSchedulePicker } from "../modals/TaskSchedulePicker";
 import { parseTaskLine, tasksRepeatToRRule } from "../taskLineFormat";
@@ -18,8 +19,7 @@ export class TaskActionMenu {
     menuItems: HTMLElement[];
     initialTaskInfo: any;
     keyHandler: ((e: KeyboardEvent) => void) | null = null;
-    clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
-    scrollHandler: (() => void) | null = null;
+    layer: LayerHandle | null = null;
 
     constructor(app: App, plugin: DidaSyncPlugin, editor: Editor, cursor: EditorPosition, onAction: (action: string, data?: any) => void) {
         this.app = app;
@@ -121,6 +121,20 @@ export class TaskActionMenu {
         });
 
         this.createMenuElement();
+        // 外部点按 / Esc / 滚动重定位统一交给浮层管理器；编辑器行尾的触发按钮不算外部，
+        // 点它时保持菜单打开（按钮自身会 stopPropagation，与旧行为一致）。
+        this.layer = layerManager.open({
+            kind: "menu",
+            name: "editor-task-action-menu",
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.menuElement],
+            ignoreOutsideTarget: (target) => !!target.closest(".dida-native-task-action-widget"),
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            scroll: () => this.positionMenu(),
+            resize: () => this.positionMenu(),
+            onDismiss: () => this.close()
+        });
         this.positionMenu();
         this.bindEvents();
         this.isOpen = true;
@@ -196,7 +210,6 @@ export class TaskActionMenu {
         try {
             this.menuElement.setCssStyles({
                 position: "fixed",
-                zIndex: "1000",
                 visibility: "visible"
             });
 
@@ -278,11 +291,9 @@ export class TaskActionMenu {
     }
 
     bindEvents() {
+        // Esc / 外部点按 / 滚动由 layerManager 统一派发；这里只保留菜单内的键盘导航。
         this.keyHandler = (e: KeyboardEvent) => {
-            if ("Escape" === e.key) {
-                e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-                this.close();
-            } else if ("ArrowDown" === e.key) {
+            if ("ArrowDown" === e.key) {
                 e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
                 this.navigateDown();
             } else if ("ArrowUp" === e.key) {
@@ -294,24 +305,6 @@ export class TaskActionMenu {
             }
         };
         document.addEventListener("keydown", this.keyHandler, true);
-
-        this.clickOutsideHandler = (e: MouseEvent) => {
-            if (this.menuElement && !e.composedPath().includes(this.menuElement)) {
-                this.close();
-            }
-        };
-        setTimeout(() => {
-            if (this.clickOutsideHandler) document.addEventListener("click", this.clickOutsideHandler);
-        }, 100);
-
-        this.scrollHandler = () => {
-            if (this.isOpen && this.menuElement) this.positionMenu();
-        };
-
-        // @ts-ignore
-        const scrollDom = this.editor?.cm?.scrollDOM || (this.editor as any)?.scrollDOM || document.querySelector(".workspace-leaf-content");
-        if (scrollDom) scrollDom.addEventListener("scroll", this.scrollHandler, { passive: true });
-        window.addEventListener("scroll", this.scrollHandler, { passive: true });
     }
 
     close() {
@@ -319,20 +312,13 @@ export class TaskActionMenu {
 
         this.detectAndSyncChanges();
 
+        if (this.layer) {
+            this.layer.dispose();
+            this.layer = null;
+        }
         if (this.keyHandler) {
             document.removeEventListener("keydown", this.keyHandler, true);
             this.keyHandler = null;
-        }
-        if (this.clickOutsideHandler) {
-            document.removeEventListener("click", this.clickOutsideHandler);
-            this.clickOutsideHandler = null;
-        }
-        if (this.scrollHandler) {
-            // @ts-ignore
-            const scrollDom = this.editor?.cm?.scrollDOM || (this.editor as any)?.scrollDOM || document.querySelector(".workspace-leaf-content");
-            if (scrollDom) scrollDom.removeEventListener("scroll", this.scrollHandler);
-            window.removeEventListener("scroll", this.scrollHandler);
-            this.scrollHandler = null;
         }
         if (this.menuElement) {
             this.menuElement.remove();

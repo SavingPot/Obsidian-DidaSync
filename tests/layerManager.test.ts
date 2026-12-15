@@ -686,6 +686,43 @@ function testElevateHostMenuElement() {
     assert.equal(menu2.style.zIndex, "");
 }
 
+function testElevatedHostMenuFollowsTopLayer() {
+    const { doc, manager } = createEnv();
+    const bg = doc.body.appendChild(new FakeElement());
+    bg.classList.add("suggestion-bg");
+    const menu = doc.body.appendChild(new FakeElement("menu"));
+
+    const details = manager.open({
+        kind: "details",
+        zIndex: LAYER_Z.details,
+        elements: () => [new FakeElement("details") as unknown as Element],
+        onDismiss: () => { }
+    });
+    manager.elevateHostMenuElement(menu as unknown as HTMLElement);
+    assert.equal(menu.style.zIndex, String(LAYER_Z.details + 1));
+    assert.equal(bg.style.zIndex, String(LAYER_Z.details));
+
+    // 更高层打开后，已打开的原生菜单必须跟着提到新栈顶之上（手机端原生菜单被详情盖住的回归）
+    const picker = manager.open({
+        kind: "picker",
+        zIndex: LAYER_Z.picker,
+        elements: () => [new FakeElement("picker") as unknown as Element],
+        onDismiss: () => { }
+    });
+    assert.equal(menu.style.zIndex, String(LAYER_Z.picker + 1));
+    assert.equal(bg.style.zIndex, String(LAYER_Z.picker));
+
+    // 高层关闭后回落到详情层之上
+    picker.dispose();
+    assert.equal(menu.style.zIndex, String(LAYER_Z.details + 1));
+    assert.equal(bg.style.zIndex, String(LAYER_Z.details));
+
+    // 所有层关闭后清掉内联层级，交还宿主默认值
+    details.dispose();
+    assert.equal(menu.style.zIndex, "");
+    assert.equal(bg.style.zIndex, "");
+}
+
 testEscOnlyTopLayer();
 testEscIgnoreAndHostOwnership();
 testPointerOwnershipAndOrder();
@@ -696,5 +733,6 @@ testScrollResizeAndLifecycle();
 testZIndexBodyStateAndListenerLifecycle();
 testDismissTopAndDisposeAllAndLowZ();
 testElevateHostMenuElement();
+testElevatedHostMenuFollowsTopLayer();
 
 console.log("layerManager tests passed");

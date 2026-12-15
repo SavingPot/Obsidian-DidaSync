@@ -1,5 +1,6 @@
 import { App, Editor, EditorPosition } from 'obsidian';
 import DidaSyncPlugin from '../main';
+import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { getDidaTaskPath } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { DidaTask, INBOX_PROJECT_NAME } from '../types';
@@ -14,6 +15,7 @@ export class TaskSuggestionPopup {
     selectedIndex: number;
     searchTerm: string;
     element: HTMLElement | null;
+    layer: LayerHandle | null = null;
 
     constructor(app: App, plugin: DidaSyncPlugin, editor: Editor, cursor: EditorPosition, onSelect: (task: DidaTask) => void) {
         this.app = app;
@@ -36,6 +38,16 @@ export class TaskSuggestionPopup {
         this.renderSuggestions();
         this.setupEventListeners();
         document.body.appendChild(this.element);
+        // 外部点按 / Esc 由浮层管理器统一派发，避免与详情 / 时间选择器抢关闭顺序。
+        this.layer = layerManager.open({
+            kind: "menu",
+            name: "task-suggestion-popup",
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.element],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            onDismiss: () => this.close()
+        });
     }
 
     getFilteredTasks() {
@@ -229,14 +241,6 @@ export class TaskSuggestionPopup {
                 }
             }
         });
-
-        document.addEventListener("click", this.handleOutsideClick);
-    }
-
-    handleOutsideClick = (e: MouseEvent) => {
-        if (this.element && !this.element.contains(e.target as Node)) {
-            this.close();
-        }
     }
 
     filterTasks() {
@@ -304,8 +308,11 @@ export class TaskSuggestionPopup {
     }
 
     close() {
+        if (this.layer) {
+            this.layer.dispose();
+            this.layer = null;
+        }
         if (this.element) {
-            document.removeEventListener("click", this.handleOutsideClick);
             if (this.element.parentElement) {
                 this.element.parentElement.removeChild(this.element);
             }

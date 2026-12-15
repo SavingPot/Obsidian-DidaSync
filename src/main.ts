@@ -39,6 +39,7 @@ import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockVi
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
 import { TaskStore } from './taskStore';
+import { LAYER_Z, layerManager } from './layerManager';
 
 const AUTO_SYNC_EDIT_PAUSE_MAX_MS = 36e4;
 const AUTO_SYNC_EDIT_RECHECK_MS = 6e4;
@@ -3306,7 +3307,6 @@ export default class DidaSyncPlugin extends Plugin {
                 width: "400px",
                 maxHeight: "300px",
                 overflowY: "auto",
-                zIndex: "1000",
                 backgroundColor: "var(--background-primary)",
                 border: "1px solid var(--background-modifier-border)",
                 borderRadius: "8px",
@@ -3942,13 +3942,21 @@ export default class DidaSyncPlugin extends Plugin {
     showFileSelectionDropdown(files: TFile[], didaId: string, button: HTMLElement) {
         const dropdown = document.createElement("div");
         dropdown.className = "dida-file-dropdown";
+        let layer: ReturnType<typeof layerManager.open> | null = null;
+        const closeDropdown = () => {
+            if (layer) {
+                layer.dispose();
+                layer = null;
+            }
+            dropdown.remove();
+        };
         const list = dropdown.createDiv("dida-file-list");
         files.forEach(file => {
             const item = list.createDiv("dida-file-item");
             item.createEl("span", { text: file.basename, cls: "dida-file-name" });
             item.createEl("span", { text: file.path, cls: "dida-file-path" });
             item.onclick = async () => {
-                dropdown.remove();
+                closeDropdown();
                 await this.openFileAndLocateDidaId(file, didaId);
             };
         });
@@ -3956,19 +3964,19 @@ export default class DidaSyncPlugin extends Plugin {
         dropdown.setCssStyles({
             position: "absolute",
             top: `${rect.bottom + 5}px`,
-            left: `${rect.left}px`,
-            zIndex: "1000"
+            left: `${rect.left}px`
         });
         document.body.appendChild(dropdown);
-        const handleClickOutside = (evt: MouseEvent) => {
-            if (!dropdown.contains(evt.target as Node) && !button.contains(evt.target as Node)) {
-                dropdown.remove();
-                document.removeEventListener("click", handleClickOutside);
-            }
-        };
-        setTimeout(() => {
-            document.addEventListener("click", handleClickOutside);
-        }, 100);
+        layer = layerManager.open({
+            kind: "menu",
+            name: "file-selection-dropdown",
+            zIndex: LAYER_Z.menu,
+            elements: () => [dropdown],
+            anchors: () => [button],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            onDismiss: closeDropdown
+        });
     }
 
     showFileSelectionModal(files: TFile[], didaId: string) {
