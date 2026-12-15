@@ -3718,16 +3718,30 @@ export class TaskView extends ItemView {
         return !dayTasks.some(candidate => candidate.id === parent.id);
     }
 
-    /** 日视图任务块上的检查项进度（如 1/3），与列表行计数样式保持一致。 */
-    private renderTimeBlockCheckItemsProgress(host: HTMLElement, task: DidaTask): HTMLElement | null {
+    /** 日视图任务块上的检查项进度（如 1/3 与底部蓝色进度条），与列表行计数样式保持一致。 */
+    private renderTimeBlockCheckItemsProgress(host: HTMLElement, task: DidaTask, progressHost: HTMLElement = host): HTMLElement | null {
         const items = Array.isArray(task.items) ? task.items : [];
         if (items.length === 0) return null;
         const completed = items.filter((item: any) => item && item.status === 1).length;
+        const ariaLabel = this.t("taskView.checkItemsProgress", { done: completed, total: items.length });
         const span = host.createSpan({
             cls: "dida-subtask-count dida-task-count-base dida-task-count-sub dida-time-block-subtask-count"
         });
         setTextWithIcon(span, `${completed}/${items.length}`, "list-todo");
-        span.setAttribute("aria-label", this.t("taskView.checkItemsProgress", { done: completed, total: items.length }));
+        span.setAttribute("aria-label", ariaLabel);
+        const progressBar = progressHost.createDiv({
+            cls: "dida-time-block-checklist-progress",
+            attr: {
+                role: "progressbar",
+                "aria-valuemin": "0",
+                "aria-valuemax": String(items.length),
+                "aria-valuenow": String(completed),
+                "aria-label": ariaLabel
+            }
+        });
+        progressBar.createDiv("dida-time-block-checklist-progress-fill").setCssStyles({
+            width: `${(completed / items.length) * 100}%`
+        });
         return span;
     }
 
@@ -4620,7 +4634,7 @@ export class TaskView extends ItemView {
                     text: `↳ ${parentLabel}`
                 });
             }
-            this.renderTimeBlockCheckItemsProgress(item, task);
+            this.renderTimeBlockCheckItemsProgress(item, task, item);
             this.renderTimeBlockChildToggle(item, task);
             titleSpan.setCssStyles({ outline: "none", wordBreak: "break-word" });
 
@@ -5392,7 +5406,7 @@ export class TaskView extends ItemView {
                 }
             };
 
-            this.renderTimeBlockCheckItemsProgress(content, task);
+            this.renderTimeBlockCheckItemsProgress(content, task, block);
             const titleDiv = block.createDiv("dida-time-block-task-title");
             this.renderTaskTitleContent(titleDiv, task.title || "");
             const parentLabel = this.shouldShowTimeBlockParentLabel(task) ? this.getTaskParentLabel(task) : "";

@@ -10025,3 +10025,28 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-all-day .dida-time-block-subtask-count {
     font-size: 11px;
 }
+
+/* 日视图任务块底部的检查项进度条（蓝色填充，同详情浮层进度条配色） */
+.dida-time-block-item.dida-time-block-all-day {
+    position: relative;
+    overflow: hidden;
+}
+
+.dida-time-block-checklist-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgb(0 0 0 / 14%);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.dida-time-block-checklist-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: #6085f9;
+    transition: width 120ms ease-out;
+}
