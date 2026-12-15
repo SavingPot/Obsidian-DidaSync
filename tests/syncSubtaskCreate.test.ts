@@ -323,7 +323,6 @@ async function run() {
         settings: {
             tasks: [{ id: "deleted-local", didaId: "deletedremote", title: "云端已删除", status: 0, projectId: "p1", remoteDeleted: true }],
             reverseCompletionMeta: { deletedremote: { missingStreak: 3 } },
-            syncConsistencyMeta: {}
         },
         isNoteSyncTaskLike() { return false; },
         nativeTaskSyncManager: {
@@ -390,7 +389,6 @@ async function run() {
             projectCatalog: [],
             projects: [],
             reverseCompletionMeta: { "converted-note": { missingStreak: 2 } },
-            syncConsistencyMeta: { "converted-note": { title: "Converted note" } },
             remoteInboxProjectId: "inbox"
         },
         statuses: [] as string[],
@@ -496,7 +494,6 @@ async function run() {
     };
     const convertedNoteManager = new SyncManager(withTestTranslator(convertedNotePlugin, "zh"));
     (convertedNoteManager as any)._refreshReverseCompletionSeenMeta = () => { };
-    (convertedNoteManager as any)._scheduleSyncConsistencyFollowUp = () => { };
     const convertedResult = await convertedNoteManager.syncFromDidaList();
     assert.equal(convertedResult.outcome, "success");
     assert.equal(convertedResult.cleanupPerformed, true);

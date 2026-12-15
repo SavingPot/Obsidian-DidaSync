@@ -20,11 +20,19 @@ const REVERSE_COMPLETION_MAX_VERIFY_PER_SYNC = 20;
 const REMOTE_PROJECT_LIST_CACHE_TTL = 60 * 1000;
 const SYNC_RUN_TIMEOUT_MS = 90000;
 
+interface RemotePullState {
+    result: SyncResult;
+    tasks: any[];
+    projectMap: Map<string, any>;
+    successfulProjects: Set<string>;
+    expectedProjects: Set<string>;
+    projectListSucceeded: boolean;
+    inboxSucceeded: boolean;
+}
+
 export class TaskSyncService {
     plugin: DidaSyncPlugin;
     isSyncing: boolean = false;
-    _syncConsistencyFollowUpInProgress: boolean = false;
-    _syncConsistencyFollowUpTimer: number | null = null;
     private syncRunCoordinator: SyncRunCoordinator<SyncResult>;
     private unifiedSyncEngine: UnifiedSyncEngine | null = null;
     private outbox: SyncOutbox;
@@ -724,364 +732,15 @@ export class TaskSyncService {
         batchPlugin.beginTaskStoreBatch?.();
         try {
             this.plugin.updateStatusBar(this.plugin.t("status.syncing"));
-            const tasks: any[] = [];
-            let projectListSucceeded = false;
-            let inboxSucceeded = false;
-            const successfulProjects = new Set<string>();
-            const expectedProjects = new Set<string>();
-            let updatedCount = 0;
-            const projectMap = new Map<string, any>();
-            let projectFailureReason = "";
-            try {
-                const projectFetch = await this.fetchColorList("/project");
-                if (projectFetch.list) {
-                    const list = projectFetch.list;
-                    projectListSucceeded = true;
-                    const previousRemoteInboxProjectId = this.plugin.settings.remoteInboxProjectId || "";
-                    list.forEach(p => {
-                        const localProjectId = this.normalizeRemoteProjectId(p.id);
-                        if (!this.plugin.isNoteProjectLike(p)) expectedProjects.add(localProjectId);
-                        projectMap.set(localProjectId, {
-                            id: localProjectId,
-                            name: p.name,
-                            color: p.color,
-                            closed: p.closed,
-                            groupId: p.groupId,
-                            viewMode: p.viewMode,
-                            permission: p.permission,
-                            kind: p.kind
-                        });
-                    });
-                    if ((this.plugin.settings.remoteInboxProjectId || "") !== previousRemoteInboxProjectId) await this.plugin.saveSettings();
-                    if (!projectMap.has("inbox")) {
-                        projectMap.set("inbox", {
-                            id: "inbox",
-                            name: INBOX_PROJECT_NAME,
-                            closed: false,
-                            groupId: null,
-                            viewMode: "list",
-                            permission: "write",
-                            kind: "TASK"
-                        });
-                    }
-                    if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
-                        await this.plugin.saveSettings();
-                    }
-                    const taskProjects = list.filter(project => !this.plugin.isNoteProjectLike(project));
-                    const projectSnapshot = await this.remoteSnapshotLoader.fetchProjects(
-                        taskProjects,
-                        projectMap,
-                        projectId => this.normalizeRemoteProjectId(projectId)
-                    );
-                    tasks.push(...projectSnapshot.tasks);
-                    projectSnapshot.successfulProjectIds.forEach(projectId => successfulProjects.add(projectId));
-                    result.failedScopes.push(...projectSnapshot.failures);
-                } else {
-                    projectFailureReason = projectFetch.reason;
-                }
-            } catch (e: any) {
-                projectFailureReason = e?.message || String(e);
-            }
-            if (!projectListSucceeded) {
-                // /project 偶发超时不能把本地已知的远端清单目录抹掉；先用 catalog/projects 缓存补齐，
-                // 后面的收集箱颜色补抓只会向这个 map 里追加或更新，不会触发全量目录重建丢数据。
-                this.seedProjectMapFromCachedProjects(projectMap);
-                result.failedScopes.push("projects");
-                this.addColorFetchFailure(result, "projects", "/project", projectFailureReason);
-            }
-
-            let tagFailureReason = "";
-            try {
-                const tagFetch = await this.fetchColorList("/tag");
-                if (tagFetch.list) {
-                    if (typeof this.plugin.mergeRemoteTagsIntoSettings === "function"
-                        && this.plugin.mergeRemoteTagsIntoSettings(tagFetch.list)) {
-                        await this.plugin.saveSettings();
-                    }
-                } else {
-                    tagFailureReason = tagFetch.reason;
-                }
-            } catch (e: any) {
-                tagFailureReason = e?.message || String(e);
-            }
-            if (tagFailureReason) this.addColorFetchFailure(result, "tags", "/tag", tagFailureReason);
-
-            try {
-                const remoteInboxProjectId = this.getCachedRemoteInboxProjectId();
-                const inboxSnapshot = await this.remoteSnapshotLoader.fetchInbox(
-                    remoteInboxProjectId,
-                    projectMap.get("inbox"),
-                    projectId => this.normalizeRemoteProjectId(projectId),
-                    projectId => this.isInboxProjectId(projectId)
-                );
-                inboxSucceeded = inboxSnapshot.succeeded;
-                let inboxMetadataChanged = false;
-                if (this.cacheRemoteInboxProjectId(inboxSnapshot.discoveredInboxProjectId)) {
-                    inboxMetadataChanged = true;
-                }
-                if (inboxSnapshot.project) {
-                    const existingInbox = projectMap.get("inbox") || {};
-                    const mergedInbox: any = {
-                        ...existingInbox,
-                        ...inboxSnapshot.project,
-                        id: "inbox",
-                        name: existingInbox.name || inboxSnapshot.project.name || INBOX_PROJECT_NAME
-                    };
-                    // 收集箱颜色只来自设置里的手动颜色（开放 API 不提供），云端返回的颜色一律忽略
-                    delete mergedInbox.color;
-                    projectMap.set("inbox", mergedInbox);
-                    if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
-                        inboxMetadataChanged = true;
-                    }
-                }
-                if (inboxMetadataChanged) await this.plugin.saveSettings();
-                const ids = new Set(tasks.map(task => task.id));
-                tasks.push(...inboxSnapshot.tasks.filter(task => !ids.has(task.id)));
-                if (inboxSnapshot.failure) result.failedScopes.push(inboxSnapshot.failure);
-            } catch (e) { }
-
-            const hasAnySuccessfulScope = inboxSucceeded || successfulProjects.size > 0;
-            if (!hasAnySuccessfulScope) {
+            const state = this.createRemotePullState(result);
+            await this.fetchProjectSnapshot(state);
+            await this.fetchTagList(state);
+            await this.fetchInboxSnapshot(state);
+            if (!state.inboxSucceeded && state.successfulProjects.size === 0) {
                 throw new Error(this.plugin.t("error.remotePullFailed"));
             }
-
-            if (tasks.length > 0) {
-                for (const remote of tasks) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === remote.id);
-                    if (idx === -1) {
-                        if (this.hasPendingDelete(remote.id)) continue;
-                        const proj = projectMap.get(remote.projectId) || { id: remote.projectId, name: remote.projectName || this.plugin.t("sync.unknownProject") };
-                        const localCopyIndex = this.findLocalRepeatTaskCopyIndex(remote);
-                        if (localCopyIndex === -1) {
-                            await this.createTaskFromDida(remote, proj);
-                        } else {
-                            await this.mergeRemoteRepeatTaskIntoLocalCopy(localCopyIndex, remote, proj);
-                        }
-                        updatedCount++;
-                    } else {
-                        const local = this.plugin.settings.tasks[idx];
-                        const remoteKind = typeof remote.kind === "string" ? remote.kind.trim().toUpperCase() : "";
-                        const pendingOperation = this.getPendingOperation(local);
-                        if (pendingOperation && remoteKind !== "NOTE") {
-                            const decision = resolvePendingTaskConflict(pendingOperation, remote);
-                            if (decision === "local") continue;
-                            if (decision === "unresolvable") {
-                                const reason = this.plugin.t("sync.conflictTimestampsUncomparable");
-                                await this.outbox.block(pendingOperation, reason);
-                                result.failedScopes.push(`conflict:${remote.id}`);
-                                result.failedDetails = [...(result.failedDetails || []), {
-                                    localTaskId: local.id,
-                                    didaId: local.didaId,
-                                    title: local.title,
-                                    projectName: local.projectName,
-                                    operation: pendingOperation.type,
-                                    reason,
-                                    attempts: pendingOperation.attempts
-                                }];
-                                continue;
-                            }
-                            await this.removeOperation(pendingOperation);
-                        }
-                        let changed = false;
-                        if (remote.title && remote.title !== local.title) {
-                            const oldTitle = local.title;
-                            local.title = remote.title;
-                            changed = true;
-                            if (local.didaId) {
-                                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { oldTitle, title: remote.title });
-                            }
-                        }
-                        if (remote.kind === "CHECKLIST") {
-                            if (remote.desc !== undefined && remote.desc !== local.desc) {
-                                local.desc = remote.desc || "";
-                                changed = true;
-                            }
-                            if (remote.content !== local.content) {
-                                local.content = remote.content || "";
-                                changed = true;
-                            }
-                        } else {
-                            if (remote.content !== undefined && remote.content !== local.content) {
-                                local.content = remote.content || "";
-                                changed = true;
-                            }
-                            if (remote.desc !== undefined && remote.desc !== local.desc) {
-                                local.desc = remote.desc || "";
-                                changed = true;
-                            }
-                        }
-                        const mergedSchedule = mergeRemoteTaskSchedule(local, remote);
-                        if (mergedSchedule.dueDate !== local.dueDate) {
-                            const oldDue = local.dueDate;
-                            local.dueDate = mergedSchedule.dueDate;
-                            changed = true;
-                            if (local.didaId) {
-                                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { oldDue, dueDate: mergedSchedule.dueDate });
-                            }
-                        }
-                        if (mergedSchedule.startDate !== local.startDate) {
-                            local.startDate = mergedSchedule.startDate;
-                            changed = true;
-                        }
-                        if (remote.timeZone !== undefined && remote.timeZone !== local.timeZone) {
-                            local.timeZone = remote.timeZone;
-                            changed = true;
-                        }
-                        if (remote.etag !== undefined && remote.etag !== local.etag) {
-                            local.etag = remote.etag;
-                            changed = true;
-                        }
-                        if (remote.modifiedTime !== undefined && remote.modifiedTime !== local.modifiedTime) {
-                            local.modifiedTime = remote.modifiedTime;
-                            changed = true;
-                        }
-                        if (remote.isAllDay !== undefined && remote.isAllDay !== local.isAllDay) {
-                            local.isAllDay = remote.isAllDay;
-                            changed = true;
-                        }
-                        if (remote.kind !== undefined && remote.kind !== local.kind) {
-                            local.kind = remote.kind;
-                            changed = true;
-                        }
-                        if (remote.reminders !== undefined && JSON.stringify(remote.reminders) !== JSON.stringify(local.reminders)) {
-                            local.reminders = remote.reminders;
-                            changed = true;
-                        }
-                        if (remote.tags !== undefined && JSON.stringify(remote.tags) !== JSON.stringify(local.tags)) {
-                            local.tags = Array.isArray(remote.tags) ? remote.tags.slice() : [];
-                            changed = true;
-                        }
-                        if (remote.repeatFlag !== undefined && remote.repeatFlag !== local.repeatFlag) {
-                            local.repeatFlag = remote.repeatFlag;
-                            changed = true;
-                        }
-                        if (remote.priority !== undefined && remote.priority !== local.priority) {
-                            local.priority = remote.priority;
-                            changed = true;
-                            if (local.didaId) {
-                                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { refreshSchedule: true });
-                            }
-                        }
-                        const remoteSortOrder = normalizeRemoteSortOrder(remote.sortOrder);
-                        if (remoteSortOrder !== undefined && remoteSortOrder !== local.sortOrder) {
-                            local.sortOrder = remoteSortOrder;
-                            changed = true;
-                        }
-                        const localWasActive = (local.status ?? DIDA_TASK_STATUS_NORMAL) === DIDA_TASK_STATUS_NORMAL && !local.abandoned;
-                        if (remote.status !== undefined) {
-                            if (remote.status !== local.status) {
-                                local.status = remote.status;
-                                changed = true;
-                            }
-                            const remoteAbandoned = remote.status === DIDA_TASK_STATUS_ABANDONED;
-                            if (remoteAbandoned !== !!local.abandoned) {
-                                local.abandoned = remoteAbandoned;
-                                changed = true;
-                            }
-                        }
-                        if (remote.status === DIDA_TASK_STATUS_COMPLETED) {
-                            const completed = normalizeRemoteCompletedTime(remote.completedTime);
-                            const previousCompletedTime = local.completedTime || null;
-                            if (completed) local.completedTime = completed;
-                            else ensureTaskCompletedTime(local);
-                            if ((local.completedTime || null) !== previousCompletedTime) changed = true;
-                            if (localWasActive) {
-                                try {
-                                    (this.plugin as any).notifyRemoteTaskCompleted?.(local, completed);
-                                } catch (e) { }
-                            }
-                        } else if (local.completedTime) {
-                            local.completedTime = null;
-                            changed = true;
-                        }
-                        if (remote.status === DIDA_TASK_STATUS_NORMAL && !localWasActive) {
-                            try {
-                                (this.plugin as any).emitTaskUncompletedEvent?.(local);
-                            } catch (e) { }
-                        }
-                        if (remote.projectId !== undefined && remote.projectId !== local.projectId) {
-                            local.projectId = remote.projectId;
-                            changed = true;
-                        }
-                        if (remote.projectName !== undefined && remote.projectName !== local.projectName) {
-                            local.projectName = remote.projectName;
-                            changed = true;
-                        }
-                        if (remote.projectColor !== undefined && remote.projectColor !== local.projectColor) {
-                            local.projectColor = remote.projectColor;
-                            changed = true;
-                        }
-                        if (remote.projectClosed !== undefined && remote.projectClosed !== local.projectClosed) {
-                            local.projectClosed = remote.projectClosed;
-                            changed = true;
-                        }
-                        if (remote.projectViewMode !== undefined && remote.projectViewMode !== local.projectViewMode) {
-                            local.projectViewMode = remote.projectViewMode;
-                            changed = true;
-                        }
-                        if (remote.projectKind !== undefined && remote.projectKind !== local.projectKind) {
-                            local.projectKind = remote.projectKind;
-                            changed = true;
-                        }
-                        if (remote.projectPermission !== undefined && remote.projectPermission !== local.projectPermission) {
-                            local.projectPermission = remote.projectPermission;
-                            changed = true;
-                        }
-                        if (remote.items !== undefined && JSON.stringify(remote.items) !== JSON.stringify(local.items)) {
-                            const mappedItems = remote.items.map((item: any) => {
-                                const completedTime = normalizeRemoteCompletedTime(item.completedTime);
-                                return completedTime ? { ...item, completedTime } : item;
-                            });
-                            local.items = mappedItems;
-                            changed = true;
-                        }
-                        if (remote.parentId !== undefined && remote.parentId !== local.parentId) {
-                            local.parentId = remote.parentId;
-                            changed = true;
-                        }
-                        if (changed) {
-                            local.updatedAt = new Date().toISOString();
-                            if (remote.etag) local.etag = remote.etag;
-                            await this.plugin.saveSettings();
-                            updatedCount++;
-                        }
-                    }
-                }
-            }
-
-            const clearedNotePendingCount = this.clearPendingOperationsForNoteItems();
-            if (clearedNotePendingCount > 0) await this.plugin.saveSettings();
-            await this.flushPendingProjections();
-
-            const fullSnapshot = projectListSucceeded
-                && inboxSucceeded
-                && Array.from(expectedProjects).every(projectId => successfulProjects.has(projectId));
-            if (lockHeld) this.syncRunCoordinator.setPhase("reconciling", this.plugin.t("phase.reconciling"));
-            if (fullSnapshot) this._refreshReverseCompletionSeenMeta(tasks);
-            const deletedCount = 0;
-            let extraCount = 0;
-            let missingTaskVerificationSucceeded = fullSnapshot;
-            if (fullSnapshot) {
-                try {
-                    extraCount = await this.markExtraTasksAsCompleted(tasks);
-                } catch (_error) {
-                    missingTaskVerificationSucceeded = false;
-                    result.failedScopes.push("completed-tasks");
-                }
-            }
-            const nativeCount = missingTaskVerificationSucceeded ? await this.markCompletedNativeTasksWithLinks(tasks) : 0;
-            result.cleanupPerformed = missingTaskVerificationSucceeded;
-            if (updatedCount > 0 || clearedNotePendingCount > 0 || deletedCount > 0 || extraCount > 0 || nativeCount > 0) {
-                this.plugin.refreshTaskView();
-            }
-            result.downloaded += updatedCount;
-            if (result.failedScopes.length > 0 || (result.colorFetchFailures?.length || 0) > 0) {
-                result.outcome = "partial";
-                this.plugin.updateStatusBar(this.plugin.t("status.partialFailure"));
-            } else {
-                this.plugin.updateStatusBar(this.plugin.t("status.connected"));
-            }
-            if (fullSnapshot) this._scheduleSyncConsistencyFollowUp();
+            const updatedCount = await this.mergeRemoteTasksIntoSettings(state);
+            await this.finishPullSync(state, updatedCount, lockHeld);
         } catch (e: any) {
             result.outcome = "failed";
             result.failedScopes.push(e?.message || String(e));
@@ -1091,6 +750,430 @@ export class TaskSyncService {
             batchPlugin.endTaskStoreBatch?.();
         }
         return result;
+    }
+
+    private createRemotePullState(result: SyncResult): RemotePullState {
+        return {
+            result,
+            tasks: [],
+            projectMap: new Map<string, any>(),
+            successfulProjects: new Set<string>(),
+            expectedProjects: new Set<string>(),
+            projectListSucceeded: false,
+            inboxSucceeded: false
+        };
+    }
+
+    /** 拉取远端清单目录并合并进 projectMap / catalog；失败时保留本地缓存并记录颜色获取失败。 */
+    private async fetchProjectSnapshot(state: RemotePullState): Promise<boolean> {
+        const { result, tasks, projectMap, successfulProjects, expectedProjects } = state;
+        let projectListSucceeded = false;
+        let projectFailureReason = "";
+        try {
+            const projectFetch = await this.fetchColorList("/project");
+            if (projectFetch.list) {
+                const list = projectFetch.list;
+                projectListSucceeded = true;
+                const previousRemoteInboxProjectId = this.plugin.settings.remoteInboxProjectId || "";
+                list.forEach(p => {
+                    const localProjectId = this.normalizeRemoteProjectId(p.id);
+                    if (!this.plugin.isNoteProjectLike(p)) expectedProjects.add(localProjectId);
+                    projectMap.set(localProjectId, {
+                        id: localProjectId,
+                        name: p.name,
+                        color: p.color,
+                        closed: p.closed,
+                        groupId: p.groupId,
+                        viewMode: p.viewMode,
+                        permission: p.permission,
+                        kind: p.kind
+                    });
+                });
+                if ((this.plugin.settings.remoteInboxProjectId || "") !== previousRemoteInboxProjectId) await this.plugin.saveSettings();
+                if (!projectMap.has("inbox")) {
+                    projectMap.set("inbox", {
+                        id: "inbox",
+                        name: INBOX_PROJECT_NAME,
+                        closed: false,
+                        groupId: null,
+                        viewMode: "list",
+                        permission: "write",
+                        kind: "TASK"
+                    });
+                }
+                if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
+                    await this.plugin.saveSettings();
+                }
+                const taskProjects = list.filter(project => !this.plugin.isNoteProjectLike(project));
+                const projectSnapshot = await this.remoteSnapshotLoader.fetchProjects(
+                    taskProjects,
+                    projectMap,
+                    projectId => this.normalizeRemoteProjectId(projectId)
+                );
+                tasks.push(...projectSnapshot.tasks);
+                projectSnapshot.successfulProjectIds.forEach(projectId => successfulProjects.add(projectId));
+                result.failedScopes.push(...projectSnapshot.failures);
+            } else {
+                projectFailureReason = projectFetch.reason;
+            }
+        } catch (e: any) {
+            projectFailureReason = e?.message || String(e);
+        }
+        if (!projectListSucceeded) {
+            // /project 偶发超时不能把本地已知的远端清单目录抹掉；先用 catalog/projects 缓存补齐，
+            // 后面的收集箱颜色补抓只会向这个 map 里追加或更新，不会触发全量目录重建丢数据。
+            this.seedProjectMapFromCachedProjects(projectMap);
+            result.failedScopes.push("projects");
+            this.addColorFetchFailure(result, "projects", "/project", projectFailureReason);
+        }
+        state.projectListSucceeded = projectListSucceeded;
+        return projectListSucceeded;
+    }
+
+    /** 拉取并合并远端标签颜色；失败记入 colorFetchFailures，不抛异常。 */
+    private async fetchTagList(state: RemotePullState): Promise<void> {
+        const { result } = state;
+        let tagFailureReason = "";
+        try {
+            const tagFetch = await this.fetchColorList("/tag");
+            if (tagFetch.list) {
+                if (typeof this.plugin.mergeRemoteTagsIntoSettings === "function"
+                    && this.plugin.mergeRemoteTagsIntoSettings(tagFetch.list)) {
+                    await this.plugin.saveSettings();
+                }
+            } else {
+                tagFailureReason = tagFetch.reason;
+            }
+        } catch (e: any) {
+            tagFailureReason = e?.message || String(e);
+        }
+        if (tagFailureReason) this.addColorFetchFailure(result, "tags", "/tag", tagFailureReason);
+    }
+
+    /** 拉取收集箱快照并把元数据并入 projectMap；单步失败不抛异常，交给上层判断是否有可用 scope。 */
+    private async fetchInboxSnapshot(state: RemotePullState): Promise<boolean> {
+        const { result, tasks, projectMap } = state;
+        let inboxSucceeded = false;
+        try {
+            const remoteInboxProjectId = this.getCachedRemoteInboxProjectId();
+            const inboxSnapshot = await this.remoteSnapshotLoader.fetchInbox(
+                remoteInboxProjectId,
+                projectMap.get("inbox"),
+                projectId => this.normalizeRemoteProjectId(projectId),
+                projectId => this.isInboxProjectId(projectId)
+            );
+            inboxSucceeded = inboxSnapshot.succeeded;
+            let inboxMetadataChanged = false;
+            if (this.cacheRemoteInboxProjectId(inboxSnapshot.discoveredInboxProjectId)) {
+                inboxMetadataChanged = true;
+            }
+            if (inboxSnapshot.project) {
+                const existingInbox = projectMap.get("inbox") || {};
+                const mergedInbox: any = {
+                    ...existingInbox,
+                    ...inboxSnapshot.project,
+                    id: "inbox",
+                    name: existingInbox.name || inboxSnapshot.project.name || INBOX_PROJECT_NAME
+                };
+                // 收集箱颜色只来自设置里的手动颜色（开放 API 不提供），云端返回的颜色一律忽略
+                delete mergedInbox.color;
+                projectMap.set("inbox", mergedInbox);
+                if (this.plugin.mergeRemoteProjectsIntoCatalog(projectMap)) {
+                    inboxMetadataChanged = true;
+                }
+            }
+            if (inboxMetadataChanged) await this.plugin.saveSettings();
+            const ids = new Set(tasks.map(task => task.id));
+            tasks.push(...inboxSnapshot.tasks.filter(task => !ids.has(task.id)));
+            if (inboxSnapshot.failure) result.failedScopes.push(inboxSnapshot.failure);
+        } catch (e) { }
+        state.inboxSucceeded = inboxSucceeded;
+        return inboxSucceeded;
+    }
+
+    /** 把远端任务快照应用到本地任务：新建 / 重复任务投影 / 冲突处理 / 字段合并，返回更新数量。 */
+    private async mergeRemoteTasksIntoSettings(state: RemotePullState): Promise<number> {
+        const { tasks } = state;
+        let updatedCount = 0;
+        for (const remote of tasks) {
+            const idx = this.plugin.settings.tasks.findIndex(t => t.didaId === remote.id);
+            if (idx === -1) {
+                if (await this.createRemoteTaskLocally(state, remote)) updatedCount++;
+                continue;
+            }
+            const local = this.plugin.settings.tasks[idx];
+            if (await this.applyRemoteTaskUpdate(state, local, remote)) updatedCount++;
+        }
+        return updatedCount;
+    }
+
+    /** 远端有、本地无：按重复任务副本规则决定新建还是并入本地重复副本。 */
+    private async createRemoteTaskLocally(state: RemotePullState, remote: any): Promise<boolean> {
+        if (this.hasPendingDelete(remote.id)) return false;
+        const proj = state.projectMap.get(remote.projectId) || { id: remote.projectId, name: remote.projectName || this.plugin.t("sync.unknownProject") };
+        const localCopyIndex = this.findLocalRepeatTaskCopyIndex(remote);
+        if (localCopyIndex === -1) {
+            await this.createTaskFromDida(remote, proj);
+        } else {
+            await this.mergeRemoteRepeatTaskIntoLocalCopy(localCopyIndex, remote, proj);
+        }
+        return true;
+    }
+
+    /** 应用单条远端任务到已有本地任务：先处理 pending 冲突，再合并字段并在有变化时落盘。 */
+    private async applyRemoteTaskUpdate(state: RemotePullState, local: any, remote: any): Promise<boolean> {
+        if (!(await this.allowRemoteMergeOverPending(state, local, remote))) return false;
+        const changed = this.mergeRemoteTaskFields(local, remote);
+        if (!changed) return false;
+        local.updatedAt = new Date().toISOString();
+        if (remote.etag) local.etag = remote.etag;
+        await this.plugin.saveSettings();
+        return true;
+    }
+
+    /** pending 冲突决策：返回 true 表示可以继续用远端覆盖本地，false 表示跳过本条（本地优先或冲突已挂起）。 */
+    private async allowRemoteMergeOverPending(state: RemotePullState, local: any, remote: any): Promise<boolean> {
+        const remoteKind = typeof remote.kind === "string" ? remote.kind.trim().toUpperCase() : "";
+        const pendingOperation = this.getPendingOperation(local);
+        if (!pendingOperation || remoteKind === "NOTE") return true;
+        const decision = resolvePendingTaskConflict(pendingOperation, remote);
+        if (decision === "local") return false;
+        if (decision === "unresolvable") {
+            const reason = this.plugin.t("sync.conflictTimestampsUncomparable");
+            await this.outbox.block(pendingOperation, reason);
+            state.result.failedScopes.push(`conflict:${remote.id}`);
+            state.result.failedDetails = [...(state.result.failedDetails || []), {
+                localTaskId: local.id,
+                didaId: local.didaId,
+                title: local.title,
+                projectName: local.projectName,
+                operation: pendingOperation.type,
+                reason,
+                attempts: pendingOperation.attempts
+            }];
+            return false;
+        }
+        await this.removeOperation(pendingOperation);
+        return true;
+    }
+
+    private mergeRemoteTaskFields(local: any, remote: any): boolean {
+        let changed = false;
+        if (this.mergeRemoteBasicFields(local, remote)) changed = true;
+        if (this.mergeRemoteStatusFields(local, remote)) changed = true;
+        if (this.mergeRemoteProjectFields(local, remote)) changed = true;
+        return changed;
+    }
+
+    /** 标题 / 内容 / 排期 / 标签 / 重复 / 优先级 / 排序等基础字段合并。 */
+    private mergeRemoteBasicFields(local: any, remote: any): boolean {
+        let changed = false;
+        if (remote.title && remote.title !== local.title) {
+            const oldTitle = local.title;
+            local.title = remote.title;
+            changed = true;
+            if (local.didaId) {
+                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { oldTitle, title: remote.title });
+            }
+        }
+        if (remote.kind === "CHECKLIST") {
+            if (remote.desc !== undefined && remote.desc !== local.desc) {
+                local.desc = remote.desc || "";
+                changed = true;
+            }
+            if (remote.content !== local.content) {
+                local.content = remote.content || "";
+                changed = true;
+            }
+        } else {
+            if (remote.content !== undefined && remote.content !== local.content) {
+                local.content = remote.content || "";
+                changed = true;
+            }
+            if (remote.desc !== undefined && remote.desc !== local.desc) {
+                local.desc = remote.desc || "";
+                changed = true;
+            }
+        }
+        const mergedSchedule = mergeRemoteTaskSchedule(local, remote);
+        if (mergedSchedule.dueDate !== local.dueDate) {
+            const oldDue = local.dueDate;
+            local.dueDate = mergedSchedule.dueDate;
+            changed = true;
+            if (local.didaId) {
+                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { oldDue, dueDate: mergedSchedule.dueDate });
+            }
+        }
+        if (mergedSchedule.startDate !== local.startDate) {
+            local.startDate = mergedSchedule.startDate;
+            changed = true;
+        }
+        if (remote.timeZone !== undefined && remote.timeZone !== local.timeZone) {
+            local.timeZone = remote.timeZone;
+            changed = true;
+        }
+        if (remote.etag !== undefined && remote.etag !== local.etag) {
+            local.etag = remote.etag;
+            changed = true;
+        }
+        if (remote.modifiedTime !== undefined && remote.modifiedTime !== local.modifiedTime) {
+            local.modifiedTime = remote.modifiedTime;
+            changed = true;
+        }
+        if (remote.isAllDay !== undefined && remote.isAllDay !== local.isAllDay) {
+            local.isAllDay = remote.isAllDay;
+            changed = true;
+        }
+        if (remote.kind !== undefined && remote.kind !== local.kind) {
+            local.kind = remote.kind;
+            changed = true;
+        }
+        if (remote.reminders !== undefined && JSON.stringify(remote.reminders) !== JSON.stringify(local.reminders)) {
+            local.reminders = remote.reminders;
+            changed = true;
+        }
+        if (remote.tags !== undefined && JSON.stringify(remote.tags) !== JSON.stringify(local.tags)) {
+            local.tags = Array.isArray(remote.tags) ? remote.tags.slice() : [];
+            changed = true;
+        }
+        if (remote.repeatFlag !== undefined && remote.repeatFlag !== local.repeatFlag) {
+            local.repeatFlag = remote.repeatFlag;
+            changed = true;
+        }
+        if (remote.priority !== undefined && remote.priority !== local.priority) {
+            local.priority = remote.priority;
+            changed = true;
+            if (local.didaId) {
+                this.projectionQueue.enqueueTask(local.didaId, local.linkPath, { refreshSchedule: true });
+            }
+        }
+        const remoteSortOrder = normalizeRemoteSortOrder(remote.sortOrder);
+        if (remoteSortOrder !== undefined && remoteSortOrder !== local.sortOrder) {
+            local.sortOrder = remoteSortOrder;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** 完成状态 / 放弃状态 / 完成时间与对外完成/取消事件。 */
+    private mergeRemoteStatusFields(local: any, remote: any): boolean {
+        let changed = false;
+        const localWasActive = (local.status ?? DIDA_TASK_STATUS_NORMAL) === DIDA_TASK_STATUS_NORMAL && !local.abandoned;
+        if (remote.status !== undefined) {
+            if (remote.status !== local.status) {
+                local.status = remote.status;
+                changed = true;
+            }
+            const remoteAbandoned = remote.status === DIDA_TASK_STATUS_ABANDONED;
+            if (remoteAbandoned !== !!local.abandoned) {
+                local.abandoned = remoteAbandoned;
+                changed = true;
+            }
+        }
+        if (remote.status === DIDA_TASK_STATUS_COMPLETED) {
+            const completed = normalizeRemoteCompletedTime(remote.completedTime);
+            const previousCompletedTime = local.completedTime || null;
+            if (completed) local.completedTime = completed;
+            else ensureTaskCompletedTime(local);
+            if ((local.completedTime || null) !== previousCompletedTime) changed = true;
+            if (localWasActive) {
+                try {
+                    (this.plugin as any).notifyRemoteTaskCompleted?.(local, completed);
+                } catch (e) { }
+            }
+        } else if (local.completedTime) {
+            local.completedTime = null;
+            changed = true;
+        }
+        if (remote.status === DIDA_TASK_STATUS_NORMAL && !localWasActive) {
+            try {
+                (this.plugin as any).emitTaskUncompletedEvent?.(local);
+            } catch (e) { }
+        }
+        return changed;
+    }
+
+    /** 所属清单元数据 / 检查项 / 父任务关系合并。 */
+    private mergeRemoteProjectFields(local: any, remote: any): boolean {
+        let changed = false;
+        if (remote.projectId !== undefined && remote.projectId !== local.projectId) {
+            local.projectId = remote.projectId;
+            changed = true;
+        }
+        if (remote.projectName !== undefined && remote.projectName !== local.projectName) {
+            local.projectName = remote.projectName;
+            changed = true;
+        }
+        if (remote.projectColor !== undefined && remote.projectColor !== local.projectColor) {
+            local.projectColor = remote.projectColor;
+            changed = true;
+        }
+        if (remote.projectClosed !== undefined && remote.projectClosed !== local.projectClosed) {
+            local.projectClosed = remote.projectClosed;
+            changed = true;
+        }
+        if (remote.projectViewMode !== undefined && remote.projectViewMode !== local.projectViewMode) {
+            local.projectViewMode = remote.projectViewMode;
+            changed = true;
+        }
+        if (remote.projectKind !== undefined && remote.projectKind !== local.projectKind) {
+            local.projectKind = remote.projectKind;
+            changed = true;
+        }
+        if (remote.projectPermission !== undefined && remote.projectPermission !== local.projectPermission) {
+            local.projectPermission = remote.projectPermission;
+            changed = true;
+        }
+        if (remote.items !== undefined && JSON.stringify(remote.items) !== JSON.stringify(local.items)) {
+            const mappedItems = remote.items.map((item: any) => {
+                const completedTime = normalizeRemoteCompletedTime(item.completedTime);
+                return completedTime ? { ...item, completedTime } : item;
+            });
+            local.items = mappedItems;
+            changed = true;
+        }
+        if (remote.parentId !== undefined && remote.parentId !== local.parentId) {
+            local.parentId = remote.parentId;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** 拉取完成后的收尾：清 pending、刷新投影、补判完成/删除一致性、刷新视图与结果汇总。 */
+    private async finishPullSync(state: RemotePullState, updatedCount: number, lockHeld: boolean): Promise<void> {
+        const { result, tasks, projectListSucceeded, inboxSucceeded, expectedProjects, successfulProjects } = state;
+        const clearedNotePendingCount = this.clearPendingOperationsForNoteItems();
+        if (clearedNotePendingCount > 0) await this.plugin.saveSettings();
+        await this.flushPendingProjections();
+
+        const fullSnapshot = projectListSucceeded
+            && inboxSucceeded
+            && Array.from(expectedProjects).every(projectId => successfulProjects.has(projectId));
+        if (lockHeld) this.syncRunCoordinator.setPhase("reconciling", this.plugin.t("phase.reconciling"));
+        if (fullSnapshot) this._refreshReverseCompletionSeenMeta(tasks);
+        const deletedCount = 0;
+        let extraCount = 0;
+        let missingTaskVerificationSucceeded = fullSnapshot;
+        if (fullSnapshot) {
+            try {
+                extraCount = await this.markExtraTasksAsCompleted(tasks);
+            } catch (_error) {
+                missingTaskVerificationSucceeded = false;
+                result.failedScopes.push("completed-tasks");
+            }
+        }
+        const nativeCount = missingTaskVerificationSucceeded ? await this.markCompletedNativeTasksWithLinks(tasks) : 0;
+        result.cleanupPerformed = missingTaskVerificationSucceeded;
+        if (updatedCount > 0 || clearedNotePendingCount > 0 || deletedCount > 0 || extraCount > 0 || nativeCount > 0) {
+            this.plugin.refreshTaskView();
+        }
+        result.downloaded += updatedCount;
+        if (result.failedScopes.length > 0 || (result.colorFetchFailures?.length || 0) > 0) {
+            result.outcome = "partial";
+            this.plugin.updateStatusBar(this.plugin.t("status.partialFailure"));
+        } else {
+            this.plugin.updateStatusBar(this.plugin.t("status.connected"));
+        }
     }
 
     async syncDeletedTasks(tasks: any[]) {
@@ -1209,7 +1292,6 @@ export class TaskSyncService {
             this.plugin.settings.tasks = this.plugin.settings.tasks.filter(task => !task.didaId || !deletedIds.has(task.didaId));
             for (const id of deletedIds) {
                 delete this.plugin.settings.reverseCompletionMeta?.[id];
-                delete this.plugin.settings.syncConsistencyMeta?.[id];
             }
             await this.plugin.saveSettings();
         }
@@ -1584,11 +1666,6 @@ export class TaskSyncService {
     dispose() {
         this.syncRunCoordinator.dispose();
         this.unifiedSyncEngine?.dispose();
-        if (this._syncConsistencyFollowUpTimer) {
-            window.clearTimeout(this._syncConsistencyFollowUpTimer);
-            this._syncConsistencyFollowUpTimer = null;
-        }
-        this._syncConsistencyFollowUpInProgress = false;
         this.isSyncing = false;
     }
 
@@ -1729,144 +1806,5 @@ export class TaskSyncService {
         });
         context?.decisionCache?.set(task.didaId, result);
         return result;
-    }
-
-    _isPluginAliveForFollowUp(): boolean {
-        return !!(this && this.plugin && this.plugin.settings && Array.isArray(this.plugin.settings.tasks));
-    }
-
-    // ==================== Sync Consistency Follow-up ====================
-
-    _scheduleSyncConsistencyFollowUp() {
-        if (this._syncConsistencyFollowUpInProgress) return;
-        const meta = this.plugin.settings && this.plugin.settings.syncConsistencyMeta;
-        if (!meta || Object.keys(meta).length === 0) return;
-        if (this._syncConsistencyFollowUpTimer) {
-            clearTimeout(this._syncConsistencyFollowUpTimer);
-            this._syncConsistencyFollowUpTimer = null;
-        }
-        const verifyBudget = { value: 20 };
-        const runPass = async () => {
-            if (!this._isPluginAliveForFollowUp()) return;
-            this._syncConsistencyFollowUpTimer = null;
-            this._syncConsistencyFollowUpInProgress = true;
-            try {
-                await this._runSyncConsistencyFollowUpPass(verifyBudget);
-            } catch (e) {
-            } finally {
-                this._syncConsistencyFollowUpInProgress = false;
-            }
-        };
-        this._syncConsistencyFollowUpTimer = window.setTimeout(runPass, 2000);
-    }
-
-    async _runSyncConsistencyFollowUpPass(verifyBudget: { value: number }): Promise<boolean> {
-        const meta = this.plugin.settings && this.plugin.settings.syncConsistencyMeta;
-        if (!meta) return false;
-        const keys = Object.keys(meta);
-        if (keys.length === 0) return false;
-        let needsRetry = false;
-        let madeChanges = false;
-        for (const didaId of keys) {
-            if (verifyBudget.value <= 0) {
-                needsRetry = true;
-                continue;
-            }
-            const record = meta[didaId];
-            if (!record || (!record.title && !record.date)) {
-                delete meta[didaId];
-                madeChanges = true;
-                continue;
-            }
-            const task = this.plugin.settings.tasks.find((t: any) => t && t.didaId === didaId);
-            if (task) {
-                verifyBudget.value--;
-                let result: RemoteTaskVerification = { kind: "uncertain" };
-                try {
-                    result = await this._verifySingleDidaTaskStatus(task.projectId, didaId);
-                } catch (e) {
-                    result = { kind: "uncertain", error: e };
-                }
-                if (result.kind === "uncertain") {
-                    needsRetry = true;
-                } else if (result.kind === "not_found") {
-                    delete meta[didaId];
-                    madeChanges = true;
-                } else {
-                    const data = result.data || {};
-                    if (record.title) {
-                        const titleSettled = await this._reconcileTitleConsistency(task, record.title, data);
-                        if (titleSettled === "settled") {
-                            delete record.title;
-                            madeChanges = true;
-                        } else {
-                            needsRetry = true;
-                        }
-                    }
-                    if (record.date) {
-                        const dateSettled = await this._reconcileDateConsistency(task, record.date, data);
-                        if (dateSettled === "settled") {
-                            delete record.date;
-                            madeChanges = true;
-                        } else {
-                            needsRetry = true;
-                        }
-                    }
-                    if (!record.title && !record.date) {
-                        delete meta[didaId];
-                        madeChanges = true;
-                    }
-                }
-            } else {
-                delete meta[didaId];
-                madeChanges = true;
-            }
-        }
-        if (madeChanges) {
-            await this.plugin.saveSettings();
-        }
-        return !needsRetry;
-    }
-
-    async _reconcileTitleConsistency(task: any, expectedTitle: string, remoteData: any): Promise<"settled" | "retry" | "uncertain"> {
-        if (!task || !expectedTitle) return "settled";
-        const localTitle = (task.title || "").trim();
-        const normalizedLocal = localTitle.replace(/\s+/g, " ");
-        const normalizedExpected = expectedTitle.replace(/\s+/g, " ");
-        if (normalizedLocal === normalizedExpected) return "settled";
-        return "retry";
-    }
-
-    async _reconcileDateConsistency(task: any, expectedDate: string, remoteData: any): Promise<"settled" | "retry" | "uncertain"> {
-        if (!task || !expectedDate) return "settled";
-        const localDue = task.dueDate || "";
-        if (localDue && localDue.includes(expectedDate)) return "settled";
-        return "retry";
-    }
-
-    _recordTitleConsistencyExpectation(didaId: string, title: string, direction: "forward" | "reverse") {
-        if (!this.plugin.settings.syncConsistencyMeta) {
-            this.plugin.settings.syncConsistencyMeta = {};
-        }
-        if (!this.plugin.settings.syncConsistencyMeta[didaId]) {
-            this.plugin.settings.syncConsistencyMeta[didaId] = {};
-        }
-        this.plugin.settings.syncConsistencyMeta[didaId].title = title;
-    }
-
-    _recordDateConsistencyExpectation(didaId: string, task: any, direction: "forward" | "reverse") {
-        if (!this.plugin.settings.syncConsistencyMeta) {
-            this.plugin.settings.syncConsistencyMeta = {};
-        }
-        if (!this.plugin.settings.syncConsistencyMeta[didaId]) {
-            this.plugin.settings.syncConsistencyMeta[didaId] = {};
-        }
-        const date = task.dueDate || task.startDate;
-        if (date) {
-            const dateMatch = date.match(/\d{4}-\d{2}-\d{2}/);
-            if (dateMatch) {
-                this.plugin.settings.syncConsistencyMeta[didaId].date = dateMatch[0];
-            }
-        }
     }
 }
