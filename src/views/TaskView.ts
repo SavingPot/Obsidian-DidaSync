@@ -71,6 +71,7 @@ export class TaskView extends ItemView {
         completedInfo: boolean;
         viewMode: string;
         taskStatusFilter: "active" | "completed";
+        anchorScope: string;
     } | null = null;
     /** 列表重建后短暂忽略程序化滚动，避免滚动补偿把右键菜单关掉。 */
     private overlayReflowGraceUntil = 0;
@@ -1559,7 +1560,8 @@ export class TaskView extends ItemView {
     }
 
     toggleCompletedTaskDetails(taskItem: HTMLElement, task: DidaTask) {
-        if (this.taskDetailsPopup?.isAnchoredTo(taskItem)) {
+        if (this.taskDetailsPopup && (this.taskDetailsPopup.isAnchoredTo(taskItem)
+            || this.isSameTaskForDetails(this.taskDetailsTask, task))) {
             this.closeTaskDetailsPopup();
             return;
         }
@@ -2255,6 +2257,8 @@ export class TaskView extends ItemView {
         if (depth > 0) taskItem.addClass("dida-task-tree-child");
         taskItem.setAttribute("data-task-id", task.id);
         taskItem.setAttribute("data-task-depth", String(depth));
+        const rowScope = container.getAttribute("data-task-row-scope") || "";
+        if (rowScope) taskItem.setAttribute("data-task-row-scope", rowScope);
         if (taskKey) {
             taskItem.setAttribute("data-task-key", taskKey);
             if (this.selectedTaskKeys.has(taskKey)) taskItem.addClass("is-task-selected");
@@ -2912,6 +2916,7 @@ export class TaskView extends ItemView {
                     allTitleEl.createEl("span", { text: allCountText });
 
                     const allTasksContainer = taskListContainer.createDiv("dida-project-tasks");
+                    allTasksContainer.setAttribute("data-task-row-scope", allTaskListsKey);
                     allTitleEl.onclick = () => this.toggleProjectCollapse(allProjectHeader, allTasksContainer, allTaskListsKey);
                     if (!this.searchQuery && !this.dateFilter && this.plugin.settings.projectCollapsedStates[allTaskListsKey]) {
                         allTasksContainer.classList.add("collapsed");
@@ -3032,6 +3037,7 @@ export class TaskView extends ItemView {
                     });
 
                     const tasksContainer = taskListContainer.createDiv("dida-project-tasks");
+                    tasksContainer.setAttribute("data-task-row-scope", "project:" + (projectInfo.id || projectName));
 
                     tasksContainer.addEventListener("dragover", (e) => {
                         e.preventDefault();
@@ -6351,6 +6357,7 @@ export class TaskView extends ItemView {
             titleEl.createSpan({ cls: "dida-date-group-count", text: countText });
 
             const tasksContainer = container.createDiv("dida-project-tasks dida-date-group-tasks");
+            tasksContainer.setAttribute("data-task-row-scope", "date:" + group.key);
             titleEl.onclick = () => this.toggleTaskDateGroupCollapse(header, tasksContainer, group.key);
             if (this.taskDateGroupCollapsed.has(group.key)) {
                 tasksContainer.classList.add("collapsed");
@@ -6551,7 +6558,8 @@ export class TaskView extends ItemView {
             tab: this.taskDetailsTab,
             completedInfo: popup.el.classList.contains("dida-completed-task-details"),
             viewMode: this.viewMode,
-            taskStatusFilter: this.taskStatusFilter
+            taskStatusFilter: this.taskStatusFilter,
+            anchorScope: popup.getAnchorElement().getAttribute("data-task-row-scope") || ""
         };
     }
 
@@ -6564,7 +6572,7 @@ export class TaskView extends ItemView {
             this.closeTaskDetailsPopup();
             return;
         }
-        const anchor = this.findTaskRowElement(parked.task);
+        const anchor = this.findTaskRowElement(parked.task, parked.anchorScope);
         if (!anchor) {
             this.closeTaskDetailsPopup();
             return;
@@ -6621,24 +6629,36 @@ export class TaskView extends ItemView {
         this.closeTaskContextMenu();
     }
 
-    /** 按任务找当前渲染出来的行/时间块/日历条目（右键菜单锚点、详情浮层恢复共用）。 */
-    findTaskRowElement(task: DidaTask | null | undefined): HTMLElement | null {
+    /** 按任务找当前渲染出来的行/时间块/日历条目（右键菜单锚点、详情浮层恢复共用）。
+     *  同一个任务可能同时出现在「所有」虚拟清单和真实清单里，恢复详情时要带 preferredScope 选回原来那一行。 */
+    findTaskRowElement(task: DidaTask | null | undefined, preferredScope: string = ""): HTMLElement | null {
         if (!task) return null;
         const host = this.containerEl?.children?.[1] as HTMLElement | null;
         if (!host) return null;
+        const pick = (candidates: HTMLElement[]): HTMLElement | null => {
+            if (!candidates.length) return null;
+            if (preferredScope) {
+                const scoped = candidates.find((el) => (el.getAttribute("data-task-row-scope") || "") === preferredScope);
+                if (scoped) return scoped;
+            }
+            return candidates[0];
+        };
         const key = getDidaTaskTreeKey(task);
         if (key) {
-            const row = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-key]"))
-                .find((el) => el.getAttribute("data-task-key") === key);
-            if (row) return row;
+            const rows = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-key]"))
+                .filter((el) => el.getAttribute("data-task-key") === key);
+            const found = pick(rows);
+            if (found) return found;
         }
         if (task.id) {
-            const row = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-id]"))
-                .find((el) => el.getAttribute("data-task-id") === task.id);
-            if (row) return row;
-            const anyEl = Array.from(host.querySelectorAll<HTMLElement>("[data-task-id]"))
-                .find((el) => el.getAttribute("data-task-id") === task.id);
-            if (anyEl) return anyEl;
+            const rows = Array.from(host.querySelectorAll<HTMLElement>(".dida-task-item[data-task-id]"))
+                .filter((el) => el.getAttribute("data-task-id") === task.id);
+            const found = pick(rows);
+            if (found) return found;
+            const anyEls = Array.from(host.querySelectorAll<HTMLElement>("[data-task-id]"))
+                .filter((el) => el.getAttribute("data-task-id") === task.id);
+            const foundAny = pick(anyEls);
+            if (foundAny) return foundAny;
         }
         return null;
     }
@@ -6719,8 +6739,19 @@ export class TaskView extends ItemView {
         return popup;
     }
 
+    private isSameTaskForDetails(a: DidaTask | null | undefined, b: DidaTask | null | undefined): boolean {
+        if (!a || !b) return false;
+        if (a === b) return true;
+        if (a.id && b.id && a.id === b.id) return true;
+        if (a.didaId && b.didaId && a.didaId === b.didaId) return true;
+        const indexA = this.resolveTaskOriginalIndex(a);
+        const indexB = this.resolveTaskOriginalIndex(b);
+        return indexA !== -1 && indexA === indexB;
+    }
+
     toggleTaskDetails(taskItem: HTMLElement, task: any, tab: string = "task-tab") {
-        if (this.taskDetailsPopup?.isAnchoredTo(taskItem)) {
+        if (this.taskDetailsPopup && (this.taskDetailsPopup.isAnchoredTo(taskItem)
+            || this.isSameTaskForDetails(this.taskDetailsTask, task))) {
             this.closeTaskDetailsPopup();
             return;
         }

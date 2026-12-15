@@ -87,6 +87,10 @@ export class TaskDetailsPopup {
         return this.anchor === anchor;
     }
 
+    getAnchorElement(): HTMLElement {
+        return this.anchor;
+    }
+
     /**
      * 列表重建后把同一浮层原位挂到新行上（不重建内容）。
      * 编辑中用它保住焦点/光标/未保存草稿；锚点行被替换时必须重新定位。
