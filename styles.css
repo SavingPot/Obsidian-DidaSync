@@ -9999,3 +9999,8 @@ body.is-mobile .dida-time-block-resize-handle::before {
     height: 16px;
     flex: 0 0 auto;
 }
+
+/* 空白网格长按可拖拽创建时间段时的「已激活」描边反馈（配合一次轻微震动） */
+.dida-time-block-time-grid.is-draft-drag-armed {
+    box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}

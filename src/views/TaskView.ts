@@ -4839,125 +4839,223 @@ export class TaskView extends ItemView {
         // 未安排任务拖入时间表由全天块的 mousedown 自绘拖拽处理（原生 HTML5 拖放
         // 期间浏览器不派发滚轮，拖拽中无法滚动），这里不再需要 dragover / drop。
 
-        // Mouse events for creating tasks
-        grid.addEventListener("mousedown", (e) => {
-            if (e.button !== 0 || (e.target as HTMLElement).closest(".dida-time-block-task")) return;
+        // 空白网格创建草稿：桌面鼠标按下即开始（拖动成时间段，单击成时间点）；
+        // 手机触摸没有连续 mousemove，改为长按约 280ms 激活后拖动创建时间段，
+        // 长按前先滑动仍交给页面滚动，轻点仍走浏览器合成的鼠标事件创建时间点草稿。
+        const draftOffsetX = 50; // Label width approx
+        let draftMode: "range" | "point" | null = null;
+        let tempTask: HTMLElement | null = null;
+        let timeLabel: HTMLElement | null = null;
+        let titleInput: HTMLElement | null = null;
+        let draftStartMins = 0;
+        let draftEndMins = TIME_GRID_STEP_MINUTES;
+        let removeDraftListeners: (() => void) | null = null;
+        let draftColumn = 0;
+        let suppressSyntheticGridMouseUntil = 0;
 
-            const rect = grid.getBoundingClientRect();
-            const height = grid.offsetHeight;
-            if (!height) return;
+        const cleanup = () => {
+            if (removeDraftListeners) {
+                const detach = removeDraftListeners;
+                removeDraftListeners = null;
+                detach();
+            }
+            if (tempTask && tempTask.parentElement) tempTask.remove();
+            tempTask = null;
+            timeLabel = null;
+            titleInput = null;
+            draftMode = null;
+            this.hideTimeDropGuides();
+        };
 
-            const startY = e.clientY;
-            const offsetX = 50; // Label width approx
-            const gridLeft = rect.left + offsetX;
-            const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
-            const snapY = (clientY: number) => rect.top + Math.round(clampMinutes(clientY - rect.top, 0, height) / stepHeight) * stepHeight;
-            // Source logic for columns: `n = e.clientX < i + (g.right - i) / 2 ? 0 : 1`
-            // It splits grid into 2 columns for creation?
+        const createDraftElement = (pointTime: boolean) => {
+            tempTask = grid.createDiv("dida-time-block-task dida-time-block-temp");
+            if (pointTime) tempTask.addClass("is-point-time-task");
+            tempTask.setCssStyles({
+                position: "absolute",
+                backgroundColor: this.getTaskColor({ priority: 0 })
+            });
+            // Column positioning
+            if (draftColumn === 0) {
+                tempTask.setCssStyles({ left: `${draftOffsetX}px`, width: `calc(50% - ${draftOffsetX / 2}px - 2.5px)` }); // Approx
+            } else {
+                tempTask.setCssStyles({ left: `calc(50% + ${draftOffsetX / 2}px + 2.5px)`, width: `calc(50% - ${draftOffsetX / 2}px - 2.5px)` });
+            }
 
-            const clickX = e.clientX;
-            const column = clickX < gridLeft + (rect.width - offsetX) / 2 ? 0 : 1;
+            const contentDiv = tempTask.createDiv("dida-time-block-task-content");
+            const cb = contentDiv.createEl("input", { type: "checkbox" });
+            cb.disabled = true;
 
-            let isDragging = false;
-            let draftMode: "range" | "point" | null = null;
-            let tempTask: HTMLElement | null = null;
-            let timeLabel: HTMLElement | null = null;
-            let titleInput: HTMLElement | null = null;
-            let draftStartMins = 0;
-            let draftEndMins = TIME_GRID_STEP_MINUTES;
-            let removeDraftListeners: (() => void) | null = null;
+            timeLabel = contentDiv.createDiv("dida-time-block-task-time");
+            titleInput = tempTask.createDiv("dida-time-block-task-title");
+            titleInput.contentEditable = "true";
+            titleInput.dataset.placeholder = this.t("taskView.timeBlockDraftPlaceholder");
+            titleInput.setCssStyles({ outline: "none" });
+        };
 
-            const cleanup = () => {
-                if (removeDraftListeners) {
-                    const detach = removeDraftListeners;
-                    removeDraftListeners = null;
-                    detach();
-                }
-                if (tempTask && tempTask.parentElement) tempTask.remove();
-                tempTask = null;
-                timeLabel = null;
-                titleInput = null;
-                draftMode = null;
-                isDragging = false;
-                this.hideTimeDropGuides();
-            };
+        const createTask = async () => {
+            if (draftMode && tempTask && titleInput) {
+                const title = titleInput.textContent?.trim();
+                if (title) {
+                    const startMins = draftStartMins;
+                    const sDate = dateAtMinutes(this.selectedDate!, startMins);
+                    const isPointDraft = draftMode === "point";
+                    const durationMins = Math.max(TIME_GRID_STEP_MINUTES, snapMinutes(draftEndMins - draftStartMins));
+                    const endMins = Math.min(startHour * 60 + 1440, startMins + durationMins);
+                    const eDate = isPointDraft ? sDate : dateAtMinutes(this.selectedDate!, endMins);
 
-            const createDraftElement = (pointTime: boolean) => {
-                tempTask = grid.createDiv("dida-time-block-task dida-time-block-temp");
-                if (pointTime) tempTask.addClass("is-point-time-task");
-                tempTask.setCssStyles({
-                    position: "absolute",
-                    backgroundColor: this.getTaskColor({ priority: 0 })
-                });
-                // Column positioning
-                if (column === 0) {
-                    tempTask.setCssStyles({ left: `${offsetX}px`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` }); // Approx
-                } else {
-                    tempTask.setCssStyles({ left: `calc(50% + ${offsetX / 2}px + 2.5px)`, width: `calc(50% - ${offsetX / 2}px - 2.5px)` });
-                }
+                    const newTask: DidaTask = {
+                        id: Date.now().toString(),
+                        title: title,
+                        content: "",
+                        desc: "",
+                        completed: false,
+                        status: 0,
+                        didaId: null,
+                        projectId: "inbox",
+                        projectName: INBOX_PROJECT_NAME,
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        items: [],
+                        startDate: isPointDraft ? null : sDate.toISOString(),
+                        dueDate: eDate.toISOString(),
+                        isAllDay: false,
+                        kind: "TEXT",
+                        priority: 0,
+                        timeZone: this.plugin.getUserTimeZone(),
+                        isFloating: false
+                    };
 
-                const contentDiv = tempTask.createDiv("dida-time-block-task-content");
-                const cb = contentDiv.createEl("input", { type: "checkbox" });
-                cb.disabled = true;
-
-                timeLabel = contentDiv.createDiv("dida-time-block-task-time");
-                titleInput = tempTask.createDiv("dida-time-block-task-title");
-                titleInput.contentEditable = "true";
-                titleInput.dataset.placeholder = this.t("taskView.timeBlockDraftPlaceholder");
-                titleInput.setCssStyles({ outline: "none" });
-            };
-
-            const createTask = async () => {
-                if (draftMode && tempTask && titleInput) {
-                    const title = titleInput.textContent?.trim();
-                    if (title) {
-                        const startMins = draftStartMins;
-                        const sDate = dateAtMinutes(this.selectedDate!, startMins);
-                        const isPointDraft = draftMode === "point";
-                        const durationMins = Math.max(TIME_GRID_STEP_MINUTES, snapMinutes(draftEndMins - draftStartMins));
-                        const endMins = Math.min(startHour * 60 + 1440, startMins + durationMins);
-                        const eDate = isPointDraft ? sDate : dateAtMinutes(this.selectedDate!, endMins);
-
-                        const newTask: DidaTask = {
-                            id: Date.now().toString(),
-                            title: title,
-                            content: "",
-                            desc: "",
-                            completed: false,
-                            status: 0,
-                            didaId: null,
-                            projectId: "inbox",
-                            projectName: INBOX_PROJECT_NAME,
-                            createdAt: new Date().toISOString(),
-                            updatedAt: new Date().toISOString(),
-                            items: [],
-                            startDate: isPointDraft ? null : sDate.toISOString(),
-                            dueDate: eDate.toISOString(),
-                            isAllDay: false,
-                            kind: "TEXT",
-                            priority: 0,
-                            timeZone: this.plugin.getUserTimeZone(),
-                            isFloating: false
-                        };
-
-                        this.plugin.settings.tasks.push(newTask);
-                        cleanup();
-                        await this.plugin.saveSettings();
-                        this.renderTaskList();
-                        if (this.plugin.settings.accessToken) {
-                            this.plugin.createTaskInDidaList(newTask).catch(console.error);
-                        }
-                    } else {
-                        cleanup();
+                    this.plugin.settings.tasks.push(newTask);
+                    cleanup();
+                    await this.plugin.saveSettings();
+                    this.renderTaskList();
+                    if (this.plugin.settings.accessToken) {
+                        this.plugin.createTaskInDidaList(newTask).catch(console.error);
                     }
                 } else {
                     cleanup();
                 }
+            } else {
+                cleanup();
+            }
+        };
+
+        const bindDraftDrag = () => {
+            if (!tempTask) return;
+            const block = tempTask;
+            const draftScrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
+            let dragState: {
+                height: number;
+                startY: number;
+                startTop: number;
+                startScrollTop: number;
+                stepHeight: number;
+                startHeight: number;
+                originStartMins: number;
+                originEndMins: number;
+            } | null = null;
+            let dragLastClientY: number | null = null;
+
+            const applyDraftMove = (clientY: number) => {
+                if (!dragState) return;
+                const { height, startY, startTop, startScrollTop, stepHeight, startHeight, originStartMins, originEndMins } = dragState;
+                const scrollDelta = draftScrollHost ? draftScrollHost.scrollTop - startScrollTop : 0;
+                const diff = clientY - startY + scrollDelta;
+                const maxTop = Math.max(0, height - startHeight);
+                let newTop = startTop + Math.round(diff / stepHeight) * stepHeight;
+                if (newTop < 0) newTop = 0;
+                if (newTop > maxTop) newTop = maxTop;
+                const deltaMinutes = Math.round(((newTop - startTop) / height) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
+                draftStartMins = originStartMins + deltaMinutes;
+                draftEndMins = originEndMins + deltaMinutes;
+                block.setCssStyles({ top: `${(newTop / height) * 100}%` });
+                if (timeLabel) {
+                    timeLabel.textContent = draftMode === "point"
+                        ? this.formatClockMinutes(draftStartMins)
+                        : `${this.formatClockMinutes(draftStartMins)} - ${this.formatClockMinutes(draftEndMins)}`;
+                }
+                const gridRect = grid.getBoundingClientRect();
+                const topY = gridRect.top + (newTop / height) * gridRect.height;
+                if (draftMode === "point") {
+                    this.updateTimeDropGuides(grid, topY, topY, draftStartMins, draftStartMins, { hideStart: false, hideEnd: true });
+                } else {
+                    const bottomY = gridRect.top + ((newTop + startHeight) / height) * gridRect.height;
+                    this.updateTimeDropGuides(grid, topY, bottomY, draftStartMins, draftEndMins);
+                }
+            };
+            const onDraftScroll = () => {
+                if (dragLastClientY !== null) applyDraftMove(dragLastClientY);
+            };
+            const endDraftDrag = () => {
+                if (draftScrollHost) draftScrollHost.removeEventListener("scroll", onDraftScroll);
+                dragLastClientY = null;
+                dragState = null;
+                block.removeClass("is-time-block-dragging");
+                this.hideTimeDropGuides();
             };
 
-            const onMouseMove = (moveE: MouseEvent) => {
+            this.attachBlockDrag(block, {
+                allow: (target, event) => {
+                    if (titleInput && (target === titleInput || titleInput.contains(target))) {
+                        if (event.type === "touchstart") return true;
+                        // 桌面端：未命名草稿整块都可拖动（点击松手后仍聚焦标题）；
+                        // 已有标题时标题区留给光标定位 / 选字，从其余区域拖动。
+                        return !titleInput.textContent?.trim();
+                    }
+                    return true;
+                },
+                down: (point) => {
+                    const parentHeight = grid.offsetHeight;
+                    if (!parentHeight) return;
+                    const isPoint = draftMode === "point";
+                    const step = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
+                    const blockHeight = isPoint
+                        ? step
+                        : Math.max(step, ((draftEndMins - draftStartMins) / 1440) * parentHeight);
+                    dragState = {
+                        height: parentHeight,
+                        startY: point.y,
+                        startTop: block.offsetTop,
+                        startScrollTop: draftScrollHost ? draftScrollHost.scrollTop : 0,
+                        stepHeight: step,
+                        startHeight: blockHeight,
+                        originStartMins: draftStartMins,
+                        originEndMins: isPoint ? draftStartMins : draftEndMins
+                    };
+                    dragLastClientY = point.y;
+                    block.addClass("is-time-block-dragging");
+                    if (draftScrollHost) draftScrollHost.addEventListener("scroll", onDraftScroll, { passive: true });
+                },
+                move: (point) => {
+                    dragLastClientY = point.y;
+                    applyDraftMove(point.y);
+                },
+                up: () => {
+                    endDraftDrag();
+                    if (tempTask && titleInput) titleInput.focus();
+                },
+                cancel: endDraftDrag
+            });
+        };
+
+        const createGridDraftGesture = (startClientX: number, startClientY: number) => {
+            const rect = grid.getBoundingClientRect();
+            const height = grid.offsetHeight;
+            if (!height) return null;
+
+            const startY = startClientY;
+            const gridLeft = rect.left + draftOffsetX;
+            const stepHeight = height / (1440 / TIME_GRID_STEP_MINUTES);
+            const snapY = (clientY: number) => rect.top + Math.round(clampMinutes(clientY - rect.top, 0, height) / stepHeight) * stepHeight;
+            // Source logic for columns: `n = e.clientX < i + (g.right - i) / 2 ? 0 : 1`
+            // It splits grid into 2 columns for creation?
+            draftColumn = startClientX < gridLeft + (rect.width - draftOffsetX) / 2 ? 0 : 1;
+
+            let isDragging = false;
+
+            const moveTo = (clientY: number) => {
                 const snappedStartY = snapY(startY);
-                const currentY = snapY(moveE.clientY);
+                const currentY = snapY(clientY);
                 const diff = currentY - startY;
 
                 if (!isDragging && Math.abs(diff) > 5) {
@@ -4991,108 +5089,7 @@ export class TaskView extends ItemView {
                 }
             };
 
-            const bindDraftDrag = () => {
-                if (!tempTask) return;
-                const block = tempTask;
-                const draftScrollHost = (this.taskListScrollHost || this.containerEl.children[1]) as HTMLElement | null;
-                let dragState: {
-                    height: number;
-                    startY: number;
-                    startTop: number;
-                    startScrollTop: number;
-                    stepHeight: number;
-                    startHeight: number;
-                    originStartMins: number;
-                    originEndMins: number;
-                } | null = null;
-                let dragLastClientY: number | null = null;
-
-                const applyDraftMove = (clientY: number) => {
-                    if (!dragState) return;
-                    const { height, startY, startTop, startScrollTop, stepHeight, startHeight, originStartMins, originEndMins } = dragState;
-                    const scrollDelta = draftScrollHost ? draftScrollHost.scrollTop - startScrollTop : 0;
-                    const diff = clientY - startY + scrollDelta;
-                    const maxTop = Math.max(0, height - startHeight);
-                    let newTop = startTop + Math.round(diff / stepHeight) * stepHeight;
-                    if (newTop < 0) newTop = 0;
-                    if (newTop > maxTop) newTop = maxTop;
-                    const deltaMinutes = Math.round(((newTop - startTop) / height) * 1440 / TIME_GRID_STEP_MINUTES) * TIME_GRID_STEP_MINUTES;
-                    draftStartMins = originStartMins + deltaMinutes;
-                    draftEndMins = originEndMins + deltaMinutes;
-                    block.setCssStyles({ top: `${(newTop / height) * 100}%` });
-                    if (timeLabel) {
-                        timeLabel.textContent = draftMode === "point"
-                            ? this.formatClockMinutes(draftStartMins)
-                            : `${this.formatClockMinutes(draftStartMins)} - ${this.formatClockMinutes(draftEndMins)}`;
-                    }
-                    const gridRect = grid.getBoundingClientRect();
-                    const topY = gridRect.top + (newTop / height) * gridRect.height;
-                    if (draftMode === "point") {
-                        this.updateTimeDropGuides(grid, topY, topY, draftStartMins, draftStartMins, { hideStart: false, hideEnd: true });
-                    } else {
-                        const bottomY = gridRect.top + ((newTop + startHeight) / height) * gridRect.height;
-                        this.updateTimeDropGuides(grid, topY, bottomY, draftStartMins, draftEndMins);
-                    }
-                };
-                const onDraftScroll = () => {
-                    if (dragLastClientY !== null) applyDraftMove(dragLastClientY);
-                };
-                const endDraftDrag = () => {
-                    if (draftScrollHost) draftScrollHost.removeEventListener("scroll", onDraftScroll);
-                    dragLastClientY = null;
-                    dragState = null;
-                    block.removeClass("is-time-block-dragging");
-                    this.hideTimeDropGuides();
-                };
-
-                this.attachBlockDrag(block, {
-                    allow: (target, event) => {
-                        if (titleInput && (target === titleInput || titleInput.contains(target))) {
-                            if (event.type === "touchstart") return true;
-                            // 桌面端：未命名草稿整块都可拖动（点击松手后仍聚焦标题）；
-                            // 已有标题时标题区留给光标定位 / 选字，从其余区域拖动。
-                            return !titleInput.textContent?.trim();
-                        }
-                        return true;
-                    },
-                    down: (point) => {
-                        const parentHeight = grid.offsetHeight;
-                        if (!parentHeight) return;
-                        const isPoint = draftMode === "point";
-                        const step = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
-                        const blockHeight = isPoint
-                            ? step
-                            : Math.max(step, ((draftEndMins - draftStartMins) / 1440) * parentHeight);
-                        dragState = {
-                            height: parentHeight,
-                            startY: point.y,
-                            startTop: block.offsetTop,
-                            startScrollTop: draftScrollHost ? draftScrollHost.scrollTop : 0,
-                            stepHeight: step,
-                            startHeight: blockHeight,
-                            originStartMins: draftStartMins,
-                            originEndMins: isPoint ? draftStartMins : draftEndMins
-                        };
-                        dragLastClientY = point.y;
-                        block.addClass("is-time-block-dragging");
-                        if (draftScrollHost) draftScrollHost.addEventListener("scroll", onDraftScroll, { passive: true });
-                    },
-                    move: (point) => {
-                        dragLastClientY = point.y;
-                        applyDraftMove(point.y);
-                    },
-                    up: () => {
-                        endDraftDrag();
-                        if (tempTask && titleInput) titleInput.focus();
-                    },
-                    cancel: endDraftDrag
-                });
-            };
-
-            const onMouseUp = () => {
-                document.removeEventListener("mousemove", onMouseMove);
-                document.removeEventListener("mouseup", onMouseUp);
-
+            const finish = () => {
                 if (!isDragging) {
                     // 单击空白网格：按点击位置吸附到一个 15 分钟时间点，创建单点任务草稿。
                     const rawSlot = Math.round((snapY(startY) - rect.top) / stepHeight);
@@ -5138,8 +5135,12 @@ export class TaskView extends ItemView {
                     if (event.button !== 0) return;
                     const target = event.target as Node | null;
                     if (tempTask && target && tempTask.contains(target)) return;
-                    const isEmptyDraft = !titleInput?.textContent?.trim();
                     const targetElement = event.target instanceof Element ? event.target : null;
+                    if (targetElement && grid.contains(targetElement) && Date.now() < suppressSyntheticGridMouseUntil) {
+                        event.stopPropagation();
+                        return;
+                    }
+                    const isEmptyDraft = !titleInput?.textContent?.trim();
                     const onBlankGrid = !!targetElement
                         && grid.contains(targetElement)
                         && !targetElement.closest(".dida-time-block-task");
@@ -5156,8 +5157,159 @@ export class TaskView extends ItemView {
                 document.addEventListener("mousedown", onOutsideMouseDown, true);
             };
 
+            return {
+                moveTo,
+                finish,
+                isDragging: () => isDragging
+            };
+        };
+
+        grid.addEventListener("mousedown", (e) => {
+            if (e.button !== 0 || (e.target as HTMLElement).closest(".dida-time-block-task")) return;
+            if (Date.now() < suppressSyntheticGridMouseUntil) return;
+            const gesture = createGridDraftGesture(e.clientX, e.clientY);
+            if (!gesture) return;
+
+            const onMouseMove = (moveE: MouseEvent) => gesture.moveTo(moveE.clientY);
+            const onMouseUp = () => {
+                document.removeEventListener("mousemove", onMouseMove);
+                document.removeEventListener("mouseup", onMouseUp);
+                gesture.finish();
+            };
             document.addEventListener("mousemove", onMouseMove);
             document.addEventListener("mouseup", onMouseUp);
+        });
+
+        let gridTouchTracking = false;
+        let gridTouchArmed = false;
+        let gridTouchStartX = 0;
+        let gridTouchStartY = 0;
+        let gridTouchLastY = 0;
+        let gridTouchTimer: number | null = null;
+        let gridTouchGesture: { moveTo: (clientY: number) => void; finish: () => void; isDragging: () => boolean } | null = null;
+
+        const touchContextMenuBlocker = (event: Event) => {
+            if (!grid.isConnected) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
+        const clearGridTouchTimer = () => {
+            if (gridTouchTimer !== null) {
+                window.clearTimeout(gridTouchTimer);
+                gridTouchTimer = null;
+            }
+        };
+        const clearGridTouchFlags = () => {
+            clearGridTouchTimer();
+            gridTouchTracking = false;
+            gridTouchArmed = false;
+            gridTouchGesture = null;
+            grid.removeClass("is-draft-drag-armed");
+            window.removeEventListener("contextmenu", touchContextMenuBlocker, true);
+        };
+        const resetGridTouchState = () => {
+            const wasTracking = gridTouchTracking;
+            clearGridTouchFlags();
+            if (wasTracking) this.endBlockGesture();
+        };
+        const activateGridTouch = () => {
+            gridTouchTimer = null;
+            if (!gridTouchTracking) return;
+            // 已有草稿时这次长按只负责收尾（有标题提交 / 无标题取消），不再同时新建。
+            if (tempTask) {
+                createTask();
+                suppressSyntheticGridMouseUntil = Date.now() + 400;
+                gridTouchArmed = true;
+                return;
+            }
+            gridTouchArmed = true;
+            gridTouchGesture = createGridDraftGesture(gridTouchStartX, gridTouchStartY);
+            if (!gridTouchGesture) {
+                gridTouchTracking = false;
+                gridTouchArmed = false;
+                this.endBlockGesture();
+                return;
+            }
+            this.touchBlockGestureAlive();
+            grid.addClass("is-draft-drag-armed");
+            try { navigator.vibrate?.(8); } catch (e) { }
+            try { window.getSelection()?.removeAllRanges(); } catch (e) { }
+            window.addEventListener("contextmenu", touchContextMenuBlocker, true);
+        };
+
+        // 长按期间吞掉系统 contextmenu / 起选，避免系统手势把手势抢走。
+        grid.addEventListener("contextmenu", (event) => {
+            if (!gridTouchTracking) return;
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        grid.addEventListener("selectstart", (event) => {
+            if (!gridTouchTracking) return;
+            event.preventDefault();
+        });
+        grid.addEventListener("touchstart", (event) => {
+            if (gridTouchTracking || event.touches.length !== 1) return;
+            const target = event.target as HTMLElement | null;
+            if (!target || target.closest(".dida-time-block-task")) return;
+            const touch = event.touches[0];
+            if (!touch) return;
+            gridTouchTracking = true;
+            gridTouchArmed = false;
+            gridTouchGesture = null;
+            this.beginBlockGesture();
+            gridTouchStartX = touch.clientX;
+            gridTouchStartY = touch.clientY;
+            gridTouchLastY = touch.clientY;
+            clearGridTouchTimer();
+            gridTouchTimer = window.setTimeout(activateGridTouch, 280);
+        }, { passive: true });
+        grid.addEventListener("touchmove", (event) => {
+            if (!gridTouchTracking) return;
+            const touch = event.touches[0];
+            if (!touch) return;
+            if (!gridTouchArmed) {
+                if (Math.abs(touch.clientX - gridTouchStartX) + Math.abs(touch.clientY - gridTouchStartY) > 10) {
+                    // 长按未生效先滑动 = 用户在滚动页面，本次不创建。
+                    resetGridTouchState();
+                }
+                return;
+            }
+            event.preventDefault();
+            this.touchBlockGestureAlive();
+            gridTouchLastY = touch.clientY;
+            gridTouchGesture?.moveTo(touch.clientY);
+        }, { passive: false });
+        grid.addEventListener("touchend", (event) => {
+            if (!gridTouchTracking) return;
+            const wasArmed = gridTouchArmed;
+            const gesture = gridTouchGesture;
+            const touch = event.changedTouches[0];
+            if (touch) gridTouchLastY = touch.clientY;
+            if (!wasArmed) {
+                // 轻点 / 滑动：交回原有合成鼠标路径（轻点会创建单点草稿）。
+                resetGridTouchState();
+                return;
+            }
+            event.preventDefault();
+            suppressSyntheticGridMouseUntil = Date.now() + 400;
+            // finish 前保持手势计数，期间排队的重建不会把手势中的旧 grid 换掉。
+            clearGridTouchFlags();
+            if (gesture) {
+                if (gesture.isDragging()) gesture.moveTo(gridTouchLastY);
+                gesture.finish();
+            }
+            this.suppressNextClickAfterDrag();
+            this.endBlockGesture();
+        }, { passive: false });
+        grid.addEventListener("touchcancel", () => {
+            if (!gridTouchTracking) return;
+            const wasArmed = gridTouchArmed;
+            const wasDragging = !!gridTouchGesture?.isDragging();
+            resetGridTouchState();
+            if (wasArmed) {
+                suppressSyntheticGridMouseUntil = Date.now() + 400;
+                if (wasDragging) cleanup();
+            }
         });
 
         // Render existing tasks
