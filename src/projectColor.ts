@@ -12,6 +12,9 @@ import { normalizeHexColor } from "./colorUtils";
 /** 滴答新建清单 / 收集箱的默认颜色；未自定义颜色的清单返回它。 */
 export const DEFAULT_PROJECT_COLOR = "#F18181";
 
+/** 收集箱颜色手动覆盖的默认值（开放 API 不提供收集箱颜色，启用显示时默认用这个色）。 */
+export const DEFAULT_INBOX_COLOR = "#7BCAD3";
+
 /** 校验并标准化 API 返回的清单颜色；非法值返回 null。 */
 export function normalizeProjectColor(value: unknown): string | null {
     return normalizeHexColor(value);

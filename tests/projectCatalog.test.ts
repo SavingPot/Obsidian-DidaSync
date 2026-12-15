@@ -96,9 +96,48 @@ async function run() {
         { id: "inbox", name: "收集箱", color: undefined, closed: undefined, viewMode: undefined, kind: undefined, permission: undefined, isLocalOnly: false }
     );
 
-    // 插件默认值：日历颜色按重要度
+    // 收集箱颜色：开放 API 不提供，只用设置里的手动颜色；目录 / 云端颜色一律不用于显示
+    const catalogBeforeInboxColor = plugin.settings.projectCatalog;
+    plugin.settings.projectCatalog = [
+        ...catalogBeforeInboxColor,
+        { id: "inbox124125", name: "收集箱", isArchived: false, isLocalOnly: false, color: "#4D8CF5" }
+    ];
+    plugin.settings.inboxColorOverride = "#22c55e";
+    plugin.settings.showInboxColor = false;
+    assert.equal(plugin.getProjectColor("inbox", "收集箱"), null, "inbox color must stay hidden until enabled");
+    assert.equal(plugin.getProjectColor("inbox124125", "收集箱"), null);
+    assert.equal(plugin.getProjectDisplayInfo("inbox").color, undefined, "synced inbox color must not be displayed");
+    plugin.settings.showInboxColor = true;
+    assert.equal(plugin.getProjectColor("inbox", "收集箱"), "#22c55e", "manual inbox color beats the synced catalog color");
+    assert.equal(plugin.getProjectDisplayInfo("inbox124125").color, "#22c55e");
+    assert.equal(plugin.getProjectColor("p1", "项目甲"), null, "override must not affect other projects");
+    plugin.settings.inboxColorOverride = "not-a-color";
+    assert.equal(plugin.getProjectColor("inbox", "收集箱"), "#7BCAD3", "invalid override falls back to the default inbox color");
+    plugin.settings.inboxColorOverride = "";
+    assert.equal(plugin.getProjectColor("inbox", "收集箱"), "#7BCAD3", "empty override uses the default inbox color #7BCAD3");
+    plugin.settings.showInboxColor = false;
+    assert.equal(plugin.getProjectColor("inbox", "收集箱"), null, "disabling hides the default inbox color too");
+    // 插件默认值：日历颜色按重要度、收集箱默认色 #7BCAD3
     const { DEFAULT_SETTINGS } = require("../src/types");
     assert.equal(DEFAULT_SETTINGS.calendarColorMode, "priority");
+    assert.equal(DEFAULT_SETTINGS.inboxColorOverride, "#7BCAD3");
+
+    // 收集箱重复条目：无色的 inbox 与带色的 inbox<userId> 必须合并成一条，颜色合并优先自定义色
+    plugin.settings.projectCatalog = [
+        { id: "inbox", name: "收集箱", isArchived: false, isLocalOnly: false },
+        { id: "inbox124125", name: "收集箱", isArchived: false, isLocalOnly: false, color: "#4D8CF5" },
+        { id: "p1", name: "项目甲", isArchived: false, isLocalOnly: false }
+    ];
+    const mergedInboxEntries = plugin.getProjectCatalog().filter((entry: any) => entry.id === "inbox");
+    assert.equal(mergedInboxEntries.length, 1, "inbox id variants must collapse into a single catalog entry");
+    assert.equal(mergedInboxEntries[0].color, "#4D8CF5");
+    // 默认色不能盖掉已合并进来的自定义色
+    plugin.settings.projectCatalog = [
+        { id: "inbox124125", name: "收集箱", isArchived: false, isLocalOnly: false, color: "#4D8CF5" },
+        { id: "inbox", name: "收集箱", isArchived: false, isLocalOnly: false, color: "#F18181" }
+    ];
+    assert.equal(plugin.getProjectCatalog().find((entry: any) => entry.id === "inbox")?.color, "#4D8CF5");
+    plugin.settings.projectCatalog = catalogBeforeInboxColor;
 
     plugin.sanitizeHiddenProjectKeys();
     assert.equal(plugin.settings.hiddenProjectKeys.includes("id:inbox"), false);

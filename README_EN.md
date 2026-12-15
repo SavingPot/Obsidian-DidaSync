@@ -68,6 +68,8 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 
 > **About tag colors**: The Dida365 / TickTick open API now returns tag colors (`GET /open/v1/tag`). DidaSync caches them by tag name during sync and prefers the real colors; tags without a color (stale cache or created locally) fall back to a stable color derived from the tag name for visual distinction. Nothing is written back to your account.
 
+> **About the inbox color**: The Dida365 / TickTick open API does not provide the inbox color (the inbox entry has no `color` field, and `POST /open/v1/preference` only returns the time zone), so **the inbox color cannot be synced and must be set manually**. To enable it: `Settings -> DidaSync -> Interface -> Show inbox color`. Once enabled, "Inbox color" uses `#7BCAD3` by default and can be changed to match Dida365 / TickTick. The color is stored locally only and is never written back to your account. Turn the toggle off to hide the marker, or press the reset button to restore the default color.
+
 ## Quick Start
 
 1. [Install and enable the plugin](#installation).

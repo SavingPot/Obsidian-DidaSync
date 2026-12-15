@@ -32,7 +32,7 @@ import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } f
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { elevateMenuAboveLayers, ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
-import { isDefaultProjectColor, normalizeProjectColor } from './projectColor';
+import { DEFAULT_INBOX_COLOR, isDefaultProjectColor, normalizeProjectColor } from './projectColor';
 import { normalizeHexColor } from './colorUtils';
 import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
@@ -729,7 +729,10 @@ export default class DidaSyncPlugin extends Plugin {
         if (!entry || typeof entry !== "object") return null;
         const name = typeof entry.name === "string" ? entry.name.trim() : "";
         if (!name) return null;
-        const id = typeof entry.id === "string" ? entry.id.trim() : "";
+        const rawId = typeof entry.id === "string" ? entry.id.trim() : "";
+        // 收集箱在远端有 inbox 与 inbox<userId> 两种 id，目录里统一收敛成 inbox，
+        // 否则同一清单会出现两条条目，无色的那条可能先被匹配到，自定义色就显示不出来。
+        const id = rawId.toLowerCase().startsWith("inbox") ? "inbox" : rawId;
         return {
             id,
             name,
@@ -743,15 +746,26 @@ export default class DidaSyncPlugin extends Plugin {
 
     normalizeProjectCatalog(catalog: any[]): ProjectCatalogEntry[] {
         const normalized: ProjectCatalogEntry[] = [];
-        const seen = new Set<string>();
+        const byKey = new Map<string, ProjectCatalogEntry>();
         (Array.isArray(catalog) ? catalog : []).forEach((entry) => {
             const normalizedEntry = this.normalizeProjectCatalogEntry(entry);
             if (!normalizedEntry) return;
             const key = normalizedEntry.id
                 ? `id:${normalizedEntry.id.toLowerCase()}`
                 : `name:${normalizedEntry.name.trim().toLowerCase()}`;
-            if (seen.has(key)) return;
-            seen.add(key);
+            const existing = byKey.get(key);
+            if (existing) {
+                // 同一清单的重复条目合并：颜色优先保留用户自定义色，默认色不能盖掉它
+                const existingColor = normalizeProjectColor(existing.color);
+                const incomingColor = normalizeProjectColor(normalizedEntry.color);
+                if (incomingColor && (!existingColor || (isDefaultProjectColor(existingColor) && !isDefaultProjectColor(incomingColor)))) {
+                    existing.color = incomingColor;
+                }
+                if (!existing.viewMode && normalizedEntry.viewMode) existing.viewMode = normalizedEntry.viewMode;
+                if (!existing.kind && normalizedEntry.kind) existing.kind = normalizedEntry.kind;
+                return;
+            }
+            byKey.set(key, normalizedEntry);
             normalized.push(normalizedEntry);
         });
         return normalized;
@@ -1039,16 +1053,30 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     /**
-     * 任务所属清单的自定义颜色。
-     * 收集箱和未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
+     * 收集箱颜色手动覆盖（仅当「启用收集箱颜色显示」开启时生效）。
+     * 滴答开放 API 不返回收集箱自定义色（`/project/inbox/data` 无 color 字段、
+     * `POST /preference` 只有 timeZone），官方 App 走的是私有用户设置通道，
+     * 所以不向云端获取，只用用户在设置里手动指定的颜色。
+     */
+    private getInboxColorOverride(projectId: string): string | null {
+        if (projectId !== "inbox" || this.settings.showInboxColor !== true) return null;
+        // 没手动选过颜色时用默认收集箱色（#7BCAD3）
+        return normalizeProjectColor(this.settings.inboxColorOverride) || DEFAULT_INBOX_COLOR;
+    }
+
+    /**
+     * 任务所属清单的自定义颜色（收集箱同样适用）。
+     * 未自定义颜色的清单（API 返回默认色 `#F18181`）返回 null，
      * 界面不画颜色条；只有用户真正设置过颜色的清单才返回 `#RRGGBB`。
+     * 收集箱颜色只来自手动设置，不读取云端任何来源。
      */
     getProjectColor(projectId: string | undefined | null, projectName: string | undefined | null): string | null {
         const id = this.normalizeProjectDisplayId(projectId);
-        if (id === "inbox") return null;
+        if (id === "inbox") return this.getInboxColorOverride(id);
         const name = typeof projectName === "string" ? projectName.trim() : "";
         const catalog = this.getProjectCatalog();
-        const matched = catalog.find((entry) => !!id && this.areSameDidaProject(entry.id, id))
+        // 仅按 id 匹配非空 id：本地任务条目的 id 为空，归一化会得到 inbox，不能让它挡住收集箱自定义色
+        const matched = catalog.find((entry) => !!entry.id && !!id && this.areSameDidaProject(entry.id, id))
             || catalog.find((entry) => !!name && entry.name === name);
         const color = normalizeProjectColor(matched?.color);
         if (!color || isDefaultProjectColor(color)) return null;
@@ -1588,13 +1616,16 @@ export default class DidaSyncPlugin extends Plugin {
 
     getProjectDisplayInfo(projectId: string, fallbackName?: string) {
         const normalizedId = this.normalizeProjectDisplayId(projectId);
-        const project = this.getProjectCatalog().find((entry) => entry?.id === normalizedId) || this.findProjectById(normalizedId);
+        const project = this.getProjectCatalog().find((entry) => !!entry?.id && this.areSameDidaProject(entry.id, normalizedId))
+            || this.findProjectById(normalizedId);
         const cached = (this.settings.projects || []).find((item) => this.areSameDidaProject(item.id, normalizedId));
         const name = project?.name || cached?.name || fallbackName || (normalizedId === "inbox" ? INBOX_PROJECT_NAME : normalizedId);
         return {
             id: normalizedId,
             name: normalizedId === "inbox" ? INBOX_PROJECT_NAME : name,
-            color: cached?.color,
+            color: normalizedId === "inbox"
+                ? (this.getInboxColorOverride(normalizedId) || undefined)
+                : (project?.color || cached?.color),
             closed: cached?.closed,
             viewMode: cached?.viewMode,
             kind: cached?.kind,

@@ -2,6 +2,7 @@ import { App, Notice, Setting } from "obsidian";
 import DidaSyncPlugin from "../../main";
 import { DEFAULT_SETTINGS } from "../../types";
 import { normalizePomodoroPresetMinutes } from "../../utils";
+import { DEFAULT_INBOX_COLOR, normalizeProjectColor } from "../../projectColor";
 import { normalizeCalendarColorMode } from "../../calendarColor";
 import { MessageKey, MessageParams } from "../../i18n";
 import { TASK_DATE_FILTER_LABEL_KEYS, TASK_DATE_FILTER_TAB_VALUES, TaskDateFilterTabValue } from "../../taskDateFilter";
@@ -104,6 +105,54 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+
+        // 收集箱颜色：开放 API 不提供（云端没有任何字段），只能手动设置；默认关闭，开启后才应用
+        let inboxColorPicker: { setValue: (value: string) => any; setDisabled: (disabled: boolean) => any } | null = null;
+        let inboxColorReset: { setDisabled: (disabled: boolean) => any } | null = null;
+        const applyInboxColorEnabledState = (enabled: boolean) => {
+            inboxColorPicker?.setDisabled(!enabled);
+            inboxColorReset?.setDisabled(!enabled);
+        };
+        new Setting(containerEl)
+            .setName(t("settings.views.inboxColorEnabled.name"))
+            .setDesc(t("settings.views.inboxColorEnabled.desc"))
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.showInboxColor === true)
+                .onChange(async value => {
+                    this.plugin.settings.showInboxColor = value;
+                    await this.plugin.saveSettings();
+                    applyInboxColorEnabledState(value);
+                    this.plugin.refreshTaskView();
+                }));
+        new Setting(containerEl)
+            .setName(t("settings.views.inboxColorOverride.name"))
+            .setDesc(t("settings.views.inboxColorOverride.desc"))
+            .addColorPicker(picker => {
+                inboxColorPicker = picker;
+                picker
+                    .setValue(normalizeProjectColor(this.plugin.settings.inboxColorOverride) || DEFAULT_INBOX_COLOR)
+                    .setDisabled(this.plugin.settings.showInboxColor !== true)
+                    .onChange(async value => {
+                        const color = normalizeProjectColor(value);
+                        if (!color) return;
+                        this.plugin.settings.inboxColorOverride = color;
+                        await this.plugin.saveSettings();
+                        this.plugin.refreshTaskView();
+                    });
+            })
+            .addExtraButton(button => {
+                inboxColorReset = button;
+                button
+                    .setIcon("rotate-ccw")
+                    .setTooltip(t("settings.views.inboxColorOverride.clear"))
+                    .setDisabled(this.plugin.settings.showInboxColor !== true)
+                    .onClick(async () => {
+                        this.plugin.settings.inboxColorOverride = "";
+                        await this.plugin.saveSettings();
+                        this.plugin.refreshTaskView();
+                        inboxColorPicker?.setValue(DEFAULT_INBOX_COLOR);
+                    });
+            });
 
         containerEl.createEl("h3", { text: t("settings.views.dateDisplayHeading") });
         new Setting(containerEl).setName(t("settings.views.relativeDateStyle.name")).setDesc(t("settings.views.relativeDateStyle.desc")).addDropdown(dropdown => dropdown

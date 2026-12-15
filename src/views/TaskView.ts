@@ -2031,7 +2031,7 @@ export class TaskView extends ItemView {
         this.composerShellSyncHandlers = shellSyncers;
     }
 
-    /** 任务行左侧的清单颜色条：只画滴答里用户真正设置过颜色的清单，收集箱 / 默认色清单不画。 */
+    /** 任务行左侧的清单颜色条：只画滴答里用户真正设置过颜色的清单（含自定义颜色的收集箱），默认色清单不画。 */
     private appendTaskProjectColorStrip(item: HTMLElement, task: DidaTask) {
         const info = this.plugin.resolveTaskProjectInfo(task);
         const color = this.plugin.getProjectColor(info.id, info.name);

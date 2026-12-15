@@ -1,3 +1,5 @@
+import { DEFAULT_INBOX_COLOR } from "./projectColor";
+
 export interface DidaSubTask {
     id: string;
     title: string;
@@ -408,6 +410,10 @@ export interface DidaSyncSettings {
     defaultShowCompletedInCalendar?: boolean;
     /** 日历视图任务颜色显示方式：按重要度 / 按清单颜色 / 按标签颜色 */
     calendarColorMode?: "priority" | "project" | "tag";
+    /** 收集箱颜色手动覆盖（开放 API 不返回收集箱自定义色）；空 = 不覆盖 */
+    inboxColorOverride?: string;
+    /** 是否显示收集箱颜色（只有开启才应用 inboxColorOverride） */
+    showInboxColor?: boolean;
     /** 打开任务详情时自动全选标题（移动端不生效） */
     autoSelectTaskTitleOnOpen?: boolean;
     /** 电脑端创建任务输入框样式：简略（矮行 + 图标）或详细（展开后显示日期/优先级/分类/标签） */
@@ -517,6 +523,8 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     defaultCalendarMode: "day",
     defaultShowCompletedInCalendar: false,
     calendarColorMode: "priority",
+    inboxColorOverride: DEFAULT_INBOX_COLOR,
+    showInboxColor: false,
     autoSelectTaskTitleOnOpen: false,
     taskComposerStyleDesktop: "compact",
     taskComposerStyleMobile: "detailed",
