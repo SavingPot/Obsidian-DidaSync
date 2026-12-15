@@ -11,7 +11,7 @@ import { setTextWithIcon } from "./utils";
 export { applyTaskPriorityClass };
 
 /**
- * 任务卡片/行共用的 DOM 渲染片段：各展示面（列表、时间线、象限、时间块）
+ * 任务卡片/行共用的 DOM 渲染片段：各展示面（列表、最近事项视图、象限、时间块）
  * 只决定布局与交互回调，不再各自复制标题解析、优先级、标签、检查项进度等渲染逻辑。
  */
 
@@ -22,7 +22,7 @@ export function clearElement(element: Element | null | undefined): void {
 
 /**
  * 渲染任务标题中的 #标签 与 [^脚注] 标记。
- * 列表行、时间线、详情等共用同一实现。
+ * 列表行、最近事项视图、详情等共用同一实现。
  */
 export function renderTaskTitleContent(container: HTMLElement, content: string): void {
     clearElement(container);

@@ -173,7 +173,7 @@ export function formatTaskRowScheduleLabel(
     return `${startLabel}–${dueLabel}`;
 }
 
-/** 日历/时间线里的小号日期标签：跨天显示「M/D–M/D」。 */
+/** 日历/最近事项视图里的小号日期标签：跨天显示「M/D–M/D」。 */
 export function formatTaskCalendarDateLabel(task: DidaTask): string {
     const span = getTaskDateSpan(task);
     if (!span) return "";

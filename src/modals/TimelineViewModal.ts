@@ -122,7 +122,7 @@ export class TimelineViewModal {
         ]);
     }
 
-    /** 时间线外壳（日期条 + 任务列表容器 + 悬浮按钮）只建一次，任务行按 key 增量协调。 */
+    /** 最近事项视图外壳（日期条 + 任务列表容器 + 悬浮按钮）只建一次，任务行按 key 增量协调。 */
     renderTimelineView() {
         if (!this.contentEl) return;
         const container = this.contentEl;
@@ -367,7 +367,7 @@ export class TimelineViewModal {
         const target = new Date(date);
         target.setHours(0, 0, 0, 0);
 
-        // 时间线视图按设计始终显示已完成任务，不受“在日历中显示已完成任务”开关影响；
+        // 最近事项视图按设计始终显示已完成任务，不受“在日历中显示已完成任务”开关影响；
         // 该开关只作用于日历（日/周/月/年）和时间段视图。
         return tasks.filter(t => {
             if (isTaskAbandoned(t)) return false;
@@ -683,7 +683,7 @@ export class TimelineViewModal {
         const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
         new AddTaskModal(this.app, (title, project, schedule) => {
             const pending = this.plugin.addTask(title, project.name, project.id, true, null, schedule);
-            // addTask 在首个 await 前同步加入任务；先绘制时间线并关窗，保存与远端创建继续后台执行
+            // addTask 在首个 await 前同步加入任务；先绘制最近事项视图并关窗，保存与远端创建继续后台执行
             this.renderTimelineView();
             void pending.catch((error: any) => {
                 new Notice(error?.message || this.plugin.t("taskView.addTaskFailed"));
