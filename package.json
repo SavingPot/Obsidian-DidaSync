@@ -1,6 +1,6 @@
 {
     "name": "obsidian-didasync",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "Sync tasks between Dida365 or TickTick and your notes, with subtask support in the time block view.",
     "main": "main.js",
     "scripts": {
