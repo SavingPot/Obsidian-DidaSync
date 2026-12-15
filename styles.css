@@ -10226,3 +10226,16 @@ body.dida-layer-open .suggestion-bg {
     opacity: 0.85;
 }
 
+/* ---- 右键菜单：清除时间安排（红）与推迟一天（黄）单独一行，推迟一天在右 ---- */
+.dida-task-context-menu .dida-task-context-quick-row.dida-task-context-schedule-actions {
+    padding-top: 0;
+}
+
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-clear-schedule {
+    color: #e5534b;
+}
+
+.dida-task-context-menu .dida-task-context-quick-row .dida-task-context-icon-btn.is-postpone-one-day {
+    color: #d4a72c;
+}
+

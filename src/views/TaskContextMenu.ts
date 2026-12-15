@@ -8,6 +8,7 @@ import { DatePickerModal } from "../modals/DatePickerModal";
 import { hasExplicitSchedule } from "../modals/datePickerSchedule";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
+import { shiftTaskScheduleDates } from "../taskSchedule";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
 import type { TaskView } from "./TaskView";
@@ -214,7 +215,12 @@ export class TaskContextMenu extends TaskMenuBase {
         this.addIconButton(row, "calendar-plus", this.t("taskContextMenu.nextWeek"), false, () => this.applyQuickDate("nextWeek"));
         this.addIconButton(row, "calendar-days", this.t("taskContextMenu.customDate"), false, () => this.openCustomDate());
         if (hasScheduledDate) {
-            this.addIconButton(row, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+            const actionRow = root.createDiv("dida-task-context-quick-row dida-task-context-schedule-actions");
+            actionRow.addEventListener("pointerenter", () => this.closeSubmenu());
+            const clearBtn = this.addIconButton(actionRow, "calendar-x", this.t("taskContextMenu.clearDate"), false, () => this.applyQuickDate("clear"));
+            clearBtn.addClass("is-clear-schedule");
+            const postponeBtn = this.addIconButton(actionRow, "square-arrow-right", this.t("taskContextMenu.postponeOneDay"), false, () => this.postponeOneDay());
+            postponeBtn.addClass("is-postpone-one-day");
         }
     }
 
@@ -342,6 +348,23 @@ export class TaskContextMenu extends TaskMenuBase {
 
         const date = this.resolveQuickDate(kind);
         await this.view.updateTaskSchedule(index, { startDate: null, dueDate: date, isAllDay: true, repeatFlag: this.task.repeatFlag || null });
+    }
+
+    /** 右键菜单：只把任务日期往后推一天，保留具体时间点；多选时逐项处理已设置时间的任务。 */
+    private async postponeOneDay(): Promise<void> {
+        if (this.view.isTaskSelectionActive()) {
+            this.close();
+            await this.view.applyScheduleToSelectedTasks((task) => shiftTaskScheduleDates(task, 1) || undefined);
+            return;
+        }
+        const index = this.resolveIndexOrNotify();
+        if (index === -1) return;
+        const task = this.view.plugin.settings.tasks[index];
+        if (!task) return;
+        const value = shiftTaskScheduleDates(task, 1);
+        if (!value) return;
+        this.close();
+        await this.view.updateTaskSchedule(index, value);
     }
 
     private openCustomDate(): void {

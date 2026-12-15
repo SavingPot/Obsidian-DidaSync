@@ -6590,7 +6590,7 @@ export class TaskView extends ItemView {
      * 批量更新选中任务的日期：一次保存 + 一次渲染，markdown 行统一一次全库扫描
      *（原来逐任务各扫一遍，约 1 秒）。resolveValue 按任务给出新值（可保留各自的重复规则）。
      */
-    async applyScheduleToSelectedTasks(resolveValue: (task: DidaTask) => TaskScheduleValue | null) {
+    async applyScheduleToSelectedTasks(resolveValue: (task: DidaTask) => TaskScheduleValue | null | undefined) {
         const targets = this.getSelectedTasksInRowOrder();
         this.exitTaskSelection();
         const updatedTasks: DidaTask[] = [];
@@ -6599,7 +6599,9 @@ export class TaskView extends ItemView {
             if (index === -1) continue;
             const current = this.plugin.settings.tasks[index];
             if (!current) continue;
-            this.applyTaskScheduleValue(current, resolveValue(current));
+            const value = resolveValue(current);
+            if (value === undefined) continue;
+            this.applyTaskScheduleValue(current, value);
             updatedTasks.push(current);
         }
         if (!updatedTasks.length) return;
