@@ -3718,6 +3718,19 @@ export class TaskView extends ItemView {
         return !dayTasks.some(candidate => candidate.id === parent.id);
     }
 
+    /** 日视图任务块上的检查项进度（如 1/3），与列表行计数样式保持一致。 */
+    private renderTimeBlockCheckItemsProgress(host: HTMLElement, task: DidaTask): HTMLElement | null {
+        const items = Array.isArray(task.items) ? task.items : [];
+        if (items.length === 0) return null;
+        const completed = items.filter((item: any) => item && item.status === 1).length;
+        const span = host.createSpan({
+            cls: "dida-subtask-count dida-task-count-base dida-task-count-sub dida-time-block-subtask-count"
+        });
+        setTextWithIcon(span, `${completed}/${items.length}`, "list-todo");
+        span.setAttribute("aria-label", this.t("taskView.checkItemsProgress", { done: completed, total: items.length }));
+        return span;
+    }
+
     private renderTimeBlockChildToggle(host: HTMLElement, task: DidaTask) {
         // 只统计当天能显示出来的子任务，避免“0/18 点开却是空的”
         const dayTasks = this.selectedDate ? this.getTimeBlockDayCandidates(this.selectedDate) : [];
@@ -4607,58 +4620,9 @@ export class TaskView extends ItemView {
                     text: `↳ ${parentLabel}`
                 });
             }
+            this.renderTimeBlockCheckItemsProgress(item, task);
             this.renderTimeBlockChildToggle(item, task);
-
-            // Edit title logic
-            titleSpan.contentEditable = "false";
-            titleSpan.setCssStyles({ outline: "none", wordBreak: "break-word", cursor: "pointer" });
-
-            let originalTitle = task.title;
-
-            titleSpan.onclick = (e) => {
-                e.stopPropagation();
-                // 本次拖拽松手后的合成 click 不进入编辑态
-                if (Date.now() < suppressDragClickUntil) return;
-                if (titleSpan.contentEditable !== "true") {
-                    titleSpan.contentEditable = "true";
-                    titleSpan.setCssStyles({ cursor: "text" });
-                    titleSpan.focus();
-                }
-            };
-
-            titleSpan.onfocus = () => { originalTitle = titleSpan.textContent; };
-            titleSpan.onblur = async () => {
-                titleSpan.contentEditable = "false";
-                titleSpan.setCssStyles({ cursor: "pointer" });
-                const newTitle = titleSpan.textContent?.trim();
-                if (newTitle && newTitle !== originalTitle) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) {
-                        const t = this.plugin.settings.tasks[idx];
-                        const oldTitle = t.title;
-                        t.title = newTitle;
-                        t.updatedAt = new Date().toISOString();
-                        await this.plugin.saveSettings();
-                        if (this.plugin.settings.accessToken && t.didaId) {
-                            this.plugin.updateTaskInDidaList(t);
-                        }
-                        if (t.didaId) {
-                            // Update native task title if linked
-                            // this.plugin.updateNativeTaskTitle(t, oldTitle, newTitle); // Need to implement this in plugin or here
-                        }
-                        this.renderTaskList({ preserveScroll: true });
-                    }
-                } else {
-                    titleSpan.textContent = originalTitle || "";
-                }
-            };
-
-            titleSpan.onkeydown = (e) => {
-                if (e.key === "Enter") {
-                    e.preventDefault();
-                    titleSpan.blur();
-                }
-            };
+            titleSpan.setCssStyles({ outline: "none", wordBreak: "break-word" });
 
             // Due Date
             const dateSpan = item.createEl("span", {
@@ -4700,15 +4664,12 @@ export class TaskView extends ItemView {
 
             item.onclick = (e) => {
                 if (Date.now() < suppressDragClickUntil) return;
-                if (e.target !== checkbox && e.target !== titleSpan) {
-                    e.stopPropagation();
-                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) {
-                        const date = task.startDate || task.dueDate || this.selectedDate;
-                        new DatePickerModal(this.app, date, async (value) => {
-                            await this.updateTaskSchedule(idx, value);
-                        }, item, this.plugin, idx, { popupClass: "dida-sidebar-date-popup" }).open();
-                    }
+                const target = e.target as HTMLElement | null;
+                if (!target) return;
+                if (target === checkbox || target.closest("input, button, .dida-task-due-date")) return;
+                e.stopPropagation();
+                if (this.resolveTaskOriginalIndex(task) !== -1) {
+                    this.toggleTaskDetails(item, task);
                 }
             };
         });
@@ -5431,6 +5392,7 @@ export class TaskView extends ItemView {
                 }
             };
 
+            this.renderTimeBlockCheckItemsProgress(content, task);
             const titleDiv = block.createDiv("dida-time-block-task-title");
             this.renderTaskTitleContent(titleDiv, task.title || "");
             const parentLabel = this.shouldShowTimeBlockParentLabel(task) ? this.getTaskParentLabel(task) : "";
@@ -5441,52 +5403,18 @@ export class TaskView extends ItemView {
                 });
             }
             this.renderTimeBlockChildToggle(block, task);
-            // 手机端标题默认不可编辑（不可长按选字），点一下才进入编辑态：
-            // contenteditable 会让系统长按优先选字，拖拽就永远抢不到手势。
-            titleDiv.contentEditable = Platform.isMobile ? "false" : "true";
-            if (Platform.isMobile) {
-                titleDiv.addEventListener("click", (e) => {
-                    e.stopPropagation();
-                    if (titleDiv.isContentEditable) return;
-                    titleDiv.contentEditable = "true";
-                    titleDiv.focus();
-                });
-            }
             titleDiv.setCssStyles({
                 outline: "none",
-                cursor: "text",
                 wordBreak: "break-word",
                 textDecoration: task.status === 2 ? "line-through" : ""
             });
-            let originalTitle = task.title;
-            titleDiv.onfocus = () => { originalTitle = titleDiv.textContent || ""; };
-            titleDiv.onblur = async () => {
-                const newTitle = titleDiv.textContent?.trim() || "";
-                if (newTitle && newTitle !== originalTitle) {
-                    const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                    if (idx !== -1) {
-                        const t = this.plugin.settings.tasks[idx];
-                        const oldTitle = t.title;
-                        t.title = newTitle;
-                        t.updatedAt = new Date().toISOString();
-                        await this.plugin.saveSettings();
-                        if (this.plugin.settings.accessToken && t.didaId) this.plugin.syncTaskToDidaListInBackground(t);
-                        if (t.didaId) {
-                            const leaves = this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE);
-                            if (leaves.length > 0 && (leaves[0].view as any).updateNativeTaskTitle) {
-                                try { await (leaves[0].view as any).updateNativeTaskTitle(t, oldTitle, newTitle); } catch (e) { }
-                            }
-                        }
-                    }
-                } else if (!newTitle) {
-                    titleDiv.textContent = originalTitle || "";
-                }
-                if (Platform.isMobile) titleDiv.contentEditable = "false";
-            };
-            titleDiv.onkeydown = (e) => {
-                if (e.key === "Enter") {
-                    e.preventDefault();
-                    titleDiv.blur();
+            block.onclick = (e) => {
+                const target = e.target as HTMLElement | null;
+                if (!target) return;
+                if (target.closest("input, button, .dida-time-block-resize-handle, .dida-time-block-task-time")) return;
+                e.stopPropagation();
+                if (this.resolveTaskOriginalIndex(task) !== -1) {
+                    this.toggleTaskDetails(block, task);
                 }
             };
 
@@ -5661,16 +5589,9 @@ export class TaskView extends ItemView {
             };
 
             this.attachBlockDrag(block, {
-                allow: (target, event) => {
+                allow: (target) => {
                     if (target === cb || target === deleteBtn || deleteBtn.contains(target)) return false;
                     if (target.closest(".dida-time-block-resize-handle")) return false;
-                    if (target === titleDiv || titleDiv.contains(target)) {
-                        // 桌面鼠标：标题区留给光标定位 / 选词；触摸：长按标题就是拖任务
-                        // （手机上图块大部分面积就是标题文字）。标题编辑态不再排除触摸：
-                        // 点按标题会进入编辑并长期保持焦点，若排除，点过标题的任务就再也拖不动；
-                        // 拖拽激活时会先失焦提交编辑（见 attachBlockDrag.activateTouch）。
-                        if (event.type !== "touchstart") return false;
-                    }
                     return true;
                 },
                 down: (point) => {

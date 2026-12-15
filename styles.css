@@ -10004,3 +10004,24 @@ body.is-mobile .dida-time-block-resize-handle::before {
 .dida-time-block-time-grid.is-draft-drag-armed {
     box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
+
+/* 日视图任务块（全天 / 带时间）上的检查项进度，复用列表行计数排版 */
+.dida-time-block-subtask-count {
+    flex: 0 0 auto;
+    margin-left: 6px;
+    font-size: 10px;
+    line-height: 1;
+    color: inherit;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.dida-time-block-subtask-count svg {
+    width: 11px;
+    height: 11px;
+    flex: 0 0 auto;
+}
+
+.dida-time-block-all-day .dida-time-block-subtask-count {
+    font-size: 11px;
+}
