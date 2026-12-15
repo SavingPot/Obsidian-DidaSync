@@ -2,6 +2,8 @@ import { calendarDayDiff, formatRelativeDayLabel, RelativeDayLabelOptions } from
 
 export const TIME_GRID_STEP_MINUTES = 15;
 export const MIN_TIME_BLOCK_MINUTES = TIME_GRID_STEP_MINUTES;
+/** 单点任务块的视觉半高（分钟）：块以时刻为中心，默认排版下总高约 45 分钟。 */
+export const POINT_TIME_BLOCK_VISUAL_HALF_MINUTES = TIME_GRID_STEP_MINUTES * 1.5;
 
 export function snapMinutes(minutes: number, mode: "nearest" | "ceil" | "floor" = "nearest"): number {
     const ratio = minutes / TIME_GRID_STEP_MINUTES;
@@ -137,9 +139,9 @@ export function getTimeGridTaskSegment(
 /**
  * 两个定时任务在时间块视图里是否会冲突（需要分列）。常规任务按有效区间
  * （只有截止时间/倒置区间走最小块）严格相交判断；单点时间任务（start == due）
- * 的渲染块是 [due - 15min, due]，其内容高度还可能向下溢出，因此还要与
- * 「起点正好等于该时刻」的非单点区间冲突，否则 22:30 的单点任务会和
- * 22:30–01:45 的跨日任务叠在同一列。
+ * 的渲染块以 due 时刻为中心（CSS translateY(-50%)），内容高度远大于 15 分钟，
+ * 因此按 `POINT_TIME_BLOCK_VISUAL_HALF_MINUTES` 上下扩展后的视觉区间参与碰撞：
+ * 相隔 15/30 分钟的单点任务会叠在一起，相隔 45 分钟（两段刚好相接）则不冲突。
  */
 export function doTimeGridTasksOverlap(a: TimeGridTaskLike, b: TimeGridTaskLike): boolean {
     const aRange = getTimeGridTaskRange(a);
@@ -149,16 +151,215 @@ export function doTimeGridTasksOverlap(a: TimeGridTaskLike, b: TimeGridTaskLike)
     const aEnd = aRange.due.getTime();
     const bStart = bRange.start.getTime();
     const bEnd = bRange.due.getTime();
-    if (aStart < bEnd && bStart < aEnd) return true;
+    const halfSpanMs = POINT_TIME_BLOCK_VISUAL_HALF_MINUTES * 60000;
     const aIsPoint = isPointTimeGridTask(a);
     const bIsPoint = isPointTimeGridTask(b);
-    if (aIsPoint && !bIsPoint) {
-        return aEnd >= bStart && aEnd <= bEnd;
+    const aVisualStart = aIsPoint ? aEnd - halfSpanMs : aStart;
+    const aVisualEnd = aIsPoint ? aEnd + halfSpanMs : aEnd;
+    const bVisualStart = bIsPoint ? bEnd - halfSpanMs : bStart;
+    const bVisualEnd = bIsPoint ? bEnd + halfSpanMs : bEnd;
+    return aVisualStart < bVisualEnd && bVisualStart < aVisualEnd;
+}
+
+
+export interface TimeGridVisualInterval {
+    start: number;
+    end: number;
+}
+
+export const TIME_GRID_COLUMN_LEFT_OFFSET_PX = 50;
+export const TIME_GRID_COLUMN_GAP_PX = 5;
+export const TIME_GRID_MIN_COLUMN_WIDTH_PX = 80;
+export const TIME_GRID_BASE_COLUMN_COUNT = 2;
+
+export interface TimeGridColumnPlacement<T = any> {
+    task: T;
+    column: number;
+    columnCount: number;
+}
+
+export interface TimeGridOverflowGroup<T = any> {
+    tasks: T[];
+    column: number;
+    columnCount: number;
+    interval: TimeGridVisualInterval;
+}
+
+export interface TimeGridColumnLayout<T = any> {
+    placements: TimeGridColumnPlacement<T>[];
+    overflowGroups: TimeGridOverflowGroup<T>[];
+    maxColumns: number;
+}
+
+export interface TimeGridColumnLayoutOptions {
+    availableWidth: number;
+    minColumnWidth?: number;
+    baseColumns?: number;
+}
+
+/** 网格当前宽度下最多能容纳多少列（至少保留基础 2 列，避免窄侧栏反而变单列）。 */
+export function getTimeGridColumnCapacity(
+    availableWidth: number,
+    options: { minColumnWidth?: number; baseColumns?: number } = {}
+): number {
+    const baseColumns = Math.max(1, Math.floor(options.baseColumns ?? TIME_GRID_BASE_COLUMN_COUNT));
+    const minColumnWidth = Math.max(1, options.minColumnWidth ?? TIME_GRID_MIN_COLUMN_WIDTH_PX);
+    if (!Number.isFinite(availableWidth) || availableWidth <= 0) return baseColumns;
+    const fit = Math.floor(
+        (availableWidth - TIME_GRID_COLUMN_LEFT_OFFSET_PX + TIME_GRID_COLUMN_GAP_PX)
+        / (minColumnWidth + TIME_GRID_COLUMN_GAP_PX)
+    );
+    return Math.max(baseColumns, fit);
+}
+
+/**
+ * 时间网格分列布局：
+ * - 按视觉区间相交关系聚类，簇内按时间贪心分列；
+ * - 普通簇仍至少按 2 列渲染（保持原有半宽卡片观感），仅在 3 列及以上时收窄；
+ * - 当簇所需列数超过容器可读列宽上限时，前 `maxColumns - 1` 列放普通任务，
+ *   剩余任务按重叠关系合并为「+N」聚合卡片放到最后一列，避免互相压叠或细到不可读。
+ */
+export function layoutTimeGridColumns<T>(
+    tasks: T[],
+    intervals: Map<T, TimeGridVisualInterval>,
+    options: TimeGridColumnLayoutOptions
+): TimeGridColumnLayout<T> {
+    const baseColumns = Math.max(1, Math.floor(options.baseColumns ?? TIME_GRID_BASE_COLUMN_COUNT));
+    const maxColumns = getTimeGridColumnCapacity(options.availableWidth, {
+        minColumnWidth: options.minColumnWidth,
+        baseColumns
+    });
+    const placements: TimeGridColumnPlacement<T>[] = [];
+    const overflowGroups: TimeGridOverflowGroup<T>[] = [];
+
+    type TimedItem = { task: T; interval: TimeGridVisualInterval; order: number };
+    const timed: TimedItem[] = tasks
+        .map((task, order) => ({
+            task,
+            interval: intervals.get(task) || { start: 0, end: 0 },
+            order
+        }))
+        .sort((a, b) => a.interval.start - b.interval.start
+            || a.interval.end - b.interval.end
+            || a.order - b.order);
+
+    const splitComponents = (items: TimedItem[]): TimedItem[][] => {
+        const components: TimedItem[][] = [];
+        let current: TimedItem[] = [];
+        let componentEnd = -Infinity;
+        for (const item of items) {
+            if (current.length > 0 && item.interval.start >= componentEnd) {
+                components.push(current);
+                current = [];
+                componentEnd = -Infinity;
+            }
+            current.push(item);
+            if (item.interval.end > componentEnd) componentEnd = item.interval.end;
+        }
+        if (current.length > 0) components.push(current);
+        return components;
+    };
+
+    const greedyAssign = (items: TimedItem[], limit: number | null) => {
+        const columnEnds: number[] = [];
+        const assignments = new Map<TimedItem, number>();
+        const overflow: TimedItem[] = [];
+        for (const item of items) {
+            let column = -1;
+            for (let i = 0; i < columnEnds.length; i++) {
+                if (item.interval.start >= columnEnds[i]) {
+                    column = i;
+                    break;
+                }
+            }
+            if (column === -1) {
+                if (limit === null || columnEnds.length < limit) {
+                    column = columnEnds.length;
+                    columnEnds.push(item.interval.end);
+                } else {
+                    overflow.push(item);
+                    continue;
+                }
+            } else {
+                columnEnds[column] = item.interval.end;
+            }
+            assignments.set(item, column);
+        }
+        return { assignments, overflow, columnsUsed: columnEnds.length };
+    };
+
+    for (const component of splitComponents(timed)) {
+        const full = greedyAssign(component, null);
+        const requiredColumns = Math.max(baseColumns, full.columnsUsed);
+        if (requiredColumns <= maxColumns) {
+            for (const item of component) {
+                placements.push({
+                    task: item.task,
+                    column: full.assignments.get(item) ?? 0,
+                    columnCount: requiredColumns
+                });
+            }
+            continue;
+        }
+
+        const regularColumns = Math.max(1, maxColumns - 1);
+        const limited = greedyAssign(component, regularColumns);
+        for (const item of component) {
+            const column = limited.assignments.get(item);
+            if (column !== undefined) {
+                placements.push({
+                    task: item.task,
+                    column,
+                    columnCount: maxColumns
+                });
+            }
+        }
+        for (const overflowComponent of splitComponents(limited.overflow)) {
+            let start = Infinity;
+            let end = -Infinity;
+            for (const item of overflowComponent) {
+                if (item.interval.start < start) start = item.interval.start;
+                if (item.interval.end > end) end = item.interval.end;
+            }
+            overflowGroups.push({
+                tasks: overflowComponent.map(item => item.task),
+                column: maxColumns - 1,
+                columnCount: maxColumns,
+                interval: { start, end }
+            });
+        }
     }
-    if (bIsPoint && !aIsPoint) {
-        return bEnd >= aStart && bEnd <= aEnd;
+
+    const placementByTask = new Map(placements.map(placement => [placement.task, placement]));
+    const orderedPlacements = tasks
+        .map(task => placementByTask.get(task))
+        .filter((placement): placement is TimeGridColumnPlacement<T> => !!placement);
+    return { placements: orderedPlacements, overflowGroups, maxColumns };
+}
+
+/**
+ * 任务块在网格坐标系里的视觉纵向区间（分钟，可超出 0~1440）。
+ * `contentHeightMinutes` 为实测块高换算的分钟数：单点块以 due 为中心上下各半高；
+ * 区间块从 start 向下渲染，短区间会因 `min-height: max-content` 向下溢出。
+ */
+export function getTimeGridTaskVisualInterval(
+    task: TimeGridTaskLike,
+    gridDate: Date,
+    startHour: number,
+    contentHeightMinutes: number
+): TimeGridVisualInterval | null {
+    const segment = getTimeGridTaskSegment(task, gridDate, startHour);
+    if (!segment) return null;
+    const measured = Number.isFinite(contentHeightMinutes) ? Math.max(0, contentHeightMinutes) : 0;
+    const height = Math.max(segment.end - segment.start, measured);
+    if (isPointTimeGridTask(task)) {
+        const range = getTimeGridTaskRange(task);
+        if (!range) return null;
+        const windowStartMs = getTimeGridRange(gridDate, startHour).start.getTime();
+        const center = (range.due.getTime() - windowStartMs) / 60000;
+        return { start: center - height / 2, end: center + height / 2 };
     }
-    return false;
+    return { start: segment.start, end: segment.start + height };
 }
 
 /**

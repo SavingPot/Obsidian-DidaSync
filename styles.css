@@ -10143,3 +10143,86 @@ body.dida-layer-open .suggestion-bg {
     display: flex;
     flex-direction: column;
 }
+
+/* ---- 日视图整块拖动：原任务块留在原位，额外显示半透明落点预览（实时重算目标列） ---- */
+.dida-time-block-task.dida-time-block-drag-preview {
+    opacity: 0.55;
+    pointer-events: none;
+    z-index: 30;
+    transition: none;
+    box-shadow: 0 2px 10px rgb(0 0 0 / 15%);
+}
+
+.dida-time-block-task.dida-time-block-drag-preview * {
+    pointer-events: none !important;
+}
+
+/* ---- 日视图整块拖动原位占位：原块跟手移动后，在起始位置保留半透明任务块 ---- */
+.dida-time-block-task.dida-time-block-origin-placeholder {
+    opacity: 0.4;
+    pointer-events: none;
+    z-index: 5;
+    transition: none;
+    box-shadow: none;
+}
+
+.dida-time-block-task.dida-time-block-origin-placeholder * {
+    pointer-events: none !important;
+}
+
+/* ---- 日视图整块拖动原位占位：只保留虚线框表示原位置 ---- */
+.dida-time-block-task.dida-time-block-origin-placeholder {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 1.5px dashed var(--text-faint, var(--text-muted));
+    opacity: 1;
+    padding: 0;
+    min-height: 0;
+    pointer-events: none;
+    z-index: 5;
+    transition: none;
+    box-shadow: none;
+}
+
+/* ---- 日视图整块拖动：原位置与落点都只用空心虚线框表示 ---- */
+.dida-time-block-task.dida-time-block-origin-placeholder {
+    border: 2.5px dashed var(--text-faint, var(--text-muted));
+    box-sizing: border-box;
+}
+
+.dida-time-block-task.dida-time-block-drag-preview {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 2.5px dashed var(--color-blue, #3b82f6);
+    opacity: 1;
+    padding: 0;
+    min-height: 0;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 30;
+    transition: none;
+    box-shadow: none;
+}
+
+.dida-time-block-task.dida-time-block-drag-preview * {
+    pointer-events: none !important;
+}
+
+/* 落点预览要压过悬停原块（:hover z-index 50），避免同列时被挡住 */
+.dida-time-block-task.dida-time-block-drag-preview {
+    z-index: 60;
+}
+
+/* ---- 日视图重叠簇溢出聚合卡片（超过最小可读列宽上限的任务收纳于此） ---- */
+.dida-time-block-task.dida-time-block-overflow-card {
+    cursor: pointer;
+}
+
+.dida-time-block-task.dida-time-block-overflow-card .dida-time-block-overflow-count {
+    font-weight: 600;
+}
+
+.dida-time-block-task.dida-time-block-overflow-card .dida-time-block-overflow-title {
+    opacity: 0.85;
+}
+
