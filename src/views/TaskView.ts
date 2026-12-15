@@ -5138,7 +5138,14 @@ export class TaskView extends ItemView {
                     if (event.button !== 0) return;
                     const target = event.target as Node | null;
                     if (tempTask && target && tempTask.contains(target)) return;
+                    const isEmptyDraft = !titleInput?.textContent?.trim();
+                    const targetElement = event.target instanceof Element ? event.target : null;
+                    const onBlankGrid = !!targetElement
+                        && grid.contains(targetElement)
+                        && !targetElement.closest(".dida-time-block-task");
                     createTask();
+                    // 未命名草稿被点空白取消时，不再让这次 mousedown 冒泡到网格触发新建草稿。
+                    if (isEmptyDraft && onBlankGrid) event.stopPropagation();
                 };
                 const detach = () => {
                     titleInput?.removeEventListener("keydown", onKeyDown);
