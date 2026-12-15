@@ -56,6 +56,26 @@ export function getTimeGridRange(gridDate: Date, startHour: number): { start: Da
     return { start, end };
 }
 
+export interface TimeGridNowIndicator {
+    /** 当前时间线在网格内的纵向百分比位置（0~100）。 */
+    topPercent: number;
+    /** 当前时刻文案（HH:mm，本地 24 小时制）。 */
+    timeLabel: string;
+}
+
+/** 当前时间线在指定逻辑日网格中的位置与时刻文案；不在该网格的时间窗口内时返回 null。 */
+export function getTimeGridNowIndicator(
+    gridDate: Date,
+    startHour: number,
+    now: Date = new Date()
+): TimeGridNowIndicator | null {
+    const gridRange = getTimeGridRange(gridDate, startHour);
+    if (now.getTime() < gridRange.start.getTime() || now.getTime() >= gridRange.end.getTime()) return null;
+    const topPercent = ((now.getTime() - gridRange.start.getTime()) / (gridRange.end.getTime() - gridRange.start.getTime())) * 100;
+    const timeLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    return { topPercent, timeLabel };
+}
+
 export function getTimeGridDay(date: Date, startHour: number): Date {
     const gridDay = new Date(date);
     if (gridDay.getHours() < startHour) gridDay.setDate(gridDay.getDate() - 1);

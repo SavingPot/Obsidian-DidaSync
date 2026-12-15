@@ -10483,6 +10483,50 @@ body.dida-layer-open .suggestion-bg {
     font-size: 9px;
 }
 
+/* 日/周视图当前时间线：同一套全宽红线 + 左侧当前时刻胶囊；周视图线覆盖整个周网格（跨刻度与 7 天列）。
+   胶囊层级需高于整点刻度文字（.dida-time-block-hour-label 的 z-index 为 20）。 */
+.dida-week-time-body {
+    position: relative;
+}
+
+.dida-time-block-now-line {
+    z-index: 26;
+}
+
+.dida-time-block-now-label {
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    padding: 1px 4px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 15%, transparent);
+    color: var(--color-red, #e5534b);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.dida-time-block-now-label::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 4px solid color-mix(in srgb, var(--color-red, #e5534b) 15%, transparent);
+}
+
 /* 日历「显示方式」：工具栏入口 + 仿官方浮层（当前模式 / 说明 / 清单与标签图例）。
    任务底色由 calendarColor.ts 按清单或标签颜色淡化后的内联 backgroundColor 提供；
    这里只负责面板布局与控件样式。Obsidian 全局 button 样式优先级高于单类，按钮规则用复合选择器提权。 */
@@ -10716,6 +10760,139 @@ body.dida-layer-open .suggestion-bg {
         align-self: flex-start;
         justify-content: flex-start;
     }
+}
+
+/* ---- 日/周视图当前时间指示器：左侧当前时刻胶囊 + 网格左边界红点 + 向右红线（对齐官方滴答）。
+   胶囊用不透明浅红底且位于网格刻度栏内，红线从红点向右铺开，不再穿过数字。 ---- */
+.dida-time-block-now-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    margin-left: 0;
+    background: transparent;
+    z-index: 26;
+    pointer-events: none;
+}
+
+.dida-time-block-now-bar {
+    position: absolute;
+    left: 50px;
+    right: 0;
+    top: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--color-red, #e5534b);
+    transform: translateY(-50%);
+}
+
+.dida-time-block-now-dot {
+    position: absolute;
+    left: 50px;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--color-red, #e5534b);
+    box-shadow: 0 0 0 2px var(--background-primary);
+    transform: translate(-50%, -50%);
+}
+
+.dida-time-block-now-line .dida-time-block-now-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 18px;
+    min-width: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 15%, var(--background-primary));
+    color: var(--color-red, #e5534b);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.dida-time-block-now-line .dida-time-block-now-label::after {
+    content: none;
+    display: none;
+}
+
+.dida-week-time-body .dida-time-block-now-bar,
+.dida-week-time-body .dida-time-block-now-dot {
+    left: var(--dida-week-time-gutter-width, 44px);
+}
+
+.dida-week-time-body .dida-time-block-now-line .dida-time-block-now-label {
+    left: 2px;
+    width: calc(var(--dida-week-time-gutter-width, 44px) - 10px);
+    height: 16px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 14px;
+}
+
+/* ---- 日视图时间块向上拖回「未设置时间」区域：松手取消时间设置 ---- */
+.dida-time-block-task.is-time-block-cancel-target {
+    opacity: 0.35;
+}
+
+.dida-time-block-task.is-block-drag-cancel-hidden {
+    visibility: hidden;
+}
+
+.dida-time-block-cancel-drop-hint {
+    position: fixed;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border: 1.5px dashed var(--color-red, #e5534b);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-red, #e5534b) 10%, var(--background-primary));
+    color: var(--color-red, #e5534b);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    pointer-events: none;
+    z-index: 940;
+}
+
+.dida-time-block-cancel-drop-hint.is-visible {
+    display: flex;
+}
+
+
+/* ---- 取消时间提示跟随指针：气泡由 JS 按 clientX/clientY 定位并夹在视口内 ---- */
+.dida-time-block-cancel-drop-hint {
+    width: auto;
+    height: auto;
+    max-width: calc(100vw - 16px);
+    padding: 5px 10px;
+    white-space: nowrap;
+    border-radius: 8px;
+}
+
+/* 增大“松手取消时间设置”提示，避免跟随指针时显得过小、不易识别。 */
+.dida-time-block-cancel-drop-hint {
+    gap: 6px;
+    padding: 9px 14px;
+    border-width: 2px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
 }
 
 /* 月/周视图任务 chip 与跨天长条：比默认 400 略重一点（450），

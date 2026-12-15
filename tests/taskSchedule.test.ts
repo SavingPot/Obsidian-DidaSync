@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
     clearTaskSchedule,
+    createAllDayScheduleValueFromTimedTask,
     createTaskScheduleState,
     getScheduleTimeOptions,
     setTaskScheduleAllDay,
@@ -246,5 +247,50 @@ assert.equal(postponedAllDay.dueDate?.getMonth(), 6);
 
 // 没有设置时间的任务不产生改动
 assert.equal(shiftTaskScheduleDates({ dueDate: null, startDate: null }, 1), null);
+
+// 拖回未设置时间区域：单日时间段转成目标日单一日期全天，清空具体时刻并保留重复规则
+const cancelSingleDay = createAllDayScheduleValueFromTimedTask({
+    startDate: new Date(2026, 5, 26, 9, 30),
+    dueDate: new Date(2026, 5, 26, 10, 45),
+    isAllDay: false,
+    repeatFlag: "RRULE:FREQ=WEEKLY"
+}, new Date(2026, 5, 26, 14, 0));
+assert.equal(cancelSingleDay.startDate, null);
+assert.equal(cancelSingleDay.dueDate?.getFullYear(), 2026);
+assert.equal(cancelSingleDay.dueDate?.getMonth(), 5);
+assert.equal(cancelSingleDay.dueDate?.getDate(), 26);
+assert.equal(cancelSingleDay.dueDate?.getHours(), 0);
+assert.equal(cancelSingleDay.dueDate?.getMinutes(), 0);
+assert.equal(cancelSingleDay.isAllDay, true);
+assert.equal(cancelSingleDay.repeatFlag, "RRULE:FREQ=WEEKLY");
+
+// 单点时间同样转成目标日单一日期全天
+const cancelPoint = createAllDayScheduleValueFromTimedTask({
+    dueDate: new Date(2026, 5, 26, 15, 15),
+    isAllDay: false
+}, new Date(2026, 5, 26, 8, 0));
+assert.equal(cancelPoint.startDate, null);
+assert.equal(cancelPoint.dueDate?.getHours(), 0);
+assert.equal(cancelPoint.isAllDay, true);
+
+// 多天时间段：落在范围内保留原日期跨度（起止都归零成全天），不在范围内则落到目标日
+const cancelCrossDay = createAllDayScheduleValueFromTimedTask({
+    startDate: new Date(2026, 5, 20, 22, 0),
+    dueDate: new Date(2026, 5, 22, 2, 0),
+    isAllDay: false
+}, new Date(2026, 5, 21, 12, 0));
+assert.equal(cancelCrossDay.startDate?.getDate(), 20);
+assert.equal(cancelCrossDay.startDate?.getHours(), 0);
+assert.equal(cancelCrossDay.dueDate?.getDate(), 22);
+assert.equal(cancelCrossDay.dueDate?.getHours(), 0);
+assert.equal(cancelCrossDay.isAllDay, true);
+const cancelOutsideRange = createAllDayScheduleValueFromTimedTask({
+    startDate: new Date(2026, 5, 20, 22, 0),
+    dueDate: new Date(2026, 5, 22, 2, 0),
+    isAllDay: false
+}, new Date(2026, 5, 25, 12, 0));
+assert.equal(cancelOutsideRange.startDate, null);
+assert.equal(cancelOutsideRange.dueDate?.getDate(), 25);
+assert.equal(cancelOutsideRange.dueDate?.getHours(), 0);
 
 console.log("Task schedule tests passed");

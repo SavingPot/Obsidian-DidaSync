@@ -5,7 +5,7 @@ import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
 import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
 import { CompactRepeatSettings } from '../modals/CompactRepeatSettings';
-import { TaskScheduleValue } from '../taskSchedule';
+import { TaskScheduleValue, createAllDayScheduleValueFromTimedTask } from '../taskSchedule';
 import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
@@ -24,7 +24,7 @@ import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
-import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES, TimeGridColumnLayoutOptions } from '../timeGrid';
+import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridNowIndicator, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES, TimeGridColumnLayoutOptions } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, elevateMenuAboveLayers, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
 import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
@@ -4598,7 +4598,6 @@ export class TaskView extends ItemView {
             if (key === todayKey) column.addClass("is-today");
             if (key === selectedKey) column.addClass("is-selected");
             this.renderTimeGridHourRows(column, startHour, { showLabels: false, showLines: true });
-            this.renderTimeGridNowLine(column, date, startHour);
 
             const tasks = timedByDay.get(key) || [];
             const blocksByTask = new Map<any, HTMLElement>();
@@ -4620,6 +4619,12 @@ export class TaskView extends ItemView {
                 });
             }
         });
+        // 当前时间线覆盖整个周网格（跨刻度与 7 天时间列），与日视图一致；
+        // 仅在当前逻辑日落在所展示的这一周内时渲染。
+        const logicalNowDate = getTimeGridDay(new Date(), startHour);
+        const logicalNowKey = getCalendarDateKey(logicalNowDate);
+        const nowColumnDate = weekDays.find(date => getCalendarDateKey(date) === logicalNowKey);
+        if (nowColumnDate) this.renderTimeGridNowLine(body, nowColumnDate, startHour);
     }
 
     renderCalendarMonthView(container: HTMLElement) {
@@ -5377,6 +5382,54 @@ export class TaskView extends ItemView {
         return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
     }
 
+    /** 已设置时间的任务拖到时间网格上方的「未设置时间」区域即取消时间设置。 */
+    private isTimeBlockCancelDropPoint(grid: HTMLElement | null, clientX: number, clientY: number): boolean {
+        if (!grid) return false;
+        const rect = grid.getBoundingClientRect();
+        if (rect.width <= 0) return false;
+        const toleranceX = Math.min(24, rect.width * 0.1);
+        return clientY <= rect.top
+            && clientX >= rect.left - toleranceX
+            && clientX <= rect.right + toleranceX;
+    }
+
+    /** 时间网格上方的取消时间落点提示：松手后任务转为全天（未设置时间）。 */
+    private createTimeBlockCancelDropHint(): HTMLElement {
+        const hint = document.body.createDiv("dida-time-block-cancel-drop-hint");
+        hint.createSpan({
+            cls: "dida-time-block-cancel-drop-hint-text",
+            text: this.t("taskView.timeBlockCancelTimeHint")
+        });
+        return hint;
+    }
+
+    /** 让取消提示贴着指针移动（优先显示在指针右上方，贴近视口边缘时自动翻转并夹在视口内）。 */
+    private positionTimeBlockCancelDropHint(hint: HTMLElement, clientX: number, clientY: number): void {
+        hint.addClass("is-visible");
+        const margin = 8;
+        const gap = 14;
+        const viewportWidth = (typeof window !== "undefined" && window.innerWidth) || 0;
+        const viewportHeight = (typeof window !== "undefined" && window.innerHeight) || 0;
+        const hintWidth = hint.offsetWidth || 210;
+        const hintHeight = hint.offsetHeight || 42;
+        let left = clientX + gap;
+        if (viewportWidth > 0 && left + hintWidth > viewportWidth - margin) {
+            left = clientX - gap - hintWidth;
+        }
+        left = viewportWidth > 0
+            ? Math.min(Math.max(margin, left), Math.max(margin, viewportWidth - margin - hintWidth))
+            : Math.max(margin, left);
+        let top = clientY - gap - hintHeight;
+        if (top < margin) top = clientY + gap;
+        top = viewportHeight > 0
+            ? Math.min(Math.max(margin, top), Math.max(margin, viewportHeight - margin - hintHeight))
+            : Math.max(margin, top);
+        hint.setCssStyles({
+            left: `${Math.round(left)}px`,
+            top: `${Math.round(top)}px`
+        });
+    }
+
     async handleTaskTimeRescheduling(taskId: string, newStartDate: Date, newEndDate: Date) {
         const idx = this.plugin.settings.tasks.findIndex(t => t.id === taskId || t.didaId === taskId);
         if (idx === -1) return;
@@ -5407,6 +5460,15 @@ export class TaskView extends ItemView {
         }
     }
 
+    /** 把时间任务拖回未设置时间区域：转成全天（保留日期与重复规则），走统一的排期更新链路。 */
+    async handleTaskTimeCancel(taskId: string): Promise<void> {
+        const idx = this.plugin.settings.tasks.findIndex(t => t.id === taskId || (!!t.didaId && t.didaId === taskId));
+        if (idx === -1) return;
+        const task = this.plugin.settings.tasks[idx];
+        const value = createAllDayScheduleValueFromTimedTask(task, this.selectedDate || new Date());
+        await this.updateTaskSchedule(idx, value);
+    }
+
     /** 渲染 24 小时时间刻度行（日视图与周视图共用）。 */
     private renderTimeGridHourRows(
         container: HTMLElement,
@@ -5430,14 +5492,18 @@ export class TaskView extends ItemView {
         }
     }
 
-    /** 渲染当前时间指示线（日视图与周视图按日期共用）。 */
+    /** 渲染当前时间指示器（日视图与周视图按日期共用）：左侧当前时刻胶囊 + 网格左边界红点 + 向右红线。 */
     private renderTimeGridNowLine(grid: HTMLElement, date: Date, startHour: number): HTMLElement | null {
-        const now = new Date();
-        const gridRange = getTimeGridRange(date, startHour);
-        if (now.getTime() < gridRange.start.getTime() || now.getTime() >= gridRange.end.getTime()) return null;
-        const topPercent = ((now.getTime() - gridRange.start.getTime()) / (gridRange.end.getTime() - gridRange.start.getTime())) * 100;
+        const indicator = getTimeGridNowIndicator(date, startHour);
+        if (!indicator) return null;
         const line = grid.createDiv("dida-time-block-now-line");
-        line.setCssStyles({ top: topPercent + "%" });
+        line.setCssStyles({ top: indicator.topPercent + "%" });
+        line.createDiv("dida-time-block-now-bar");
+        line.createDiv("dida-time-block-now-dot");
+        line.createSpan({
+            cls: "dida-time-block-now-label",
+            text: indicator.timeLabel
+        });
         return line;
     }
 
@@ -6307,6 +6373,8 @@ export class TaskView extends ItemView {
                 deltaMinutes: number;
             } | null = null;
             let dragLastClientY: number | null = null;
+            let dragLastClientX: number | null = null;
+            let dragCancelHint: HTMLElement | null = null;
             const dragScrollHost = (this.containerEl.children[1]) as HTMLElement | null;
             const dragGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
             let dragPreview: HTMLElement | null = null;
@@ -6315,6 +6383,24 @@ export class TaskView extends ItemView {
             const originalBlockTop = block.style.top;
             const originalBlockHeight = block.style.height;
             const originalLabelText = timeLabel.textContent || "";
+            const hideCancelDropHint = () => {
+                if (dragCancelHint) {
+                    dragCancelHint.remove();
+                    dragCancelHint = null;
+                }
+                block.removeClass("is-time-block-cancel-target");
+                if (dragPreview) dragPreview.classList.remove("is-block-drag-cancel-hidden");
+                if (originPlaceholder) originPlaceholder.classList.remove("is-block-drag-cancel-hidden");
+            };
+            const showCancelDropHint = (clientX: number, clientY: number) => {
+                if (!dragGrid) return;
+                block.addClass("is-time-block-cancel-target");
+                if (dragPreview) dragPreview.classList.add("is-block-drag-cancel-hidden");
+                if (originPlaceholder) originPlaceholder.classList.add("is-block-drag-cancel-hidden");
+                if (!dragCancelHint) dragCancelHint = this.createTimeBlockCancelDropHint();
+                this.positionTimeBlockCancelDropHint(dragCancelHint, clientX, clientY);
+                this.hideTimeDropGuides();
+            };
             const prepareFrameClone = (clone: HTMLElement, extraClass: string) => {
                 clone.classList.remove("is-time-block-dragging", "is-block-drag-armed", "dida-time-block-drag-preview", "dida-time-block-origin-placeholder", "is-completed");
                 clone.classList.add(extraClass);
@@ -6347,8 +6433,15 @@ export class TaskView extends ItemView {
                 return dragPreview;
             };
 
-            const applyBlockMove = (clientY: number) => {
+            const applyBlockMove = (clientX: number, clientY: number) => {
                 if (!dragState) return;
+                if (this.isTimeBlockCancelDropPoint(dragGrid, clientX, clientY)) {
+                    // 进入「未设置时间」区域：停止落点预览与辅助线，提示跟随指针并提示松手即可取消时间
+                    dragState.deltaMinutes = 0;
+                    showCancelDropHint(clientX, clientY);
+                    return;
+                }
+                if (dragCancelHint || block.hasClass("is-time-block-cancel-target")) hideCancelDropHint();
                 const { height, startY, startTop, startScrollTop, stepHeight, startHeight } = dragState;
                 const scrollDelta = dragScrollHost ? dragScrollHost.scrollTop - startScrollTop : 0;
                 const diff = clientY - startY + scrollDelta;
@@ -6502,11 +6595,13 @@ export class TaskView extends ItemView {
             };
             const onDragScroll = () => {
                 if (dragLastClientY === null) return;
-                applyBlockMove(dragLastClientY);
+                applyBlockMove(dragLastClientX ?? 0, dragLastClientY);
             };
             const endBlockDrag = () => {
                 if (dragScrollHost) dragScrollHost.removeEventListener("scroll", onDragScroll);
+                hideCancelDropHint();
                 dragLastClientY = null;
+                dragLastClientX = null;
                 dragState = null;
                 if (dragPreview && dragPreview.parentElement) {
                     dragPreview.parentElement.removeChild(dragPreview);
@@ -6547,20 +6642,28 @@ export class TaskView extends ItemView {
                         deltaMinutes: 0
                     };
                     dragLastClientY = point.y;
+                    dragLastClientX = point.x;
                     block.addClass("is-time-block-dragging");
                     block.setCssStyles({ height: `${startHeight / height * 100}%` });
                     if (dragScrollHost) dragScrollHost.addEventListener("scroll", onDragScroll, { passive: true });
                 },
                 move: (point) => {
                     dragLastClientY = point.y;
-                    applyBlockMove(point.y);
+                    dragLastClientX = point.x;
+                    applyBlockMove(point.x, point.y);
                 },
-                up: async (_point, dragged) => {
+                up: async (point, dragged) => {
                     const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                     const deltaMinutes = dragState ? dragState.deltaMinutes : 0;
+                    const cancelTimeTarget = dragged && this.isTimeBlockCancelDropPoint(dragGrid, point.x, point.y);
                     endBlockDrag();
                     // 没真正拖动过（纯点击）不落定，避免无谓的保存 + 重建列表
-                    if (!dragged || !parentHeight || !deltaMinutes) return;
+                    if (!dragged) return;
+                    if (cancelTimeTarget) {
+                        await this.handleTaskTimeCancel(task.id);
+                        return;
+                    }
+                    if (!parentHeight || !deltaMinutes) return;
                     // 拖动整块：多天任务整体平移，保持时长与跨天关系。
                     // 增量取拖动预览阶段按真实区间算出的 delta，而不是 block.offsetTop：
                     // 跨逻辑日被裁剪的任务预览块顶部会贴住网格顶/底，不能反推位移。
