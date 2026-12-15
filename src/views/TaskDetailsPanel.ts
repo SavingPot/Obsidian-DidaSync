@@ -166,9 +166,6 @@ export type TaskDetailsPanelOptions = {
     onRequestClose?: () => void;
     /** 手机端右下角「⋯」入口：打开任务右键菜单（宿主负责）。 */
     onMoreActions?: (event: MouseEvent) => void;
-    /** 面板里的原生菜单（优先级 / 清单）开闭通知：宿主据此在菜单打开期间暂缓列表重建。 */
-    onMenuOpen?: () => void;
-    onMenuClose?: () => void;
 };
 
 function priorityLabel(plugin: DidaSyncPlugin, priority: number): string {
@@ -579,12 +576,8 @@ export class TaskDetailsPanel {
         }
     }
 
-    /** 原生菜单开关时通知宿主（TaskView 在菜单打开期间暂停列表重建，关闭后合并刷新）。 */
     private showPanelMenu(anchor: HTMLElement, build: (menu: Menu) => void) {
-        showToggleMenu(anchor, build, (open) => {
-            if (open) this.options.onMenuOpen?.();
-            else this.options.onMenuClose?.();
-        });
+        showToggleMenu(anchor, build);
     }
 
     private openPriorityMenu(anchor: HTMLElement) {

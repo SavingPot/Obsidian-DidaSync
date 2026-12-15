@@ -38,6 +38,7 @@ import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
+import { TaskStore } from './taskStore';
 
 const AUTO_SYNC_EDIT_PAUSE_MAX_MS = 36e4;
 const AUTO_SYNC_EDIT_RECHECK_MS = 6e4;
@@ -163,6 +164,8 @@ try {
 
 export default class DidaSyncPlugin extends Plugin {
     settings: DidaSyncSettings;
+    /** 任务数据的单一事实源：各任务展示面订阅它，按任务 key 增量刷新。 */
+    taskStore: TaskStore = new TaskStore();
     apiClient: DidaApiClient;
     syncManager: SyncManager;
     unifiedSyncEngine: UnifiedSyncEngine;
@@ -200,6 +203,22 @@ export default class DidaSyncPlugin extends Plugin {
     dateChangeDebounceTimer: number | null = null;
     isReverseUpdating: boolean = false;
     _deletionReviewOpen: boolean = false;
+    _taskStoreBatchDepth: number = 0;
+    _taskStoreDirtyDuringBatch: boolean = false;
+
+    /** 同步等批量修改 settings.tasks 期间合并 TaskStore 发布，避免每个任务 saveSettings 都触发整列表重绘。 */
+    beginTaskStoreBatch() {
+        this._taskStoreBatchDepth++;
+    }
+
+    endTaskStoreBatch() {
+        if (this._taskStoreBatchDepth <= 0) return;
+        this._taskStoreBatchDepth--;
+        if (this._taskStoreBatchDepth === 0 && this._taskStoreDirtyDuringBatch) {
+            this._taskStoreDirtyDuringBatch = false;
+            this.syncTaskStore();
+        }
+    }
     /**
      * loadData() 没读到有效设置、但插件目录里已有 data.json 时置为 true：
      * 此时内存里只有默认设置，任何 saveSettings() 都会把已有数据覆盖掉，
@@ -573,6 +592,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (this.settings.mcpToken === undefined) this.settings.mcpToken = "";
         if (this.settings.mcpReadOnly === undefined) this.settings.mcpReadOnly = false;
         if (!this.settings.mcpSkillNotePath) this.settings.mcpSkillNotePath = DEFAULT_SETTINGS.mcpSkillNotePath;
+        this.syncTaskStore();
         if (this._settingsWritesBlocked) {
             console.warn("[DidaSync] data.json could not be loaded while an existing file is present; settings writes are disabled for this session to avoid overwriting data.");
             new Notice(this.t("notice.settingsDataUnreadable"), 10000);
@@ -594,7 +614,22 @@ export default class DidaSyncPlugin extends Plugin {
     async saveSettings() {
         if (this._settingsWritesBlocked) return;
         this.sanitizeChildTaskCollapsedStates();
+        this.syncTaskStore();
         await this.saveData(this.settings);
+    }
+
+    /** 把当前任务数组同步进 TaskStore，只向订阅者发布发生变化的键。 */
+    syncTaskStore() {
+        if (this._taskStoreBatchDepth > 0) {
+            this._taskStoreDirtyDuringBatch = true;
+            return;
+        }
+        try {
+            const tasks = Array.isArray(this.settings?.tasks) ? this.settings.tasks : [];
+            this.taskStore.syncTasks(tasks);
+        } catch (error) {
+            console.error("[DidaSync] TaskStore sync failed", error);
+        }
     }
 
     detectSystemTimeZone() {
@@ -2421,26 +2456,31 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     async runIntegratedSync(options: { silentNotes?: boolean; noteSyncSource?: DidaNoteSyncRunSource } = {}): Promise<SyncResult> {
-        const result = this.unifiedSyncEngine
-            ? await this.unifiedSyncEngine.run({
-                source: options.noteSyncSource || "manual",
-                scope: "all",
-                silent: options.silentNotes === true
-            })
-            : await this.syncManager.runBidirectionalSync() || {
-                outcome: "success",
-                uploaded: 0,
-                downloaded: 0,
-                failedScopes: [],
-                failedOperations: [],
-                cleanupPerformed: false
-            };
-        this.lastSyncResult = result;
-        if (options.silentNotes !== true && this.localDeletionTracker) this.openPendingDeletionReview();
-        if (options.silentNotes !== true && result.outcome !== "success" && (result.failedDetails?.length || result.failedScopes?.length)) {
-            this.showSyncFailureDetails(result);
+        this.beginTaskStoreBatch();
+        try {
+            const result = this.unifiedSyncEngine
+                ? await this.unifiedSyncEngine.run({
+                    source: options.noteSyncSource || "manual",
+                    scope: "all",
+                    silent: options.silentNotes === true
+                })
+                : await this.syncManager.runBidirectionalSync() || {
+                    outcome: "success",
+                    uploaded: 0,
+                    downloaded: 0,
+                    failedScopes: [],
+                    failedOperations: [],
+                    cleanupPerformed: false
+                };
+            this.lastSyncResult = result;
+            if (options.silentNotes !== true && this.localDeletionTracker) this.openPendingDeletionReview();
+            if (options.silentNotes !== true && result.outcome !== "success" && (result.failedDetails?.length || result.failedScopes?.length)) {
+                this.showSyncFailureDetails(result);
+            }
+            return result;
+        } finally {
+            this.endTaskStoreBatch();
         }
-        return result;
     }
 
     openPendingDeletionReview() {
@@ -2607,11 +2647,14 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     refreshTaskView() {
+        this.syncTaskStore();
         [TASK_VIEW_TYPE, TIME_BLOCK_VIEW_TYPE].forEach((viewType) => {
             this.app.workspace.getLeavesOfType(viewType).forEach(leaf => {
                 if (leaf.view instanceof TaskView) {
                     // 同步 / 完成等原地刷新不应把列表视角拉回顶部
                     leaf.view.renderTaskList({ preserveScroll: true });
+                    // 固定外壳不会重建头部按钮，手动同步结束 / 阶段变化后需要主动同步旋转与禁用状态
+                    leaf.view.updateSyncButtonState();
                 }
             });
         });

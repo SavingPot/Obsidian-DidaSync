@@ -10127,3 +10127,19 @@ body.dida-layer-open .menu {
 body.dida-layer-open .suggestion-bg {
     z-index: var(--dida-layer-top-z, 900);
 }
+
+/* ---- TaskStore keyed 增量渲染：任务列表主体与时间线分区容器 ---- */
+.dida-task-list-body {
+    display: flex;
+    flex-direction: column;
+}
+
+.dida-timeline-time-section {
+    margin-bottom: 8px;
+}
+
+.dida-timeline-all-day-tasks,
+.dida-timeline-time-tasks {
+    display: flex;
+    flex-direction: column;
+}
