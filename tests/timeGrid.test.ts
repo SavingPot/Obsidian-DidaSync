@@ -490,4 +490,55 @@ assertEqual(splitOverflow.overflowGroups[0].tasks.join(","), "b,e", "first overf
 assertEqual(splitOverflow.overflowGroups[1].tasks.join(","), "c", "second overflow component keeps separate task");
 assertEqual(splitOverflow.overflowGroups[0].interval.end <= splitOverflow.overflowGroups[1].interval.start, true, "overflow aggregate cards do not overlap vertically");
 
+// ---- 周视图单日列：无左侧刻度偏移、最多 2 列、孤立任务占满单列 ----
+assertEqual(
+    getTimeGridColumnCapacity(40, { baseColumns: 1, minimumCapacity: 2, leftOffsetPx: 0, gapPx: 2 }),
+    2,
+    "week column keeps base two-way split capacity even when narrow"
+);
+const weekIsolated = layoutTimeGridColumns(
+    ["solo"],
+    new Map([["solo", interval(540, 600)]]),
+    {
+        availableWidth: 40,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekIsolated.placements[0].columnCount, 1, "isolated week task uses full single column");
+const weekOverlap = layoutTimeGridColumns(
+    ["a", "b"],
+    new Map([["a", interval(540, 600)], ["b", interval(555, 615)]]),
+    {
+        availableWidth: 40,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekOverlap.placements.map(p => p.column).join(","), "0,1", "two overlapping week tasks split side by side");
+assertEqual(weekOverlap.placements.every(p => p.columnCount === 2), true, "overlapping week tasks share two columns");
+const weekOverflow = layoutTimeGridColumns(
+    threeOverlapTasks,
+    threeOverlapIntervals,
+    {
+        availableWidth: 300,
+        baseColumns: 1,
+        minimumCapacity: 2,
+        maxColumns: 2,
+        leftOffsetPx: 0,
+        gapPx: 2
+    }
+);
+assertEqual(weekOverflow.placements.length, 1, "week column keeps one regular task before overflow");
+assertEqual(weekOverflow.placements[0].column, 0, "week regular task uses first half column");
+assertEqual(weekOverflow.placements[0].columnCount, 2, "week regular task reserves second half column");
+assertEqual(weekOverflow.overflowGroups.length, 1, "extra overlapping week tasks collect into overflow group");
+assertEqual(weekOverflow.overflowGroups[0].column, 1, "week overflow group sits in second half column");
+
 console.log("timeGrid tests passed");

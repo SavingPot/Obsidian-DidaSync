@@ -10264,3 +10264,221 @@ body.dida-layer-open .suggestion-bg {
     padding: 4px 10px;
     font-size: 12px;
 }
+
+/* ---- 周视图时间网格：与日视图共用 24 小时刻度线，左侧刻度 + 7 天时间列 ---- */
+.dida-week-time-head,
+.dida-week-time-all-day,
+.dida-week-time-body {
+    display: grid;
+    grid-template-columns: var(--dida-week-time-gutter-width, 44px) repeat(7, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dida-week-time-head {
+    border-top: 1px solid var(--background-modifier-border);
+    border-left: 1px solid var(--background-modifier-border);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+}
+
+.dida-week-time-head > *,
+.dida-week-time-body > * {
+    min-width: 0;
+}
+
+.dida-week-time-gutter {
+    border-right: 1px solid var(--background-modifier-border);
+}
+
+.dida-week-time-day-header {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 2px 6px;
+    border-right: 1px solid var(--background-modifier-border);
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.dida-week-time-day-header.is-selected {
+    background: var(--background-modifier-hover);
+}
+
+.dida-week-time-weekday {
+    font-size: 10px;
+    line-height: 1.2;
+    color: var(--text-muted);
+}
+
+.dida-week-time-day-header .dida-week-time-date {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    line-height: 22px;
+    font-size: 12px;
+}
+
+.dida-week-time-day-header.is-today .dida-week-time-date {
+    background: var(--interactive-accent) !important;
+    color: var(--text-on-accent);
+}
+
+.dida-week-time-day-header .dida-week-time-add {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    opacity: 0;
+}
+
+.dida-week-time-day-header:hover .dida-week-time-add,
+.dida-week-time-day-header .dida-week-time-add:focus-visible {
+    opacity: 1;
+}
+
+.dida-week-time-day-header .dida-week-time-add svg {
+    width: 12px;
+    height: 12px;
+}
+
+.dida-week-time-all-day {
+    border-left: 1px solid var(--background-modifier-border);
+}
+
+.dida-week-time-all-day-content {
+    position: relative;
+    grid-column: 2 / -1;
+    min-width: 0;
+    min-height: calc(var(--dida-week-time-bars, 0) * 22px);
+    border-right: 1px solid var(--background-modifier-border);
+    border-bottom: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+}
+
+.dida-week-time-all-day-content .dida-calendar-month-week-bars {
+    top: 0;
+}
+
+.dida-week-time-all-day-cells {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    padding-top: calc(var(--dida-week-time-bars, 0) * 22px);
+}
+
+.dida-week-time-all-day-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    min-height: 0;
+    padding: 2px 3px;
+    box-sizing: border-box;
+}
+
+.dida-week-time-body {
+    border-left: 1px solid var(--background-modifier-border);
+    align-items: start;
+}
+
+.dida-week-time-ruler {
+    position: relative;
+    border-right: 1px solid var(--background-modifier-border);
+    box-sizing: border-box;
+}
+
+.dida-week-time-ruler .dida-time-block-hour-label {
+    left: 2px;
+    top: -8px;
+    width: 36px;
+    font-size: 10px;
+    line-height: 1.2;
+    background: transparent;
+}
+
+.dida-week-time-column.dida-time-block-time-grid {
+    position: relative;
+    min-height: 0;
+    padding: 0;
+    border-right: 1px solid var(--background-modifier-border);
+    box-sizing: border-box;
+}
+
+.dida-week-time-column.is-today {
+    background: var(--background-secondary);
+}
+
+.dida-week-time-column.is-selected {
+    box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.dida-week-time-column .dida-time-block-hour-line {
+    left: 0;
+    right: 0;
+}
+
+.dida-week-time-column .dida-time-block-quarter-line {
+    left: 0;
+    right: 0;
+}
+
+.dida-week-time-column .dida-time-block-now-line {
+    left: 0;
+    right: 0;
+    margin-left: 0;
+}
+
+.dida-week-time-column .dida-time-block-task {
+    padding: 3px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.dida-week-time-column .dida-time-block-task-content {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px 2px;
+}
+
+.dida-week-time-column .dida-time-block-task-content input[type="checkbox"] {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    flex: 0 0 auto;
+}
+
+.dida-week-time-column .dida-time-block-task-time {
+    max-width: 100%;
+    font-size: 9px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dida-week-time-column .dida-time-block-task-title {
+    padding-top: 2px;
+    font-size: 10px;
+    line-height: 1.25;
+    word-break: break-word;
+}
+
+.dida-week-time-column .dida-time-block-task .dida-task-delete {
+    top: 1px;
+    right: 1px;
+    width: 14px;
+    height: 14px;
+}
+
+.dida-week-time-column .dida-time-block-task .dida-task-delete svg {
+    width: 10px;
+    height: 10px;
+}
+
+.dida-week-time-column .dida-time-block-parent-label,
+.dida-week-time-column .dida-time-block-subtask-count {
+    font-size: 9px;
+}

@@ -191,25 +191,39 @@ export interface TimeGridColumnLayout<T = any> {
     maxColumns: number;
 }
 
-export interface TimeGridColumnLayoutOptions {
-    availableWidth: number;
+export interface TimeGridColumnCapacityOptions {
     minColumnWidth?: number;
     baseColumns?: number;
+    /** 计算可用列时使用的左侧刻度宽度（日视图默认 50px，周视图单日列内为 0）。 */
+    leftOffsetPx?: number;
+    /** 列间距（日视图默认 5px）。 */
+    gapPx?: number;
+    /** 可用列数的下限（默认与 baseColumns 一致，保证窄侧栏仍按基础列数渲染）。 */
+    minimumCapacity?: number;
+}
+
+export interface TimeGridColumnLayoutOptions extends TimeGridColumnCapacityOptions {
+    availableWidth: number;
+    /** 可用列数上限（周视图单日列很窄时最多拆成 2 列，避免细到不可读）。 */
+    maxColumns?: number;
 }
 
 /** 网格当前宽度下最多能容纳多少列（至少保留基础 2 列，避免窄侧栏反而变单列）。 */
 export function getTimeGridColumnCapacity(
     availableWidth: number,
-    options: { minColumnWidth?: number; baseColumns?: number } = {}
+    options: TimeGridColumnCapacityOptions = {}
 ): number {
     const baseColumns = Math.max(1, Math.floor(options.baseColumns ?? TIME_GRID_BASE_COLUMN_COUNT));
+    const minimumCapacity = Math.max(baseColumns, Math.floor(options.minimumCapacity ?? baseColumns));
     const minColumnWidth = Math.max(1, options.minColumnWidth ?? TIME_GRID_MIN_COLUMN_WIDTH_PX);
-    if (!Number.isFinite(availableWidth) || availableWidth <= 0) return baseColumns;
+    const leftOffsetPx = Math.max(0, options.leftOffsetPx ?? TIME_GRID_COLUMN_LEFT_OFFSET_PX);
+    const gapPx = Math.max(0, options.gapPx ?? TIME_GRID_COLUMN_GAP_PX);
+    if (!Number.isFinite(availableWidth) || availableWidth <= 0) return minimumCapacity;
     const fit = Math.floor(
-        (availableWidth - TIME_GRID_COLUMN_LEFT_OFFSET_PX + TIME_GRID_COLUMN_GAP_PX)
-        / (minColumnWidth + TIME_GRID_COLUMN_GAP_PX)
+        (availableWidth - leftOffsetPx + gapPx)
+        / (minColumnWidth + gapPx)
     );
-    return Math.max(baseColumns, fit);
+    return Math.max(minimumCapacity, fit);
 }
 
 /**
@@ -225,10 +239,16 @@ export function layoutTimeGridColumns<T>(
     options: TimeGridColumnLayoutOptions
 ): TimeGridColumnLayout<T> {
     const baseColumns = Math.max(1, Math.floor(options.baseColumns ?? TIME_GRID_BASE_COLUMN_COUNT));
-    const maxColumns = getTimeGridColumnCapacity(options.availableWidth, {
+    const computedMaxColumns = getTimeGridColumnCapacity(options.availableWidth, {
         minColumnWidth: options.minColumnWidth,
-        baseColumns
+        baseColumns,
+        leftOffsetPx: options.leftOffsetPx,
+        gapPx: options.gapPx,
+        minimumCapacity: options.minimumCapacity
     });
+    const maxColumns = options.maxColumns !== undefined && Number.isFinite(options.maxColumns)
+        ? Math.max(baseColumns, Math.min(computedMaxColumns, Math.floor(options.maxColumns)))
+        : computedMaxColumns;
     const placements: TimeGridColumnPlacement<T>[] = [];
     const overflowGroups: TimeGridOverflowGroup<T>[] = [];
 
