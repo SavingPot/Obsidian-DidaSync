@@ -83,7 +83,7 @@ export class SyncSettingsView extends AbstractSettingsView {
         const nativeInfo = containerEl.createDiv("dida-settings-info dida-settings-info--primary");
         nativeInfo.setText(this.t("settings.sync.nativeInfo"));
 
-        new Setting(containerEl)
+        const nativeTaskSyncSetting = new Setting(containerEl)
             .setName(this.t("settings.sync.nativeEnable.name"))
             .setDesc(this.t("settings.sync.nativeEnable.desc"))
             .addToggle((toggle) => toggle
@@ -92,6 +92,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     this.plugin.settings.enableNativeTaskSync = value;
                     await this.plugin.saveSettings();
                 }));
+        this.addReloadNote(nativeTaskSyncSetting, this.t("settings.reloadNote.toggle"));
 
         new Setting(containerEl)
             .setName(this.t("settings.sync.indentedSubtasks.name"))

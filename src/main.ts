@@ -1,4 +1,6 @@
-import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, setIcon, TFile, normalizePath } from 'obsidian';
+import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, requestUrl, setIcon, TAbstractFile, TFile, normalizePath } from 'obsidian';
+import { applyChinaHolidayCache, normalizeChinaHolidayCache } from './chinaHolidays';
+import { ChinaHolidayRefreshOutcome, ChinaHolidayHttpFetch, refreshChinaHolidayCache } from './chinaHolidayService';
 import { localizedProjectName, MessageKey, MessageParams, ResolvedLanguage, resolveUiLanguage, translate } from './i18n';
 import { DidaApiClient } from './api/DidaApiClient';
 import { RRuleParser } from './core/RRuleParser';
@@ -208,6 +210,13 @@ export default class DidaSyncPlugin extends Plugin {
     _deletionReviewOpen: boolean = false;
     _taskStoreBatchDepth: number = 0;
     _taskStoreDirtyDuringBatch: boolean = false;
+    private didaLinkIdToPaths: Map<string, Set<string>> = new Map();
+    private didaLinkPathToIds: Map<string, Set<string>> = new Map();
+    private didaLinkIndexReady: boolean = false;
+    private didaLinkIndexPromise: Promise<void> | null = null;
+    private didaLinkIndexUpdateTimers: Map<string, number> = new Map();
+    private _chinaHolidayListeners: Set<() => void> = new Set();
+    private _chinaHolidayRefreshPromise: Promise<ChinaHolidayRefreshOutcome> | null = null;
 
     /** 同步等批量修改 settings.tasks 期间合并 TaskStore 发布，避免每个任务 saveSettings 都触发整列表重绘。 */
     beginTaskStoreBatch() {
@@ -249,6 +258,7 @@ export default class DidaSyncPlugin extends Plugin {
 
     async onload() {
         await this.loadSettings();
+        this.initializeChinaHolidays();
         document.documentElement.style.setProperty("--dida-hour-height", `${this.settings.timeBlockHourHeight || 80}px`);
 
         // Browsers keep an AudioContext suspended until a user gesture; prime it
@@ -292,7 +302,16 @@ export default class DidaSyncPlugin extends Plugin {
             const cursor = { line: lineNumber, ch: line.length };
             editor.setCursor(cursor);
             this.showTaskActionMenu(editor, cursor);
-        }, () => this.settings.enableNativeTaskSync, (key, params) => this.t(key, params)));
+        }, () => this.settings.enableNativeTaskSync, (key, params) => this.t(key, params), lineNumber => {
+            const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+            const editor = view?.editor;
+            if (!editor) return;
+            const line = editor.getLine(lineNumber);
+            const parsed = parseTaskLine(line);
+            if (!parsed || parsed.didaId) return;
+            const cursor = { line: lineNumber, ch: line.length };
+            return this.syncTaskToDidaList(editor, cursor, line);
+        }));
 
         this.settingTab = new DidaSyncSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
@@ -479,6 +498,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!Array.isArray(this.settings.detachedSyncEntities)) this.settings.detachedSyncEntities = [];
         if (!Array.isArray(this.settings.tagCatalog)) this.settings.tagCatalog = [];
         if (!this.settings.nativeTaskLinkIndex || typeof this.settings.nativeTaskLinkIndex !== "object") this.settings.nativeTaskLinkIndex = {};
+        this.settings.chinaHolidayCache = normalizeChinaHolidayCache(this.settings.chinaHolidayCache);
         this.settings.pendingSyncOperations = this.settings.pendingSyncOperations.filter((operation) => {
             if (!operation) return false;
             return true;
@@ -2249,6 +2269,73 @@ export default class DidaSyncPlugin extends Plugin {
         this.settingTab?.refreshIfOpen(tabId);
     }
 
+    initializeChinaHolidays() {
+        applyChinaHolidayCache(this.settings.chinaHolidayCache);
+        void this.refreshChinaHolidays(false).catch((error) => {
+            console.warn("[DidaSync] failed to refresh China holiday data", error);
+        });
+        try {
+            this.registerInterval(window.setInterval(() => {
+                void this.refreshChinaHolidays(false).catch((error) => {
+                    console.warn("[DidaSync] failed to refresh China holiday data", error);
+                });
+            }, 60 * 60 * 1000));
+        } catch (e) { }
+    }
+
+    /** 订阅节假日数据更新（用于重绘打开着的重复规则日历预览）；返回取消订阅函数。 */
+    onChinaHolidaysUpdated(listener: () => void): () => void {
+        this._chinaHolidayListeners.add(listener);
+        return () => {
+            this._chinaHolidayListeners.delete(listener);
+        };
+    }
+
+    private notifyChinaHolidaysUpdated() {
+        this._chinaHolidayListeners.forEach((listener) => {
+            try {
+                listener();
+            } catch (error) {
+                console.warn("[DidaSync] failed to refresh holiday calendar preview", error);
+            }
+        });
+    }
+
+    async refreshChinaHolidays(force: boolean = false): Promise<ChinaHolidayRefreshOutcome> {
+        if (this._chinaHolidayRefreshPromise) return this._chinaHolidayRefreshPromise;
+        const run = this.runChinaHolidayRefresh(force);
+        this._chinaHolidayRefreshPromise = run;
+        try {
+            return await run;
+        } finally {
+            if (this._chinaHolidayRefreshPromise === run) this._chinaHolidayRefreshPromise = null;
+        }
+    }
+
+    private async runChinaHolidayRefresh(force: boolean): Promise<ChinaHolidayRefreshOutcome> {
+        const fetchImpl: ChinaHolidayHttpFetch = async (url: string) => {
+            const response = await requestUrl({ url, method: "GET", throw: false });
+            return { status: response.status, text: response.text };
+        };
+        const outcome = await refreshChinaHolidayCache({
+            cache: this.settings.chinaHolidayCache,
+            now: new Date(),
+            fetch: fetchImpl,
+            force
+        });
+        if (!outcome.checked) return outcome;
+        // 先更新内存并通知已打开的预览，再落盘；保存失败不影响本次会话的使用。
+        this.settings.chinaHolidayCache = outcome.cache;
+        applyChinaHolidayCache(outcome.cache);
+        if (outcome.changed) this.notifyChinaHolidaysUpdated();
+        try {
+            await this.saveSettings();
+        } catch (error) {
+            console.warn("[DidaSync] failed to save China holiday cache", error);
+        }
+        return outcome;
+    }
+
     getAutoSyncIntervalMs() {
         const configured = 60 * this.settings.syncInterval * 1000;
         return Platform.isMobile ? configured : Math.min(configured, 60000);
@@ -2365,6 +2452,7 @@ export default class DidaSyncPlugin extends Plugin {
 
     initializePluginFeatures() {
         this.initializeMarkdownTaskLink();
+        this.initializeDidaLinkIndex();
         this.createStatusBarItem();
         this.setupAutoSync();
 
@@ -2701,7 +2789,7 @@ export default class DidaSyncPlugin extends Plugin {
             });
         });
 
-        // Also refresh timeline view if open (it's a modal, handled internally or via re-render)
+        // Also refresh recent tasks view if open (it's a modal, handled internally or via re-render)
     }
 
     /**
@@ -2759,7 +2847,7 @@ export default class DidaSyncPlugin extends Plugin {
             view = this.getTaskViewSafely();
         }
         if (!view) return;
-        await view.openPomodoroWindow();
+        await view.pomodoro.openPomodoroWindow();
     }
 
     async showAddTaskToProjectModal(projectName?: string, projectId?: string, target?: HTMLElement) {
@@ -3393,7 +3481,10 @@ export default class DidaSyncPlugin extends Plugin {
     showTaskActionMenu(editor: Editor, cursor: EditorPosition) {
         try {
             if (!this.settings.enableNativeTaskSync) return;
-            if (this.currentTaskActionMenu && this.currentTaskActionMenu.isOpen && this.currentTaskActionMenu.isSamePosition(editor, cursor)) return;
+            if (this.currentTaskActionMenu && this.currentTaskActionMenu.isOpen && this.currentTaskActionMenu.isSamePosition(editor, cursor)) {
+                this.currentTaskActionMenu.close();
+                return;
+            }
             if (this.currentTaskActionMenu) {
                 this.currentTaskActionMenu.close();
                 this.currentTaskActionMenu = null;
@@ -3409,10 +3500,13 @@ export default class DidaSyncPlugin extends Plugin {
     async handleTaskAction(editor: Editor, cursor: EditorPosition, action: string, data: any) {
         try {
             this.isTaskActionInProgress = true;
+            // 取消可能还在防抖中的手动编辑日期同步，避免它随后用旧日期覆盖这次动作写入的新日期。
+            if (this.dateChangeDebounceTimer) {
+                clearTimeout(this.dateChangeDebounceTimer);
+                this.dateChangeDebounceTimer = null;
+            }
             const line = editor.getLine(cursor.line);
-            if (action === "sync") {
-                await this.syncTaskToDidaList(editor, cursor, line);
-            } else if (action === "date") {
+            if (action === "date") {
                 const startDate = data?.startDate instanceof Date ? this.formatDidaDateTime(data.startDate) : null;
                 const dueDate = data?.dueDate instanceof Date ? this.formatDidaDateTime(data.dueDate) : null;
                 const hasSchedule = !!(startDate || dueDate);
@@ -3430,6 +3524,25 @@ export default class DidaSyncPlugin extends Plugin {
                 await this.updateTaskLineMetadata(editor, cursor, line, {
                     repeatFlag: data.repeatFlag
                 });
+            } else if (action === "unlink" || action === "unlinkDelete") {
+                const parsed = parseTaskLine(line);
+                if (parsed?.didaId) {
+                    const didaId = parsed.didaId;
+                    const newLine = formatTaskLine(line, { didaId: null, disconnected: false }, this.t("common.untitledTask"));
+                    if (newLine !== line) editor.setLine(cursor.line, newLine);
+                    if (action === "unlinkDelete") {
+                        const index = this.settings.tasks.findIndex(t => t.didaId === didaId);
+                        if (index !== -1) {
+                            await this.deleteTask(index);
+                        } else if (this.settings.accessToken) {
+                            try {
+                                await this.deleteTaskInDidaList({ didaId, projectId: parsed.projectName ? (this.findProjectByName(parsed.projectName)?.id || "inbox") : "inbox" } as DidaTask);
+                            } catch (e: any) {
+                                new Notice(e?.message || this.t("notice.syncFailedShort"));
+                            }
+                        }
+                    }
+                }
             } else if (action === "search") {
                 this.showTaskSuggestions(editor, cursor, (task) => {
                     this.linkTaskToLine(editor, cursor, task);
@@ -3856,6 +3969,157 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     // File Operations
+    private extractDidaIdsFromMarkdown(content: string): Set<string> {
+        const ids = new Set<string>();
+        const regex = /\[[^\]]*\]\(obsidian:\/\/dida-task\?didaId=([A-Za-z0-9]+)\)/g;
+        let match: RegExpExecArray | null;
+        while ((match = regex.exec(content))) {
+            if (match[1]) ids.add(match[1]);
+        }
+        return ids;
+    }
+
+    private replaceDidaLinkIndexForPath(path: string, nextIds: Set<string>): boolean {
+        const prev = this.didaLinkPathToIds.get(path);
+        if (!prev && nextIds.size === 0) return false;
+        let changed = false;
+        if (prev) {
+            for (const id of prev) {
+                if (nextIds.has(id)) continue;
+                const paths = this.didaLinkIdToPaths.get(id);
+                if (paths) {
+                    paths.delete(path);
+                    if (paths.size === 0) this.didaLinkIdToPaths.delete(id);
+                }
+                changed = true;
+            }
+        }
+        for (const id of nextIds) {
+            if (prev && prev.has(id)) continue;
+            let paths = this.didaLinkIdToPaths.get(id);
+            if (!paths) {
+                paths = new Set<string>();
+                this.didaLinkIdToPaths.set(id, paths);
+            }
+            paths.add(path);
+            changed = true;
+        }
+        if (nextIds.size > 0) this.didaLinkPathToIds.set(path, new Set(nextIds));
+        else this.didaLinkPathToIds.delete(path);
+        return changed;
+    }
+
+    private ensureDidaLinkIndex(): Promise<void> {
+        if (this.didaLinkIndexReady) return Promise.resolve();
+        if (this.didaLinkIndexPromise) return this.didaLinkIndexPromise;
+        const build = (async () => {
+            const idToPaths = new Map<string, Set<string>>();
+            const pathToIds = new Map<string, Set<string>>();
+            const files = this.app.vault.getMarkdownFiles();
+            await Promise.all(files.map(async (file) => {
+                try {
+                    const content = await this.app.vault.cachedRead(file);
+                    const ids = this.extractDidaIdsFromMarkdown(content);
+                    if (ids.size === 0) return;
+                    pathToIds.set(file.path, ids);
+                    for (const id of ids) {
+                        let paths = idToPaths.get(id);
+                        if (!paths) {
+                            paths = new Set<string>();
+                            idToPaths.set(id, paths);
+                        }
+                        paths.add(file.path);
+                    }
+                } catch (e) { }
+            }));
+            this.didaLinkIdToPaths = idToPaths;
+            this.didaLinkPathToIds = pathToIds;
+            this.didaLinkIndexReady = true;
+        })();
+        this.didaLinkIndexPromise = build.finally(() => {
+            this.didaLinkIndexPromise = null;
+        });
+        return this.didaLinkIndexPromise;
+    }
+
+    private ensureDidaLinkIndexWithRefresh(): void {
+        if (this.didaLinkIndexReady) return;
+        void this.ensureDidaLinkIndex()
+            .then(() => this.refreshTaskView())
+            .catch(() => { });
+    }
+
+    hasLinkedMarkdownFile(didaId?: string | null): boolean {
+        if (!didaId) return false;
+        if (!this.didaLinkIndexReady) {
+            this.ensureDidaLinkIndexWithRefresh();
+            return false;
+        }
+        return this.didaLinkIdToPaths.has(didaId);
+    }
+
+    private scheduleDidaLinkIndexUpdate(file: TAbstractFile): void {
+        if (!this.didaLinkIndexReady) return;
+        if (!(file instanceof TFile) || file.extension !== "md") return;
+        const path = file.path;
+        const existing = this.didaLinkIndexUpdateTimers.get(path);
+        if (existing) window.clearTimeout(existing);
+        const timer = window.setTimeout(() => {
+            this.didaLinkIndexUpdateTimers.delete(path);
+            void this.updateDidaLinkIndexForFile(file);
+        }, 200);
+        this.didaLinkIndexUpdateTimers.set(path, timer);
+    }
+
+    private async updateDidaLinkIndexForFile(file: TFile): Promise<void> {
+        if (!this.didaLinkIndexReady) return;
+        let content = "";
+        try {
+            content = await this.app.vault.cachedRead(file);
+        } catch (e) {
+            content = "";
+        }
+        if (!this.didaLinkIndexReady) return;
+        const ids = this.extractDidaIdsFromMarkdown(content);
+        if (this.replaceDidaLinkIndexForPath(file.path, ids)) {
+            this.refreshTaskView();
+        }
+    }
+
+    private removeDidaLinkIndexFile(file: TAbstractFile): void {
+        if (!this.didaLinkIndexReady) return;
+        if (!(file instanceof TFile) || file.extension !== "md") return;
+        const timer = this.didaLinkIndexUpdateTimers.get(file.path);
+        if (timer) {
+            window.clearTimeout(timer);
+            this.didaLinkIndexUpdateTimers.delete(file.path);
+        }
+        if (this.replaceDidaLinkIndexForPath(file.path, new Set())) {
+            this.refreshTaskView();
+        }
+    }
+
+    private renameDidaLinkIndexFile(file: TAbstractFile, oldPath: string): void {
+        if (!this.didaLinkIndexReady) return;
+        const timer = this.didaLinkIndexUpdateTimers.get(oldPath);
+        if (timer) {
+            window.clearTimeout(timer);
+            this.didaLinkIndexUpdateTimers.delete(oldPath);
+        }
+        if (this.replaceDidaLinkIndexForPath(oldPath, new Set())) {
+            this.refreshTaskView();
+        }
+        this.scheduleDidaLinkIndexUpdate(file);
+    }
+
+    private initializeDidaLinkIndex(): void {
+        this.registerEvent(this.app.vault.on("modify", (file) => this.scheduleDidaLinkIndexUpdate(file)));
+        this.registerEvent(this.app.vault.on("create", (file) => this.scheduleDidaLinkIndexUpdate(file)));
+        this.registerEvent(this.app.vault.on("delete", (file) => this.removeDidaLinkIndexFile(file)));
+        this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.renameDidaLinkIndexFile(file, oldPath)));
+        this.ensureDidaLinkIndexWithRefresh();
+    }
+
     async findFilesWithDidaId(didaId: string): Promise<TFile[]> {
         const files: TFile[] = [];
         for (const file of this.app.vault.getMarkdownFiles()) {

@@ -10901,3 +10901,305 @@ body.dida-layer-open .suggestion-bg {
 .dida-calendar-month-span-bar {
     font-weight: 450;
 }
+
+/* 行内任务操作菜单 · 手机端与右键菜单一致的覆盖面板形态 */
+.task-action-menu-inline.is-mobile-sheet,
+.task-action-menu-inline.task-action-menu-with-calendar.is-mobile-sheet,
+.task-action-menu-inline.task-action-menu-with-search.is-mobile-sheet {
+    margin: 0;
+    min-width: 0;
+    max-width: none;
+    width: auto;
+    padding: 8px;
+    border-radius: 12px;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.task-action-menu-inline.is-mobile-sheet .task-action-menu-title {
+    padding: 10px 10px 8px;
+}
+
+.task-action-menu-inline.is-mobile-sheet .task-action-menu-back {
+    padding: 10px 10px;
+}
+
+.task-action-menu-inline.is-mobile-sheet .task-action-menu-option {
+    min-height: 40px;
+    padding: 12px 10px;
+    font-size: 14px;
+}
+
+/* 行内任务操作菜单 · 采用右键菜单的滴答风格菜单项 */
+.task-action-menu-inline .dida-task-context-menu-item.is-priority-high .dida-task-context-menu-icon { color: #e5534b; }
+.task-action-menu-inline .dida-task-context-menu-item.is-priority-medium .dida-task-context-menu-icon { color: #d4a72c; }
+.task-action-menu-inline .dida-task-context-menu-item.is-priority-low .dida-task-context-menu-icon { color: #3b82f6; }
+.task-action-menu-inline .dida-task-context-menu-item.is-priority-none .dida-task-context-menu-icon { color: var(--text-muted); }
+
+.task-action-menu-inline .dida-task-context-menu-item.task-action-menu-option-selected {
+    background: var(--background-modifier-hover);
+    color: var(--text-accent);
+    border-left: none;
+    padding-left: 8px;
+}
+
+.task-action-menu-inline.is-mobile-sheet .dida-task-context-menu-item.task-action-menu-option-selected {
+    padding-left: 10px;
+}
+
+/* 行内任务操作菜单打开动画保持轻快：覆盖右键菜单默认的 120ms 入场时长 */
+.task-action-menu-inline.dida-task-context-menu {
+    animation-duration: 60ms;
+}
+
+/* 行内菜单子菜单：沿用右键菜单浮层，并保留日期/搜索的专用样式 */
+.dida-task-context-submenu.task-action-menu-inline {
+    margin: 0;
+    animation-duration: 60ms;
+}
+
+.dida-task-context-submenu.task-action-menu-inline.task-action-menu-with-calendar {
+    max-height: min(560px, calc(100vh - 16px));
+}
+
+.dida-task-context-submenu .dida-task-context-menu-item.is-priority-high .dida-task-context-menu-icon { color: #e5534b; }
+.dida-task-context-submenu .dida-task-context-menu-item.is-priority-medium .dida-task-context-menu-icon { color: #d4a72c; }
+.dida-task-context-submenu .dida-task-context-menu-item.is-priority-low .dida-task-context-menu-icon { color: #3b82f6; }
+.dida-task-context-submenu .dida-task-context-menu-item.is-priority-none .dida-task-context-menu-icon { color: var(--text-muted); }
+
+.dida-task-context-submenu .dida-suggestion-item.task-action-menu-option-selected {
+    background: var(--background-modifier-hover);
+    border-left: none;
+    padding-left: 8px;
+}
+
+/* 行内「添加到滴答清单」二次确认：按钮旁弹出小气泡，首次点击后按钮高亮 */
+.dida-native-task-action-widget-wrap {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+}
+
+.dida-native-task-action-widget-wrap .dida-native-task-action-widget.is-confirming,
+.dida-native-task-action-widget-wrap .dida-native-task-action-widget.is-confirming:hover,
+.dida-native-task-action-widget-wrap .dida-native-task-action-widget.is-confirming:focus-visible {
+    color: var(--text-on-accent, #fff);
+    background: var(--interactive-accent);
+    border-radius: 4px;
+    box-shadow: none;
+    opacity: 1;
+}
+
+.dida-native-task-add-bubble {
+    position: fixed;
+    z-index: 10050;
+    max-width: min(260px, calc(100vw - 16px));
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--background-modifier-border);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.18));
+    font-size: var(--font-ui-smaller);
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.dida-native-task-add-bubble::after {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    background: var(--background-primary);
+    transform: rotate(45deg);
+}
+
+.dida-native-task-add-bubble[data-placement="right"]::after {
+    left: -4px;
+    top: 50%;
+    margin-top: -4px;
+}
+
+.dida-native-task-add-bubble[data-placement="left"]::after {
+    right: -4px;
+    top: 50%;
+    margin-top: -4px;
+}
+
+.dida-native-task-add-bubble[data-placement="top"]::after {
+    bottom: -4px;
+    left: 50%;
+    margin-left: -4px;
+}
+
+.dida-native-task-add-bubble[data-placement="bottom"]::after {
+    top: -4px;
+    left: 50%;
+    margin-left: -4px;
+}
+
+/* 任务详情：Markdown 关联按钮使用链接图标 */
+.dida-task-detail-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.dida-task-detail-link-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.dida-task-detail-link-icon svg {
+    width: 13px;
+    height: 13px;
+}
+
+.dida-task-detail-link-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 任务列表 / 日视图：已连接 Markdown 笔记的链接图标 */
+.dida-task-item .dida-linked-markdown-btn,
+.dida-time-block-item .dida-linked-markdown-btn,
+.dida-time-block-task .dida-linked-markdown-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
+    margin-left: 4px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    opacity: 0.78;
+    cursor: pointer;
+}
+
+.dida-task-item .dida-linked-markdown-btn svg,
+.dida-time-block-item .dida-linked-markdown-btn svg,
+.dida-time-block-task .dida-linked-markdown-btn svg {
+    width: 13px;
+    height: 13px;
+    flex: 0 0 auto;
+}
+
+.dida-task-item .dida-linked-markdown-btn:hover,
+.dida-task-item .dida-linked-markdown-btn:focus-visible,
+.dida-time-block-item .dida-linked-markdown-btn:hover,
+.dida-time-block-item .dida-linked-markdown-btn:focus-visible,
+.dida-time-block-task .dida-linked-markdown-btn:hover,
+.dida-time-block-task .dida-linked-markdown-btn:focus-visible {
+    color: var(--interactive-accent);
+    background: var(--background-modifier-hover);
+    opacity: 1;
+}
+
+.dida-time-block-item .dida-linked-markdown-btn,
+.dida-time-block-task .dida-linked-markdown-btn {
+    color: inherit;
+    opacity: 0.72;
+}
+
+.dida-time-block-task-content .dida-linked-markdown-btn {
+    margin-bottom: 1px;
+}
+
+/* 任务详情：关联笔记按钮去掉按钮边框，叉号缩小并紧贴链接文字、颜色一致 */
+.dida-task-details .dida-task-detail-footer .dida-task-detail-link-btn {
+    border: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 0;
+    height: auto;
+    line-height: 1.2;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
+    margin-left: -6px;
+    padding: 0;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--color-red) !important;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn svg {
+    width: 12px;
+    height: 12px;
+    stroke: currentColor;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn:hover {
+    color: var(--color-red-hover) !important;
+    background: transparent !important;
+    transform: none;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn:hover svg {
+    stroke: currentColor;
+}
+
+/* 任务详情：已连接笔记的按钮与叉号使用 Obsidian 主题强调色 */
+.dida-task-details .dida-task-detail-footer .dida-task-detail-link-btn {
+    color: var(--text-accent) !important;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-detail-link-btn:hover {
+    color: var(--text-accent-hover, var(--text-accent)) !important;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn {
+    color: var(--text-accent) !important;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn:hover {
+    color: var(--text-accent-hover, var(--text-accent)) !important;
+}
+
+.dida-task-details .dida-task-detail-footer .dida-task-delete-link-btn:hover svg {
+    stroke: currentColor;
+}
+
+/* 设置页：需要重新加载 Obsidian 才能生效的选项，追加显眼提示条 */
+.dida-settings-reload-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-orange, #e9973f) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-orange, #e9973f) 48%, transparent);
+    color: var(--text-normal);
+    font-size: var(--font-ui-small);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.dida-settings-reload-note-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--color-orange, #e9973f);
+}
+
+.dida-settings-reload-note-icon svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+}

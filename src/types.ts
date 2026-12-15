@@ -1,4 +1,5 @@
 import { DEFAULT_INBOX_COLOR } from "./projectColor";
+import type { ChinaHolidayCache } from "./chinaHolidays";
 
 export interface DidaSubTask {
     id: string;
@@ -451,14 +452,6 @@ export interface DidaSyncSettings {
         }
     };
 
-    // Sync consistency metadata
-    syncConsistencyMeta: {
-        [didaId: string]: {
-            title?: string;
-            date?: string;
-        }
-    };
-
     completedTasks: DidaTask[];
     deletedTasks: DidaTask[]; // 本地保留的“已删除”任务（官方 API 无回收站接口）
     completedTasksLastFetchedAt: string;
@@ -469,6 +462,8 @@ export interface DidaSyncSettings {
     syncDeletionCandidates: SyncDeletionCandidate[];
     detachedSyncEntities: string[];
     nativeTaskLinkIndex: Record<string, NativeTaskLinkRecord>;
+    /** 远程拉取的中国法定节假日缓存（按年，仅用于重复规则预览）。 */
+    chinaHolidayCache: ChinaHolidayCache;
 }
 
 export const DEFAULT_SETTINGS: DidaSyncSettings = {
@@ -555,7 +550,6 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
         totalFocusMinutes: 0
     },
     reverseCompletionMeta: {},
-    syncConsistencyMeta: {},
     completedTasks: [],
     deletedTasks: [],
     completedTasksLastFetchedAt: "",
@@ -565,5 +559,9 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     pendingSyncProjections: [],
     syncDeletionCandidates: [],
     detachedSyncEntities: [],
-    nativeTaskLinkIndex: {}
+    nativeTaskLinkIndex: {},
+    chinaHolidayCache: {
+        years: {},
+        lastCheckedAt: ""
+    }
 };

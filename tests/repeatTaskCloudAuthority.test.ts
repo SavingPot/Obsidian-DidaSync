@@ -113,7 +113,6 @@ async function run() {
             accessToken: "access-token",
             tasks: [],
             reverseCompletionMeta: {},
-            syncConsistencyMeta: {}
         },
         apiClient: {
             buildApiUrl,
@@ -166,7 +165,7 @@ async function run() {
     };
     const partialStatuses: string[] = [];
     const partialPlugin = {
-        settings: { accessToken: "token", tasks: [partialTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [partialTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest(url: string) {
@@ -202,7 +201,7 @@ async function run() {
     };
     let uploadShouldFail = true;
     const dirtyPlugin = {
-        settings: { accessToken: "token", tasks: [dirtyTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [dirtyTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest(url: string) {
@@ -233,7 +232,7 @@ async function run() {
     assert.equal(dirtyTask.content, "", "remote empty content should clear stale local content");
 
     const emptyResponsePlugin = {
-        settings: { accessToken: "token", tasks: [], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest() {
@@ -291,7 +290,6 @@ async function run() {
                 attempts: 0
             }],
             reverseCompletionMeta: {},
-            syncConsistencyMeta: {}
         },
         apiClient: {
             buildApiUrl,
@@ -330,7 +328,7 @@ async function run() {
     assert.deepEqual(statuses, [], "a skipped overlapping sync should not overwrite the active status");
 
     const lifecyclePlugin = {
-        settings: { accessToken: "token", tasks: [], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [], pendingSyncOperations: [], reverseCompletionMeta: {} },
         updateStatusBar() { },
         refreshTaskView() { },
         isReverseUpdating: false
@@ -364,7 +362,7 @@ async function run() {
     let verifyCalls = 0;
     const deletedTask: any = { id: "local-deleted", didaId: "remote-deleted", projectId: "p1", status: 0 };
     const deletionPlugin = {
-        settings: { accessToken: "token", tasks: [deletedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [deletedTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest() {
@@ -389,7 +387,7 @@ async function run() {
     // 滴答的删除是软删除：任务从清单里消失，但 GET task 仍可能返回旧对象。
     const trashedTask: any = { id: "local-trashed", didaId: "remote-trashed", projectId: "p1", status: 0 };
     const trashPlugin = {
-        settings: { accessToken: "token", tasks: [trashedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [trashedTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest(url: string) {
@@ -414,7 +412,7 @@ async function run() {
 
     const listedTask: any = { id: "local-listed", didaId: "remote-listed", projectId: "p1", status: 0 };
     const listedPlugin = {
-        settings: { accessToken: "token", tasks: [listedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [listedTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest(url: string) {
@@ -439,7 +437,7 @@ async function run() {
 
     const uncertainTask: any = { id: "local-uncertain", didaId: "remote-uncertain", projectId: "p1", status: 0 };
     const uncertainPlugin = {
-        settings: { accessToken: "token", tasks: [uncertainTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [uncertainTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             buildApiUrl,
             async makeAuthenticatedRequest(url: string) {
@@ -468,7 +466,7 @@ async function run() {
     };
     let completedVerificationCalls = 0;
     const completedPlugin = {
-        settings: { accessToken: "token", tasks: [remotelyCompletedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
+        settings: { accessToken: "token", tasks: [remotelyCompletedTask], pendingSyncOperations: [], reverseCompletionMeta: {} },
         apiClient: {
             async getCompletedTasks() {
                 completedVerificationCalls++;
@@ -530,7 +528,6 @@ async function run() {
             tasks: [],
             pendingSyncOperations: [],
             reverseCompletionMeta: {},
-            syncConsistencyMeta: {},
             remoteInboxProjectId: "inbox999"
         },
         apiClient: {
@@ -572,7 +569,6 @@ async function run() {
             projects: [{ id: "cached-project", name: "缓存清单", color: "#10B981" }],
             pendingSyncOperations: [],
             reverseCompletionMeta: {},
-            syncConsistencyMeta: {},
             remoteInboxProjectId: "inbox999"
         },
         getProjectCatalog() {
@@ -625,7 +621,6 @@ async function run() {
             tasks: [],
             pendingSyncOperations: [],
             reverseCompletionMeta: {},
-            syncConsistencyMeta: {},
             remoteInboxProjectId: "inbox999"
         },
         apiClient: {

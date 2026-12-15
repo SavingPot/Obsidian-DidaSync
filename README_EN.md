@@ -4,7 +4,7 @@
 
 <p align="center">
 
-A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into your notes, with timeline, time block, Pomodoro, and sidebar management views.
+A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into your notes, with recent tasks view, time block, Pomodoro, and sidebar management views.
 
 </p>
 
@@ -44,7 +44,7 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 ## Why DidaSync
 
 - Faster sync: keep tasks synchronized between Obsidian and Dida365 / TickTick.
-- More native visualization: manage work with sidebar, time block, and timeline views, plus a standalone Pomodoro timer window.
+- More native visualization: manage work with sidebar, time block, and recent tasks views, plus a standalone Pomodoro timer window.
 - Smarter task workflows: use native task sync, task-to-note export, Markdown backlinks, and optional MCP integration.
 
 ## Product Overview
@@ -59,7 +59,7 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 | Capability | Description |
 |---------|-------------|
 | 🔄 **Two-way Sync And Native Task Flow** | Sync task status, content, and details between Obsidian and Dida365 / TickTick, and create or update tasks from native `- [ ]` syntax. |
-| 🗓️ **Multi-view Task Management** | Use sidebar, time block, timeline, and a standalone Pomodoro timer window for planning, execution, and review. |
+| 🗓️ **Multi-view Task Management** | Use sidebar, time block, recent tasks view, and a standalone Pomodoro timer window for planning, execution, and review. |
 | 🧭 **Four-quadrant View** | Split tasks by priority into important / urgent quadrants, with the same quick date filter as the task list; drag a task to another quadrant to change its priority. |
 | 🌲 **Task Structure Management** | Organize tasks with nested subtasks, drag reordering, drag-to-parent nesting, and cross-project moves. |
 | ✅ **Completed Task Review** | View completed tasks by time range to support reviews, reporting, and summaries. |

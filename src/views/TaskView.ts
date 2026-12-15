@@ -1,6 +1,6 @@
 import { ItemView, Notice, WorkspaceLeaf } from 'obsidian';
 import DidaSyncPlugin from '../main';
-import { Menu, Platform } from 'obsidian';
+import { Menu, Platform, setTooltip } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { AddTaskModal } from '../modals/AddTaskModal';
 import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
@@ -10,7 +10,10 @@ import { TaskContextMenu } from './TaskContextMenu';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
 import { TaskDetailsPanel, TaskDetailsPopup } from './TaskDetailsPanel';
-import { PomodoroViewModal } from '../modals/PomodoroViewModal';
+import { PomodoroController } from './PomodoroController';
+import { NoteSyncPanel } from './NoteSyncPanel';
+import { TimeBlockGestureController } from './TimeBlockGestureController';
+import { TaskSelectionController } from './TaskSelectionController';
 import { getCalendarCompletedFetchDecision, hasCalendarCompletedCacheForRange } from '../calendarCompletedFetch';
 import { buildCalendarMonthGrid, CalendarMode, dedupeCalendarTasks, getCalendarDateKey, getCalendarMonthRange, getCalendarTaskDates, getCalendarWeekRange, getCalendarYearRange, groupTasksByCalendarDate } from '../calendarMonth';
 import { resolveTaskIndex } from '../taskIndex';
@@ -21,11 +24,11 @@ import { applyTagHue, getTagColorClass } from '../tagColor';
 import { CalendarColorMode, getCalendarPriorityPaint, getCalendarProjectPaint, getCalendarTagPaint, getCalendarTaskPaint, normalizeCalendarColorMode } from '../calendarColor';
 import { getTaskDateFilterDate, getTaskDateFilterDefaultDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
-import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
+import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
 import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridNowIndicator, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES, TimeGridColumnLayoutOptions } from '../timeGrid';
-import { appendValidatedSvg, compareProjectGroups, debounce, elevateMenuAboveLayers, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
+import { compareProjectGroups, debounce, elevateMenuAboveLayers, setIconElement, setTextWithIcon, translateRepeatFlag } from '../utils';
 import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
 import { applyTaskPriorityClass, clearElement, renderTaskCheckItemsProgress, renderTaskTagChips as renderSharedTaskTagChips, renderTaskTitleContent as renderSharedTaskTitleContent } from '../taskCardRenderer';
@@ -107,23 +110,8 @@ export class TaskView extends ItemView {
     /** 正在响应 TaskStore 增量刷新时，忽略 renderTaskList 再次触发的同步。 */
     private isApplyingTaskStoreDelta = false;
     private elementAbortControllers = new WeakMap<Element, AbortController>();
-    private selectedTaskKeys = new Set<string>();
-    private taskSelectionMode = false;
-    private selectionAnchorKey: string | null = null;
-    private lastRenderedTaskRowKeys: string[] = [];
-    private suppressSelectionClickUntil = 0;
-    pomodoroInterval: number | null;
-    pomodoroTargetEndAt: number | null;
-    pomodoroAudioContext: AudioContext | null;
-    pomodoroAudioNodes: AudioNode[];
-    pomodoroElements: any;
-    isPomodoroDurationPickerVisible: boolean;
-    isPomodoroCustomInputVisible: boolean;
-    pomodoroCustomMinutes: string;
-    pomodoroTrendPeriod: "week" | "month" | "year";
-    pomodoroState: any;
-    pomodoroToggleBtn: HTMLButtonElement | null = null;
-    pomodoroWindow: PomodoroViewModal | null = null;
+    selection: TaskSelectionController;
+    pomodoro: PomodoroController;
     completedTasksQuery: CompletedTasksQuery;
     completedTasksLoading: boolean;
     completedTasksError: string;
@@ -139,6 +127,8 @@ export class TaskView extends ItemView {
     private calendarColorPanel: HTMLElement | null = null;
     private calendarColorPanelAnchor: HTMLElement | null = null;
     private calendarColorPanelLayer: LayerHandle | null = null;
+    noteSyncPanel: NoteSyncPanel;
+    gestures: TimeBlockGestureController;
 
     constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
         super(leaf);
@@ -148,15 +138,40 @@ export class TaskView extends ItemView {
         this.completedDateFilter = "last7";
         this.isComposing = false;
         this.viewMode = "task";
-        this.pomodoroInterval = null;
-        this.pomodoroTargetEndAt = null;
-        this.pomodoroAudioContext = null;
-        this.pomodoroAudioNodes = [];
-        this.pomodoroElements = {};
-        this.isPomodoroDurationPickerVisible = false;
-        this.isPomodoroCustomInputVisible = false;
-        this.pomodoroCustomMinutes = "";
-        this.pomodoroTrendPeriod = "week";
+        const view = this;
+        this.pomodoro = new PomodoroController({
+            get app() { return (view as any).app; },
+            plugin,
+            t: (key, params) => view.t(key, params),
+            getLanguage: () => view.getLanguage()
+        });
+        this.noteSyncPanel = new NoteSyncPanel({
+            plugin,
+            t: (key, params) => view.t(key, params),
+            renderTaskList: () => view.renderTaskList()
+        });
+        this.selection = new TaskSelectionController({
+            plugin,
+            get app() { return (view as any).app; },
+            getContainerEl: () => view.containerEl,
+            t: (key, params) => view.t(key, params),
+            renderTaskList: () => view.renderTaskList(),
+            buildTaskKeyMap: () => view.buildTaskKeyMap(),
+            resolveTaskOriginalIndex: (task) => view.resolveTaskOriginalIndex(task),
+            applyTaskScheduleValue: (task, value) => view.applyTaskScheduleValue(task, value),
+            updateNativeTaskDueDatesBatch: (tasks) => view.updateNativeTaskDueDatesBatch(tasks),
+            setTaskPriority: (index, priority) => view.setTaskPriority(index, priority),
+            closeTaskContextMenu: () => view.closeTaskContextMenu()
+        });
+        this.gestures = new TimeBlockGestureController({
+            plugin,
+            getContainerEl: () => view.containerEl,
+            getSelectedDate: () => view.selectedDate,
+            getRelativeDayLabelOptions: () => view.getRelativeDayLabelOptions(),
+            formatClockMinutes: (minutes) => view.formatClockMinutes(minutes),
+            t: (key, params) => view.t(key, params),
+            renderTaskList: () => view.renderTaskList()
+        });
         this.dateFilter = plugin.settings.defaultDateFilter
             && (TASK_DATE_FILTER_TAB_VALUES as string[]).includes(plugin.settings.defaultDateFilter)
             ? plugin.settings.defaultDateFilter
@@ -186,8 +201,6 @@ export class TaskView extends ItemView {
         this.taskComposerTags = [];
         this.isTaskComposerSubmitting = false;
 
-        this.initializePomodoroState();
-
         this.debouncedSearch = debounce((query: string) => {
             if (this.searchQuery !== query) {
                 this.searchQuery = query;
@@ -200,10 +213,10 @@ export class TaskView extends ItemView {
         if (typeof document !== "undefined" && typeof (this as any).registerDomEvent === "function") {
             this.registerDomEvent(document, "keydown", (event: KeyboardEvent) => {
                 if (event.key !== "Escape") return;
-                if (!this.selectedTaskKeys.size && !this.taskSelectionMode) return;
+                if (!this.selection.hasSelectionState()) return;
                 if (document.querySelector(".modal-container, .menu") || layerManager.hasOpenLayers()) return;
                 event.stopPropagation();
-                this.exitTaskSelection();
+                this.selection.exitTaskSelection();
             });
         }
     }
@@ -237,7 +250,7 @@ export class TaskView extends ItemView {
             if (this.viewMode === "task") {
                 this.refreshOpenDetailsFromStore(delta);
             }
-            this.pruneTaskSelection();
+            this.selection.pruneTaskSelection();
             this.closeOrphanedTaskContextMenu();
             this.syncTaskActiveHighlight();
         } finally {
@@ -362,951 +375,6 @@ export class TaskView extends ItemView {
         return getSharedTaskParentLabel(task, this.plugin.settings.tasks || [], this.t("common.untitledTask"));
     }
 
-    initializePomodoroState() {
-        const settings = this.getPomodoroSettings();
-        this.pomodoroState = {
-            phase: "focus",
-            isRunning: false,
-            remainingSeconds: 60 * settings.focusMinutes,
-            durationSeconds: 60 * settings.focusMinutes,
-            cycleFocusCount: 0
-        };
-    }
-
-    getPomodoroSettings() {
-        const settings = this.plugin.settings.pomodoroSettings || {};
-        const merged = { ...DEFAULT_SETTINGS.pomodoroSettings, ...settings };
-        merged.completionHistory = normalizePomodoroCompletionHistory(merged.completionHistory);
-        return merged;
-    }
-
-    async updatePomodoroSettings(update: any) {
-        const next = { ...this.getPomodoroSettings(), ...update };
-        next.completionHistory = normalizePomodoroCompletionHistory(next.completionHistory);
-        this.plugin.settings.pomodoroSettings = next;
-        await this.plugin.saveSettings();
-    }
-
-    getPomodoroDateKey(date: Date = new Date()) {
-        return getCalendarDateKey(date);
-    }
-
-    getPomodoroCompletionHistory() {
-        const history = this.getPomodoroSettings().completionHistory;
-        return history && typeof history === "object" ? history : {};
-    }
-
-    getTodayPomodoroStats() {
-        const key = this.getPomodoroDateKey();
-        return this.getPomodoroCompletionHistory()[key] || { sessions: 0, minutes: 0 };
-    }
-
-    async recordPomodoroCompletion(minutes: number) {
-        const settings = this.getPomodoroSettings();
-        const history = { ...this.getPomodoroCompletionHistory() };
-        const key = this.getPomodoroDateKey();
-        const stats = history[key] || { sessions: 0, minutes: 0 };
-        history[key] = {
-            sessions: (stats.sessions || 0) + 1,
-            minutes: (stats.minutes || 0) + minutes
-        };
-        await this.updatePomodoroSettings({
-            completionHistory: history,
-            totalFocusSessions: (settings.totalFocusSessions || 0) + 1,
-            totalFocusMinutes: (settings.totalFocusMinutes || 0) + minutes
-        });
-    }
-
-    getPomodoroTrendData(period: "week" | "month" | "year" = this.pomodoroTrendPeriod) {
-        const history = this.getPomodoroCompletionHistory();
-        const now = new Date();
-        const data: { label: string; minutes: number }[] = [];
-        if (period === "year") {
-            for (let i = 0; i < 12; i++) {
-                const minutes = Object.entries(history).reduce((sum, [key, value]) => {
-                    const date = new Date(`${key}T00:00:00`);
-                    return date.getFullYear() === now.getFullYear() && date.getMonth() === i
-                        ? sum + (value.minutes || 0)
-                        : sum;
-                }, 0);
-                data.push({ label: formatMonthShort(i, this.getLanguage()), minutes });
-            }
-        } else if (period === "month") {
-            const year = now.getFullYear();
-            const month = now.getMonth();
-            const days = new Date(year, month + 1, 0).getDate();
-            for (let i = 1; i <= days; i++) {
-                const date = new Date(year, month, i);
-                const stats = history[this.getPomodoroDateKey(date)] || { minutes: 0 };
-                data.push({ label: String(i), minutes: stats.minutes || 0 });
-            }
-        } else {
-            for (let i = 6; i >= 0; i--) {
-                const date = new Date(now);
-                date.setHours(0, 0, 0, 0);
-                date.setDate(now.getDate() - i);
-                const key = this.getPomodoroDateKey(date);
-                const stats = history[key] || { minutes: 0 };
-                data.push({
-                    label: formatWeekdayNarrow(date, this.getLanguage()),
-                    minutes: stats.minutes || 0
-                });
-            }
-        }
-        return data;
-    }
-
-    getPomodoroTrendSectionTitle() {
-        return this.t("taskView.pomodoroTrend");
-    }
-
-    getPomodoroTrendRangeLabel(period: "week" | "month" | "year" = this.pomodoroTrendPeriod) {
-        return period === "month" ? this.t("taskView.period.month") : period === "year" ? this.t("taskView.period.year") : this.t("taskView.period.week");
-    }
-
-    getPomodoroTrendAxisLabel(
-        item: { label: string; minutes: number },
-        index: number,
-        length: number,
-        period: "week" | "month" | "year" = this.pomodoroTrendPeriod
-    ) {
-        if (period === "year") return index % 2 === 0 || index === length - 1 ? item.label : "";
-        if (period !== "month") return item.label;
-        const label = parseInt(item.label, 10);
-        return label === 1 || label === length || label % 5 === 0 ? item.label : "";
-    }
-
-    buildPomodoroSmoothPath(points: { x: number; y: number }[]) {
-        if (!points || points.length === 0) return "";
-        if (points.length === 1) return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-        const xs = points.map((p) => p.x);
-        const ys = points.map((p) => p.y);
-        const slopes: number[] = [];
-        const tangents = new Array(points.length).fill(0);
-        for (let i = 0; i < points.length - 1; i++) {
-            const dx = xs[i + 1] - xs[i];
-            const dy = ys[i + 1] - ys[i];
-            slopes.push(dx === 0 ? 0 : dy / dx);
-        }
-        tangents[0] = slopes[0];
-        tangents[points.length - 1] = slopes[slopes.length - 1];
-        for (let i = 1; i < points.length - 1; i++) {
-            const prev = slopes[i - 1];
-            const next = slopes[i];
-            tangents[i] = prev === 0 || next === 0 || (prev > 0) !== (next > 0) ? 0 : (prev + next) / 2;
-        }
-        for (let i = 0; i < slopes.length; i++) {
-            if (slopes[i] === 0) {
-                tangents[i] = 0;
-                tangents[i + 1] = 0;
-            } else {
-                const a = tangents[i] / slopes[i];
-                const b = tangents[i + 1] / slopes[i];
-                const h = Math.hypot(a, b);
-                if (h > 3) {
-                    const scale = 3 / h;
-                    tangents[i] = scale * a * slopes[i];
-                    tangents[i + 1] = scale * b * slopes[i];
-                }
-            }
-        }
-        let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-        for (let i = 0; i < points.length - 1; i++) {
-            const p0 = points[i];
-            const p1 = points[i + 1];
-            const dx = p1.x - p0.x;
-            const prevSlope = i > 0 ? slopes[i - 1] : slopes[i];
-            const nextSlope = i < slopes.length - 1 ? slopes[i + 1] : slopes[i];
-            const hasPrevSwitch = i > 0 && slopes[i - 1] !== 0 && slopes[i] !== 0 && (slopes[i - 1] > 0) !== (slopes[i] > 0);
-            const hasNextSwitch = i < slopes.length - 1 && slopes[i] !== 0 && slopes[i + 1] !== 0 && (slopes[i] > 0) !== (slopes[i + 1] > 0);
-            let c1 = dx / 3;
-            let c2 = dx / 3;
-            if (p0.y !== p1.y) {
-                c1 = hasPrevSwitch ? 0.44 * dx : prevSlope !== 0 && slopes[i] !== 0 ? 0.36 * dx : c1;
-                c2 = hasNextSwitch ? 0.44 * dx : nextSlope !== 0 && slopes[i] !== 0 ? 0.36 * dx : c2;
-            }
-            const x1 = p0.x + c1;
-            const y1 = p0.y + tangents[i] * c1;
-            const x2 = p1.x - c2;
-            const y2 = p1.y - tangents[i + 1] * c2;
-            path += ` C ${x1.toFixed(2)} ${y1.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
-        }
-        return path;
-    }
-
-    buildPomodoroTrendSvg(data: { label: string; minutes: number }[], period: "week" | "month" | "year" = this.pomodoroTrendPeriod) {
-        const width = Math.max(period === "month" ? 220 : 320, data.length * (period === "month" ? 11 : 22));
-        const availableWidth = width - 28;
-        const step = data.length > 1 ? availableWidth / (data.length - 1) : availableWidth;
-        const maxMinutes = Math.max(1, ...data.map((item) => item.minutes || 0));
-        const points = data.map((item, index) => ({
-            x: 14 + step * index,
-            y: 118 - 76 * ((item.minutes || 0) / maxMinutes),
-            minutes: item.minutes || 0,
-            label: item.label
-        }));
-        const line = this.buildPomodoroSmoothPath(points);
-        const area = `${line} L ${points[points.length - 1].x.toFixed(2)} 118 L ${points[0].x.toFixed(2)} 118 Z`;
-        const dots = points.map((point) => `
-            <circle
-                cx="${point.x.toFixed(2)}"
-                cy="${point.y.toFixed(2)}"
-                r="2.5"
-                class="dida-pomodoro-trend-dot"
-                data-label="${point.label}"
-                data-minutes="${point.minutes}"
-            />
-        `).join("");
-        return {
-            chartWidth: width,
-            points,
-            svg: `
-            <svg class="dida-pomodoro-trend-svg" viewBox="0 0 ${width} 150" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                    <linearGradient id="dida-pomodoro-trend-gradient" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0%" stop-color="rgba(92, 111, 247, 0.55)"></stop>
-                        <stop offset="100%" stop-color="rgba(92, 111, 247, 0.02)"></stop>
-                    </linearGradient>
-                </defs>
-                <path d="${area}" class="dida-pomodoro-trend-area"></path>
-                <path d="${line}" class="dida-pomodoro-trend-line"></path>
-                ${dots}
-            </svg>
-        `
-        };
-    }
-
-    bindPomodoroTrendTooltip(container: HTMLElement) {
-        const tooltip = container.querySelector(".dida-pomodoro-trend-tooltip") as HTMLElement | null;
-        const dots = container.querySelectorAll(".dida-pomodoro-trend-dot");
-        if (!tooltip || dots.length === 0) return;
-        const handleEnter = (event: MouseEvent) => {
-            const target = event.currentTarget as HTMLElement;
-            const minutes = target.getAttribute("data-minutes") || "0";
-            tooltip.textContent = this.t("taskView.minutes", { minutes });
-            tooltip.classList.add("is-visible");
-            const bounds = container.getBoundingClientRect();
-            const left = event.clientX - bounds.left;
-            const top = event.clientY - bounds.top;
-            tooltip.setCssStyles({
-                left: `${left}px`,
-                top: `${Math.max(6, top - 16)}px`
-            });
-        };
-        const handleLeave = () => {
-            tooltip.classList.remove("is-visible");
-        };
-        dots.forEach((dot) => {
-            dot.addEventListener("mouseenter", handleEnter as any);
-            dot.addEventListener("mousemove", handleEnter as any);
-            dot.addEventListener("mouseleave", handleLeave);
-        });
-    }
-
-    getPomodoroSoundOptions() {
-        return [
-            {
-                value: "none",
-                label: this.t("pomodoro.noSound"),
-                icon: "music"
-            },
-            {
-                value: "rain",
-                label: this.t("pomodoro.sound.rain"),
-                icon: "cloud-hail"
-            },
-            {
-                value: "stream",
-                label: this.t("pomodoro.sound.stream"),
-                icon: "waves"
-            },
-            {
-                value: "forest",
-                label: this.t("pomodoro.sound.forest"),
-                icon: "trees"
-            },
-            {
-                value: "white",
-                label: this.t("pomodoro.sound.whiteNoise"),
-                icon: "audio-lines"
-            }
-        ];
-    }
-
-    getPomodoroPhaseLabel(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
-        if (phase === "shortBreak") return this.t("pomodoro.shortBreak");
-        if (phase === "longBreak") return this.t("pomodoro.longBreak");
-        // 未开始（或停止后重置）时不要显示「专注中」，否则会让人以为已经在计时。
-        return this.isPomodoroReadyToStart() ? this.t("pomodoro.ready") : this.t("pomodoro.focus");
-    }
-
-    getPomodoroPhaseDurationSeconds(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
-        const settings = this.getPomodoroSettings();
-        if (phase === "shortBreak") return 60 * Math.max(1, settings.shortBreakMinutes || 5);
-        if (phase === "longBreak") return 60 * Math.max(15, Math.min(30, settings.longBreakMinutes || 15));
-        return 60 * Math.max(1, Math.min(90, settings.focusMinutes || 25));
-    }
-
-    getPomodoroHintText(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
-        const settings = this.getPomodoroSettings();
-        return phase === "focus" || phase === "longBreak"
-            ? this.t("pomodoro.adjustHint")
-            : this.t("pomodoro.shortBreakHint", { minutes: Math.max(1, Math.min(15, settings.shortBreakMinutes || 5)) });
-    }
-
-    resetPomodoroPhase(phase: "focus" | "shortBreak" | "longBreak" = this.pomodoroState.phase) {
-        const durationSeconds = this.getPomodoroPhaseDurationSeconds(phase);
-        this.pomodoroState.phase = phase;
-        this.pomodoroState.durationSeconds = durationSeconds;
-        this.pomodoroState.remainingSeconds = durationSeconds;
-        this.pomodoroState.isRunning = false;
-        this.pomodoroTargetEndAt = null;
-        this.isPomodoroDurationPickerVisible = false;
-        this.isPomodoroCustomInputVisible = false;
-        this.pomodoroCustomMinutes = "";
-    }
-
-    formatPomodoroTime(seconds: number) {
-        const safeSeconds = Math.max(0, seconds);
-        const minutes = Math.floor(safeSeconds / 60);
-        const rest = safeSeconds % 60;
-        return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
-    }
-
-    isPomodoroReadyToStart() {
-        return !this.pomodoroState.isRunning && this.pomodoroState.remainingSeconds === this.pomodoroState.durationSeconds;
-    }
-
-    /** 打开番茄钟独立窗口。计时状态留在本视图，关窗后仍继续计时。 */
-    async openPomodoroWindow() {
-        if (!this.pomodoroWindow) {
-            this.pomodoroWindow = new PomodoroViewModal(this.app, this.plugin, {
-                render: (container) => this.renderPomodoroPanel(container),
-                onClose: () => {
-                    this.pomodoroWindow = null;
-                    this.pomodoroElements = {};
-                    this.updatePomodoroToggleState();
-                }
-            });
-        }
-        this.pomodoroWindow.open();
-        this.updatePomodoroToggleState();
-    }
-
-    async togglePomodoroWindow() {
-        if (this.pomodoroWindow) {
-            this.pomodoroWindow.close();
-            return;
-        }
-        await this.openPomodoroWindow();
-    }
-
-    /** 同步标题栏番茄钟按钮的选中态与提示文案。 */
-    private updatePomodoroToggleState() {
-        const btn = this.pomodoroToggleBtn;
-        if (!btn) return;
-        const isOpen = !!this.pomodoroWindow;
-        btn.classList.toggle("is-active", isOpen);
-        btn.setAttribute("aria-label", isOpen ? this.t("taskView.hidePomodoro") : this.t("taskView.showPomodoro"));
-    }
-
-    async startPomodoro() {
-        if (this.pomodoroState.isRunning) return;
-        if (this.pomodoroState.remainingSeconds <= 0) this.resetPomodoroPhase(this.pomodoroState.phase);
-        // A fresh focus session (not a resume after pause) is broadcast so
-        // integration plugins can log it in the current note.
-        const isNewFocusSession = this.pomodoroState.phase === "focus"
-            && this.pomodoroState.remainingSeconds === this.pomodoroState.durationSeconds;
-        this.pomodoroState.isRunning = true;
-        this.isPomodoroDurationPickerVisible = false;
-        this.isPomodoroCustomInputVisible = false;
-        this.pomodoroTargetEndAt = Date.now() + this.pomodoroState.remainingSeconds * 1000;
-        this.clearPomodoroInterval();
-        this.pomodoroInterval = window.setInterval(() => this.handlePomodoroTick(), 250);
-        await this.startPomodoroBackgroundSound().catch(() => { });
-        this.renderPomodoroPanel();
-        this.updatePomodoroUI();
-        if (isNewFocusSession) {
-            const minutes = Math.max(1, Math.round(this.pomodoroState.durationSeconds / 60));
-            this.plugin.emitPomodoroStartedEvent(minutes);
-        }
-    }
-
-    pausePomodoro() {
-        if (!this.pomodoroState.isRunning) return;
-        const remaining = getTimerRemainingSeconds(this.pomodoroTargetEndAt);
-        this.pomodoroState.remainingSeconds = remaining;
-        this.pomodoroState.isRunning = false;
-        this.pomodoroTargetEndAt = null;
-        this.clearPomodoroInterval();
-        this.stopPomodoroBackgroundSound();
-        this.updatePomodoroUI();
-    }
-
-    stopPomodoro() {
-        this.pausePomodoro();
-        this.resetPomodoroPhase("focus");
-        this.renderPomodoroPanel();
-        this.updatePomodoroUI();
-    }
-
-    clearPomodoroInterval() {
-        if (this.pomodoroInterval) {
-            window.clearInterval(this.pomodoroInterval);
-            this.pomodoroInterval = null;
-        }
-    }
-
-    handlePomodoroTick() {
-        if (!this.pomodoroState.isRunning || !this.pomodoroTargetEndAt) return;
-        const remaining = getTimerRemainingSeconds(this.pomodoroTargetEndAt);
-        if (remaining !== this.pomodoroState.remainingSeconds) {
-            this.pomodoroState.remainingSeconds = remaining;
-            this.updatePomodoroUI();
-        }
-        if (remaining <= 0) this.completePomodoroPhase();
-    }
-
-    async completePomodoroPhase() {
-        const phase = this.pomodoroState.phase;
-        const minutes = Math.round(this.pomodoroState.durationSeconds / 60);
-        this.clearPomodoroInterval();
-        this.stopPomodoroBackgroundSound();
-        this.pomodoroState.isRunning = false;
-        this.pomodoroTargetEndAt = null;
-        this.pomodoroState.remainingSeconds = 0;
-        if (phase === "focus") {
-            const count = this.pomodoroState.cycleFocusCount + 1;
-            const isLongBreak = count >= 4;
-            this.pomodoroState.cycleFocusCount = isLongBreak ? 0 : count;
-            await this.recordPomodoroCompletion(minutes);
-            this.resetPomodoroPhase(isLongBreak ? "longBreak" : "shortBreak");
-            new Notice(isLongBreak ? this.t("pomodoro.longBreakStarted") : this.t("pomodoro.shortBreakDoneLong"));
-        } else {
-            this.resetPomodoroPhase("focus");
-            new Notice(this.t("pomodoro.breakDone"));
-        }
-        await this.openPomodoroWindow();
-        this.updatePomodoroUI();
-    }
-
-    async cyclePomodoroSound() {
-        const options = this.getPomodoroSoundOptions();
-        const settings = this.getPomodoroSettings();
-        const currentIndex = options.findIndex((item) => item.value === settings.selectedSound);
-        const next = options[(currentIndex + 1 + options.length) % options.length];
-        await this.updatePomodoroSettings({ selectedSound: next.value });
-        if (this.pomodoroState.isRunning) await this.startPomodoroBackgroundSound().catch(() => { });
-        else this.stopPomodoroBackgroundSound();
-        this.updatePomodoroUI();
-    }
-
-    async editPomodoroDuration() {
-        const phase = this.pomodoroState.phase;
-        if (phase === "focus" || phase === "longBreak") {
-            this.isPomodoroDurationPickerVisible = !this.isPomodoroDurationPickerVisible;
-            if (!this.isPomodoroDurationPickerVisible) {
-                this.isPomodoroCustomInputVisible = false;
-                this.pomodoroCustomMinutes = "";
-            }
-            this.renderPomodoroPanel();
-        } else {
-            new Notice(this.t("pomodoro.adjustInSettings"));
-        }
-    }
-
-    getPomodoroDurationPickerConfig() {
-        if (this.pomodoroState.phase === "longBreak") {
-            const settings = this.getPomodoroSettings();
-            return {
-                title: this.t("pomodoro.startFromLongPreset"),
-                minMinutes: 15,
-                maxMinutes: 30,
-                defaults: DEFAULT_SETTINGS.pomodoroSettings.longBreakPresetMinutes,
-                presets: normalizePomodoroPresetMinutes(
-                    settings.longBreakPresetMinutes,
-                    15,
-                    30,
-                    DEFAULT_SETTINGS.pomodoroSettings.longBreakPresetMinutes
-                )
-            };
-        }
-        const settings = this.getPomodoroSettings();
-        return {
-            title: this.t("pomodoro.startFromFocusPreset"),
-            minMinutes: 1,
-            maxMinutes: 90,
-            defaults: DEFAULT_SETTINGS.pomodoroSettings.focusPresetMinutes,
-            presets: normalizePomodoroPresetMinutes(
-                settings.focusPresetMinutes,
-                1,
-                90,
-                DEFAULT_SETTINGS.pomodoroSettings.focusPresetMinutes
-            )
-        };
-    }
-
-    async removePomodoroPresetMinutes(value: number) {
-        const config = this.getPomodoroDurationPickerConfig();
-        if (config.defaults.includes(value)) return;
-        const settings = this.getPomodoroSettings();
-        if (this.pomodoroState.phase === "longBreak") {
-            const next = normalizePomodoroPresetMinutes(
-                (settings.longBreakPresetMinutes || []).filter((item) => item !== value),
-                config.minMinutes,
-                config.maxMinutes,
-                config.defaults
-            );
-            await this.updatePomodoroSettings({ longBreakPresetMinutes: next });
-        } else {
-            const next = normalizePomodoroPresetMinutes(
-                (settings.focusPresetMinutes || []).filter((item) => item !== value),
-                config.minMinutes,
-                config.maxMinutes,
-                config.defaults
-            );
-            await this.updatePomodoroSettings({ focusPresetMinutes: next });
-        }
-        this.renderPomodoroPanel();
-        this.updatePomodoroUI();
-    }
-
-    async applyPomodoroDurationSelection(value: number) {
-        const config = this.getPomodoroDurationPickerConfig();
-        if (!Number.isFinite(value) || value < config.minMinutes || value > config.maxMinutes) {
-            new Notice(this.t("taskView.enterMinutesRange", { min: config.minMinutes, max: config.maxMinutes }));
-            return;
-        }
-        if (this.pomodoroState.phase === "longBreak") {
-            const settings = this.getPomodoroSettings();
-            const presets = normalizePomodoroPresetMinutes(
-                [...(settings.longBreakPresetMinutes || []), value],
-                config.minMinutes,
-                config.maxMinutes,
-                DEFAULT_SETTINGS.pomodoroSettings.longBreakPresetMinutes
-            );
-            await this.updatePomodoroSettings({ longBreakMinutes: value, longBreakPresetMinutes: presets });
-            this.pausePomodoro();
-            this.resetPomodoroPhase("longBreak");
-        } else {
-            const settings = this.getPomodoroSettings();
-            const presets = normalizePomodoroPresetMinutes(
-                [...(settings.focusPresetMinutes || []), value],
-                config.minMinutes,
-                config.maxMinutes,
-                DEFAULT_SETTINGS.pomodoroSettings.focusPresetMinutes
-            );
-            await this.updatePomodoroSettings({ focusMinutes: value, focusPresetMinutes: presets });
-            this.pausePomodoro();
-            this.resetPomodoroPhase("focus");
-        }
-        this.isPomodoroDurationPickerVisible = false;
-        this.isPomodoroCustomInputVisible = false;
-        this.pomodoroCustomMinutes = "";
-        this.renderPomodoroPanel();
-        this.updatePomodoroUI();
-    }
-
-    async submitPomodoroCustomDuration() {
-        const value = parseInt(this.pomodoroCustomMinutes, 10);
-        await this.applyPomodoroDurationSelection(value);
-    }
-
-    closePomodoroDurationPicker() {
-        this.isPomodoroDurationPickerVisible = false;
-        this.isPomodoroCustomInputVisible = false;
-        this.pomodoroCustomMinutes = "";
-        this.renderPomodoroPanel();
-    }
-
-    async startPomodoroBackgroundSound() {
-        this.stopPomodoroBackgroundSound();
-        const settings = this.getPomodoroSettings();
-        if (!this.pomodoroState.isRunning || settings.selectedSound === "none") return;
-        const AudioContextCtor: typeof AudioContext | undefined = (window as any).AudioContext || (window as any).webkitAudioContext;
-        if (!AudioContextCtor) return;
-        if (!this.pomodoroAudioContext) this.pomodoroAudioContext = new AudioContextCtor();
-        if (this.pomodoroAudioContext.state === "suspended") {
-            try {
-                await this.pomodoroAudioContext.resume();
-            } catch (e) {
-                return;
-            }
-        }
-        if (settings.selectedSound === "forest") {
-            this.pomodoroAudioNodes = this.createPomodoroForestNodes(this.pomodoroAudioContext);
-            return;
-        }
-        const source = this.pomodoroAudioContext.createBufferSource();
-        source.buffer = this.createPomodoroNoiseBuffer(
-            this.pomodoroAudioContext,
-            settings.selectedSound === "stream" ? "brown" : "white"
-        );
-        source.loop = true;
-        const filter = this.pomodoroAudioContext.createBiquadFilter();
-        const gain = this.pomodoroAudioContext.createGain();
-        if (settings.selectedSound === "rain") {
-            filter.type = "highpass";
-            filter.frequency.value = 900;
-            gain.gain.value = 0.015;
-        } else if (settings.selectedSound === "stream") {
-            filter.type = "lowpass";
-            filter.frequency.value = 500;
-            gain.gain.value = 0.03;
-        } else {
-            filter.type = "bandpass";
-            filter.frequency.value = 1200;
-            gain.gain.value = 0.018;
-        }
-        source.connect(filter);
-        filter.connect(gain);
-        gain.connect(this.pomodoroAudioContext.destination);
-        source.start();
-        this.pomodoroAudioNodes = [source, filter, gain];
-    }
-
-    stopPomodoroBackgroundSound() {
-        if (!this.pomodoroAudioNodes || this.pomodoroAudioNodes.length === 0) return;
-        this.pomodoroAudioNodes.forEach((node) => {
-            try {
-                if (typeof (node as any).stop === "function") (node as any).stop();
-            } catch (e) { }
-            try {
-                if (typeof (node as any).disconnect === "function") (node as any).disconnect();
-            } catch (e) { }
-        });
-        this.pomodoroAudioNodes = [];
-    }
-
-    createPomodoroNoiseBuffer(context: AudioContext, type: "white" | "brown" = "white") {
-        const length = 4 * context.sampleRate;
-        const buffer = context.createBuffer(1, length, context.sampleRate);
-        const data = buffer.getChannelData(0);
-        let last = 0;
-        for (let i = 0; i < length; i++) {
-            const value = 2 * Math.random() - 1;
-            if (type === "brown") {
-                last = (last + 0.02 * value) / 1.02;
-                data[i] = 3.5 * last;
-            } else {
-                data[i] = value;
-            }
-        }
-        return buffer;
-    }
-
-    createPomodoroForestNodes(context: AudioContext) {
-        const nodes: AudioNode[] = [];
-        const noise = context.createBufferSource();
-        noise.buffer = this.createPomodoroNoiseBuffer(context, "brown");
-        noise.loop = true;
-        const filter = context.createBiquadFilter();
-        filter.type = "bandpass";
-        filter.frequency.value = 900;
-        filter.Q.value = 0.35;
-        const gain = context.createGain();
-        gain.gain.value = 0.016;
-        noise.connect(filter);
-        filter.connect(gain);
-        gain.connect(context.destination);
-        noise.start();
-        nodes.push(noise, filter, gain);
-
-        const bird = context.createBufferSource();
-        bird.buffer = this.createPomodoroBirdBuffer(context);
-        bird.loop = true;
-        const birdFilter = context.createBiquadFilter();
-        birdFilter.type = "highpass";
-        birdFilter.frequency.value = 1400;
-        const birdGain = context.createGain();
-        birdGain.gain.value = 0.03;
-        bird.connect(birdFilter);
-        birdFilter.connect(birdGain);
-        birdGain.connect(context.destination);
-        bird.start();
-        nodes.push(bird, birdFilter, birdGain);
-        return nodes;
-    }
-
-    createPomodoroBirdBuffer(context: AudioContext) {
-        const length = 6 * context.sampleRate;
-        const buffer = context.createBuffer(1, length, context.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < length; i++) data[i] = 0.004 * (2 * Math.random() - 1);
-        [
-            { start: 0.45, duration: 0.16, from: 2400, to: 3200 },
-            { start: 0.78, duration: 0.1, from: 3100, to: 2700 },
-            { start: 2.1, duration: 0.18, from: 2200, to: 3600 },
-            { start: 3.35, duration: 0.12, from: 2800, to: 3400 },
-            { start: 4.62, duration: 0.14, from: 2500, to: 3000 }
-        ].forEach((segment) => {
-            const start = Math.floor(segment.start * context.sampleRate);
-            const duration = Math.floor(segment.duration * context.sampleRate);
-            for (let i = 0; i < duration && start + i < length; i++) {
-                const progress = i / duration;
-                const freq = segment.from + (segment.to - segment.from) * progress;
-                const amp = Math.sin(Math.PI * progress);
-                const phase = 2 * Math.PI * freq * (i / context.sampleRate);
-                data[start + i] += Math.sin(phase) * amp * 0.08;
-            }
-        });
-        return buffer;
-    }
-
-    renderPomodoroPanel(container: HTMLElement | null = this.pomodoroWindow?.contentEl ?? null) {
-        if (!container) {
-            this.pomodoroElements = {};
-            return;
-        }
-        container.empty();
-        this.pomodoroElements = {};
-        this.getPomodoroSettings();
-        const stats = this.getTodayPomodoroStats();
-        const panel = container.createDiv("dida-pomodoro-panel");
-        const summary = panel.createDiv("dida-pomodoro-summary");
-        summary.textContent = this.t("pomodoro.todaySummary", { sessions: stats.sessions || 0, minutes: stats.minutes || 0 });
-
-        const ringCard = panel.createDiv("dida-pomodoro-ring-card");
-        let progressCircle: SVGCircleElement | null = null;
-        let phaseEl: HTMLElement | null = null;
-        let timeEl: HTMLElement | null = null;
-        let hintEl: HTMLElement | null = null;
-
-        if (!this.isPomodoroDurationPickerVisible || (this.pomodoroState.phase !== "focus" && this.pomodoroState.phase !== "longBreak")) {
-            const ringButton = ringCard.createDiv("dida-pomodoro-ring-button");
-            const ringSvg = ringButton.createSvg("svg", {
-                cls: "dida-pomodoro-ring",
-                attr: { viewBox: "0 0 120 120", "aria-hidden": "true" }
-            });
-            ringSvg.createSvg("circle", {
-                cls: "dida-pomodoro-ring-track",
-                attr: { cx: "60", cy: "60", r: "52" }
-            });
-            progressCircle = ringSvg.createSvg("circle", {
-                cls: "dida-pomodoro-ring-progress",
-                attr: { cx: "60", cy: "60", r: "52" }
-            }) as SVGCircleElement;
-            const ringCenter = ringButton.createSpan({ cls: "dida-pomodoro-ring-center" });
-            phaseEl = ringCenter.createSpan({ cls: "dida-pomodoro-phase" });
-            timeEl = ringCenter.createSpan({ cls: "dida-pomodoro-time" });
-            hintEl = ringCenter.createSpan({ cls: "dida-pomodoro-hint" });
-            if (timeEl) {
-                timeEl.setAttribute("aria-label", this.getPomodoroHintText(this.pomodoroState.phase));
-                timeEl.setAttribute("role", "button");
-                timeEl.setAttribute("tabindex", "0");
-                timeEl.addEventListener("click", async (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    await this.editPomodoroDuration();
-                });
-                timeEl.addEventListener("keydown", async (event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    await this.editPomodoroDuration();
-                });
-            }
-        } else {
-            const config = this.getPomodoroDurationPickerConfig();
-            const picker = ringCard.createDiv("dida-pomodoro-picker");
-            const header = picker.createDiv("dida-pomodoro-picker-header");
-            header.createDiv({ cls: "dida-pomodoro-picker-title", text: config.title });
-            const closeBtn = header.createEl("button", { cls: "dida-pomodoro-picker-close-btn", text: "×" });
-            closeBtn.type = "button";
-            closeBtn.setAttribute("aria-label", this.t("pomodoro.closePicker"));
-            closeBtn.addEventListener("click", () => this.closePomodoroDurationPicker());
-
-            const grid = picker.createDiv("dida-pomodoro-picker-grid");
-            config.presets.forEach((value) => {
-                const option = grid.createEl("button", { cls: "dida-pomodoro-picker-option", text: `${value}:00` });
-                option.type = "button";
-                option.addEventListener("click", async () => this.applyPomodoroDurationSelection(value));
-                if (!config.defaults.includes(value)) {
-                    option.classList.add("is-removable");
-                    const removeBtn = option.createEl("button", { cls: "dida-pomodoro-picker-remove-btn", text: "−" });
-                    removeBtn.type = "button";
-                    removeBtn.setAttribute("aria-label", this.t("pomodoro.removeOption", { minutes: value }));
-                    removeBtn.addEventListener("click", async (event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        await this.removePomodoroPresetMinutes(value);
-                    });
-                }
-            });
-            const customToggle = grid.createEl("button", {
-                cls: "dida-pomodoro-picker-option dida-pomodoro-picker-custom-toggle",
-                text: "+"
-            });
-            customToggle.type = "button";
-            customToggle.setAttribute("aria-label", this.t("pomodoro.customDuration"));
-            customToggle.addEventListener("click", () => {
-                this.isPomodoroCustomInputVisible = !this.isPomodoroCustomInputVisible;
-                if (!this.isPomodoroCustomInputVisible) this.pomodoroCustomMinutes = "";
-                this.renderPomodoroPanel();
-            });
-            if (this.isPomodoroCustomInputVisible) {
-                const row = picker.createDiv("dida-pomodoro-picker-custom-row");
-                const input = row.createEl("input", {
-                    type: "number",
-                    cls: "dida-pomodoro-picker-custom-input",
-                    placeholder: this.t("taskView.minutesRange", { min: config.minMinutes, max: config.maxMinutes })
-                });
-                input.min = String(config.minMinutes);
-                input.max = String(config.maxMinutes);
-                input.step = "1";
-                input.value = this.pomodoroCustomMinutes;
-                input.addEventListener("input", (event: any) => {
-                    this.pomodoroCustomMinutes = event.target.value;
-                });
-                input.addEventListener("keydown", async (event) => {
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        await this.submitPomodoroCustomDuration();
-                    }
-                });
-                const applyBtn = row.createEl("button", { cls: "dida-pomodoro-picker-apply-btn", text: this.t("common.confirm") });
-                applyBtn.type = "button";
-                applyBtn.addEventListener("click", async () => this.submitPomodoroCustomDuration());
-            }
-        }
-
-        const controls = panel.createDiv("dida-pomodoro-controls");
-        const readyToStart = this.isPomodoroReadyToStart();
-        const isBreakPhase = this.pomodoroState.phase === "shortBreak" || this.pomodoroState.phase === "longBreak";
-        if (readyToStart && isBreakPhase) controls.classList.add("is-break-ready");
-
-        if (readyToStart) {
-            const startBtn = controls.createEl("button", {
-                cls: "dida-pomodoro-control-btn dida-pomodoro-primary-btn dida-pomodoro-single-start-btn"
-            });
-            startBtn.type = "button";
-            startBtn.setAttribute("aria-label", this.t("pomodoro.start"));
-            startBtn.textContent = this.t("pomodoro.start");
-            startBtn.addEventListener("click", async () => this.startPomodoro());
-            if (isBreakPhase) {
-                const stopBreak = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
-                stopBreak.type = "button";
-                stopBreak.setAttribute("aria-label", this.t("pomodoro.stopBreakAndFocus"));
-                setIconElement(stopBreak, "square");
-                stopBreak.addEventListener("click", () => this.stopPomodoro());
-            }
-        } else {
-            const toggleBtn = controls.createEl("button", {
-                cls: "dida-pomodoro-control-btn dida-pomodoro-primary-btn"
-            });
-            toggleBtn.type = "button";
-            toggleBtn.addEventListener("click", async () => {
-                if (this.pomodoroState.isRunning) this.pausePomodoro();
-                else await this.startPomodoro();
-            });
-            const stopBtn = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
-            stopBtn.type = "button";
-            stopBtn.setAttribute("aria-label", this.t("pomodoro.stop"));
-            setIconElement(stopBtn, "square");
-            stopBtn.addEventListener("click", () => this.stopPomodoro());
-            const soundBtn = controls.createEl("button", { cls: "dida-pomodoro-control-btn" });
-            soundBtn.type = "button";
-            soundBtn.setAttribute("aria-label", this.t("pomodoro.switchSound"));
-            soundBtn.addEventListener("click", async () => this.cyclePomodoroSound());
-            this.pomodoroElements = {
-                wrapper: panel,
-                toggleBtn,
-                soundBtn,
-                progressCircle,
-                phaseEl,
-                timeEl,
-                hintEl,
-                summaryEl: summary
-            };
-        }
-
-        if (readyToStart) {
-            this.pomodoroElements = {
-                wrapper: panel,
-                toggleBtn: null,
-                soundBtn: null,
-                progressCircle,
-                phaseEl,
-                timeEl,
-                hintEl,
-                summaryEl: summary
-            };
-        }
-
-        const trendSection = panel.createDiv("dida-pomodoro-trend-section");
-        const trendHeader = trendSection.createDiv("dida-pomodoro-trend-header");
-        trendHeader.createDiv({ cls: "dida-pomodoro-trend-title", text: this.getPomodoroTrendSectionTitle() });
-        const tabs = trendHeader.createDiv("dida-pomodoro-trend-tabs");
-        [
-            { key: "week", label: this.t("pomodoro.range.week") },
-            { key: "month", label: this.t("pomodoro.range.month") },
-            { key: "year", label: this.t("pomodoro.range.year") }
-        ].forEach((item) => {
-            const tab = tabs.createEl("button", {
-                cls: `dida-pomodoro-trend-tab${this.pomodoroTrendPeriod === item.key ? " is-active" : ""}`,
-                text: item.label
-            });
-            tab.type = "button";
-            tab.addEventListener("click", () => {
-                this.pomodoroTrendPeriod = item.key as "week" | "month" | "year";
-                this.renderPomodoroPanel();
-            });
-        });
-        const trendData = this.getPomodoroTrendData();
-        const chart = trendSection.createDiv("dida-pomodoro-trend-chart");
-        const plot = chart.createDiv("dida-pomodoro-trend-plot");
-        const svgData = this.buildPomodoroTrendSvg(trendData, this.pomodoroTrendPeriod);
-        plot.setCssStyles({
-            width: `${svgData.chartWidth}px`,
-            minWidth: `${svgData.chartWidth}px`
-        });
-        appendValidatedSvg(plot, svgData.svg);
-        trendSection.createDiv("dida-pomodoro-trend-tooltip");
-        const axis = chart.createDiv("dida-pomodoro-trend-axis");
-        axis.setCssStyles({
-            width: `${svgData.chartWidth}px`,
-            minWidth: `${svgData.chartWidth}px`
-        });
-        svgData.points.forEach((point, index) => {
-            const item = trendData[index];
-            const label = axis.createDiv("dida-pomodoro-trend-axis-item");
-            label.setCssStyles({ left: `${point.x}px` });
-            label.createDiv("dida-pomodoro-trend-label").textContent = this.getPomodoroTrendAxisLabel(item, index, trendData.length);
-        });
-        this.bindPomodoroTrendTooltip(trendSection);
-        this.updatePomodoroUI();
-    }
-
-    updatePomodoroUI() {
-        if (!this.pomodoroElements || !this.pomodoroElements.wrapper) return;
-        const settings = this.getPomodoroSettings();
-        const stats = this.getTodayPomodoroStats();
-        const duration = Math.max(1, this.pomodoroState.durationSeconds);
-        const remaining = Math.max(0, this.pomodoroState.remainingSeconds);
-        const progress = Math.min(1, Math.max(0, (duration - remaining) / duration));
-        const circumference = 2 * Math.PI * 52;
-        if (this.pomodoroElements.progressCircle) {
-            this.pomodoroElements.progressCircle.setAttribute("stroke-dasharray", `${circumference}`);
-            this.pomodoroElements.progressCircle.setAttribute("stroke-dashoffset", `${circumference * (1 - progress)}`);
-        }
-        this.pomodoroElements.wrapper?.setAttribute("data-phase", this.pomodoroState.phase);
-        if (this.pomodoroElements.phaseEl) this.pomodoroElements.phaseEl.textContent = this.getPomodoroPhaseLabel();
-        if (this.pomodoroElements.timeEl) this.pomodoroElements.timeEl.textContent = this.formatPomodoroTime(remaining);
-        if (this.pomodoroElements.hintEl) this.pomodoroElements.hintEl.textContent = this.getPomodoroHintText(this.pomodoroState.phase);
-        if (this.pomodoroElements.timeEl) this.pomodoroElements.timeEl.setAttribute("aria-label", this.getPomodoroHintText(this.pomodoroState.phase));
-        const sound = this.getPomodoroSoundOptions().find((item) => item.value === settings.selectedSound);
-        if (this.pomodoroElements.summaryEl) {
-            this.pomodoroElements.summaryEl.textContent = this.t("pomodoro.todaySummary", { sessions: stats.sessions || 0, minutes: stats.minutes || 0 });
-        }
-        if (this.pomodoroElements.toggleBtn) {
-            this.pomodoroElements.toggleBtn.setAttribute("aria-label", this.pomodoroState.isRunning ? this.t("pomodoro.pause") : this.t("pomodoro.resume"));
-            setIconElement(this.pomodoroElements.toggleBtn, this.pomodoroState.isRunning ? "pause" : "play");
-        }
-        if (this.pomodoroElements.soundBtn) {
-            this.pomodoroElements.soundBtn.setAttribute("aria-label", sound ? sound.label : this.t("pomodoro.noSound"));
-            setIconElement(this.pomodoroElements.soundBtn, sound ? sound.icon : "music");
-        }
-    }
-
     async checkPluginStatusAndNotify() {
         return this.plugin.checkPluginStatusAndNotify();
     }
@@ -1390,19 +458,7 @@ export class TaskView extends ItemView {
         container.empty();
         container.addClass("dida-task-view");
         this.viewMode = this.plugin.settings.defaultViewMode || "task";
-        const handleVisibilityChange = () => {
-            if (!this.pomodoroState.isRunning || !this.pomodoroTargetEndAt) return;
-            if (document.visibilityState === "hidden") {
-                this.clearPomodoroInterval();
-                this.stopPomodoroBackgroundSound();
-                return;
-            }
-            this.handlePomodoroTick();
-            if (this.pomodoroState.isRunning && !this.pomodoroInterval) {
-                this.pomodoroInterval = window.setInterval(() => this.handlePomodoroTick(), 250);
-                void this.startPomodoroBackgroundSound().catch(() => { });
-            }
-        };
+        const handleVisibilityChange = () => this.pomodoro.handleVisibilityChange();
         document.addEventListener("visibilitychange", handleVisibilityChange);
         this.eventCleanupHandlers.push(() => document.removeEventListener("visibilitychange", handleVisibilityChange));
         this.subscribeTaskStore();
@@ -1417,12 +473,7 @@ export class TaskView extends ItemView {
         this.closeCalendarColorPanel();
         this.closeComposerMenu();
         this.closeComposerTagMenu();
-        this.pomodoroWindow?.close();
-        this.pomodoroWindow = null;
-        this.clearPomodoroInterval();
-        this.stopPomodoroBackgroundSound();
-        this.pomodoroState.isRunning = false;
-        this.pomodoroTargetEndAt = null;
+        this.pomodoro.dispose();
         if (this.eventCleanupHandlers) {
             this.eventCleanupHandlers.forEach((cleanup) => cleanup());
             this.eventCleanupHandlers = [];
@@ -2113,6 +1164,25 @@ export class TaskView extends ItemView {
         return controller.signal;
     }
 
+    /** 列表 / 日视图共用：任务已关联 Markdown 笔记时显示可点击的链接图标。 */
+    private createLinkedMarkdownButton(task: DidaTask): HTMLButtonElement | null {
+        if (!task?.didaId || !this.plugin.hasLinkedMarkdownFile(task.didaId)) return null;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "dida-linked-markdown-btn";
+        const label = this.t("taskView.linkedMarkdown");
+        button.setAttribute("aria-label", label);
+        if (typeof setTooltip === "function") setTooltip(button, label);
+        setIconElement(button, "link");
+        button.onmousedown = (event) => event.stopPropagation();
+        button.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void this.plugin.jumpToDidaIdInFile(task.didaId!, button);
+        };
+        return button;
+    }
+
     private buildTaskRowSignature(
         task: DidaTask,
         taskKey: string,
@@ -2140,6 +1210,7 @@ export class TaskView extends ItemView {
             scope,
             matchedTaskKeys ? matchedTaskKeys.has(taskKey) : true,
             expanded,
+            this.plugin.hasLinkedMarkdownFile(task.didaId),
             children.map((child) => `${getDidaTaskTreeKey(child)}:${child.status === 2 ? 2 : 0}`).join("|"),
             projectColor,
             this.plugin.settings.hideAllDayTimeRange === true,
@@ -2176,7 +1247,7 @@ export class TaskView extends ItemView {
         if (matchedTaskKeys && taskKey && !matchedTaskKeys.has(taskKey)) {
             taskItem.addClass("dida-task-filter-context");
         }
-        if (taskKey && this.selectedTaskKeys.has(taskKey)) taskItem.addClass("is-task-selected");
+        if (taskKey && this.selection.isSelected(taskKey)) taskItem.addClass("is-task-selected");
 
         this.rebindElement(taskItem, (signal) => {
             taskItem.addEventListener("contextmenu", (event) => {
@@ -2185,22 +1256,13 @@ export class TaskView extends ItemView {
                 event.stopPropagation();
                 if (Platform.isMobile) {
                     // 长按 = 进入多选；吞掉长按后续的合成 click，避免刚选中的行又被取消。
-                    this.suppressSelectionClickUntil = Date.now() + 400;
-                    this.enterTaskSelectionFromRow(task);
+                    this.selection.beginLongPressSelection(task);
                     return;
                 }
-                if (this.isTaskSelectionActive()) {
-                    const clickedKey = getDidaTaskTreeKey(task);
-                    if (clickedKey && !this.selectedTaskKeys.has(clickedKey)) {
-                        this.selectedTaskKeys.add(clickedKey);
-                        this.selectionAnchorKey = clickedKey;
-                        this.taskSelectionMode = true;
-                        this.syncTaskSelectionUI();
-                    }
-                }
+                this.selection.selectFromContextMenu(task);
                 this.openTaskContextMenu(task, taskItem, event);
             }, { signal });
-            taskItem.addEventListener("click", (event) => this.handleTaskRowSelectionClick(event, task), { capture: true, signal });
+            taskItem.addEventListener("click", (event) => this.selection.handleTaskRowSelectionClick(event, task), { capture: true, signal });
             taskItem.addEventListener("dragstart", (e) => {
                 e.stopPropagation();
                 taskItem.classList.add("dragging");
@@ -2354,6 +1416,9 @@ export class TaskView extends ItemView {
             };
         }
 
+        const linkedMarkdownBtn = this.createLinkedMarkdownButton(task);
+        if (linkedMarkdownBtn) rightButtons.appendChild(linkedMarkdownBtn);
+
         // 同步状态图标只在异常时显示：已绑定滴答的正常任务不渲染，避免每行右侧多一个常驻图标
         if (task.syncPlacementPending) {
             const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status pending" });
@@ -2414,7 +1479,7 @@ export class TaskView extends ItemView {
                 taskItem.setAttribute("data-render-signature", signature);
             }
             entries.push({ key: taskKey, kind: "row", element: taskItem });
-            this.lastRenderedTaskRowKeys.push(taskKey);
+            this.selection.recordRenderedRowKey(taskKey);
 
             const collapsedStates = this.plugin.settings.childTaskCollapsedStates || {};
             const collapsed = resolveDidaTaskCollapsedState(task, children.length, collapsedStates);
@@ -2572,13 +1637,12 @@ export class TaskView extends ItemView {
             });
             setIconElement(pomodoroToggleBtn, "circle-star");
             pomodoroToggleBtn.addEventListener("click", () => {
-                void this.togglePomodoroWindow();
+                void this.pomodoro.togglePomodoroWindow();
             });
-            this.pomodoroToggleBtn = pomodoroToggleBtn;
+            this.pomodoro.bindToggleButton(pomodoroToggleBtn);
         } else {
-            this.pomodoroToggleBtn = null;
+            this.pomodoro.bindToggleButton(null);
         }
-        this.updatePomodoroToggleState();
     }
 
     private getTaskListShellKey(): string {
@@ -2651,7 +1715,7 @@ export class TaskView extends ItemView {
     async renderTaskList() {
         // 外壳固定、任务内容按 key 增量协调：不再需要排队 / 焦点恢复 / 滚动补偿 / 浮层 park-restore。
         await this.renderTaskListContent();
-        this.pruneTaskSelection();
+        this.selection.pruneTaskSelection();
         this.closeOrphanedTaskContextMenu();
         this.syncTaskActiveHighlight();
     }
@@ -2706,7 +1770,7 @@ export class TaskView extends ItemView {
                 if (this.viewMode === "note") {
                     this.calendarViewEl = null;
                     this.calendarViewKey = "";
-                    this.renderDidaNoteSyncPanel(existingList);
+                    this.noteSyncPanel.render(existingList);
                 } else {
                     this.renderTimeBlockView(existingList);
                 }
@@ -2722,7 +1786,7 @@ export class TaskView extends ItemView {
             this.renderTaskHeader(container);
             const listContainer = container.createDiv("dida-task-list");
             if (this.viewMode === "note") {
-                this.renderDidaNoteSyncPanel(listContainer);
+                this.noteSyncPanel.render(listContainer);
             } else {
                 this.renderTimeBlockView(listContainer);
             }
@@ -2734,7 +1798,7 @@ export class TaskView extends ItemView {
     }
 
     private renderTaskBody(body: HTMLElement): void {
-        this.lastRenderedTaskRowKeys = [];
+        this.selection.beginRenderRows();
         const existing = this.collectKeyedChildren(body);
         const entries: KeyedNodeEntry[] = [];
         const finish = () => reconcileKeyedChildren(body, entries);
@@ -3353,270 +2417,6 @@ export class TaskView extends ItemView {
         entries.push({ key: "archive:" + kind, kind: "group-header", element: header });
         entries.push({ key: "archive:" + kind, kind: "group-tasks", element: list });
     }
-
-    renderDidaNoteSyncPanel(container: Element) {
-        const taskListContainer = container as HTMLElement;
-        taskListContainer.empty();
-        taskListContainer.addClass("dida-note-list-view");
-
-        const displayRecords = this.plugin.settings.didaNoteSyncRecords || [];
-        const lastRun = this.plugin.settings.didaNoteSyncLastRun;
-        const conflicts = displayRecords.filter((record) => record.status === "conflict").length;
-        const errors = displayRecords.filter((record) => record.status === "error").length;
-        const missing = displayRecords.filter((record) => record.status === "missing" || record.remoteMissing).length;
-        const issueCount = conflicts + errors + missing;
-        const renderFooter = () => {
-            const footer = taskListContainer.createDiv("dida-note-sync-footer");
-            const summary = footer.createDiv("dida-note-sync-footer-summary");
-            summary.createEl("span", { text: this.t("taskView.notesSyncedCount", { count: displayRecords.length }) });
-            if (lastRun) {
-                const updatedCount = this.getNoteSyncRunUpdatedCount(lastRun);
-                const currentIssueCount = this.getNoteSyncRunIssueCount(lastRun);
-                if (updatedCount > 0) summary.createEl("span", { text: this.t("taskView.notesUpdated", { count: updatedCount }), cls: "is-update" });
-                if (currentIssueCount > 0) summary.createEl("span", { text: this.t("taskView.notesIssues", { count: currentIssueCount }), cls: "is-error" });
-                if (updatedCount === 0 && currentIssueCount === 0) {
-                    summary.createEl("span", { text: this.t("taskView.notesOk"), cls: "is-ok" });
-                }
-            } else if (issueCount > 0) {
-                summary.createEl("span", { text: this.t("taskView.notesIssues", { count: issueCount }), cls: "is-error" });
-            }
-        };
-
-        if (!this.plugin.settings.enableDidaNoteSync) {
-            taskListContainer.createEl("p", {
-                text: this.t("taskView.noteSyncDisabled"),
-                cls: "dida-empty-state"
-            });
-            return;
-        }
-
-        if ((this.plugin.settings.didaNoteSyncProjectIds || []).length === 0) {
-            const emptyText = displayRecords.length === 0
-                ? this.t("taskView.noteSyncNoProjects")
-                : this.t("taskView.noteSyncNoProjectsLocal");
-            taskListContainer.createEl("p", {
-                text: emptyText,
-                cls: "dida-empty-state"
-            });
-            renderFooter();
-            if (displayRecords.length === 0) return;
-        }
-
-        if (displayRecords.length === 0) {
-            taskListContainer.createEl("p", {
-                text: this.t("taskView.noSyncedNotes"),
-                cls: "dida-empty-state"
-            });
-            renderFooter();
-            return;
-        }
-
-        const groups = new Map<string, { projectId: string; projectName: string; records: typeof displayRecords }>();
-        displayRecords
-            .slice()
-            .sort((a, b) => new Date(b.lastSyncedAt || 0).getTime() - new Date(a.lastSyncedAt || 0).getTime())
-            .forEach((record) => {
-                const display = this.plugin.getProjectDisplayInfo
-                    ? this.plugin.getProjectDisplayInfo(record.projectId || "", record.projectName)
-                    : { id: record.projectId || "unknown", name: record.projectName || record.projectId || this.t("taskView.unknownProject") };
-                const projectId = display.id || "unknown";
-                const projectName = display.name || (projectId === "unknown" ? this.t("taskView.unknownProject") : projectId);
-                const displayProjectName = this.plugin.getProjectDisplayName
-                    ? this.plugin.getProjectDisplayName(projectName)
-                    : projectName;
-                if (!groups.has(projectId)) groups.set(projectId, { projectId, projectName: displayProjectName, records: [] });
-                groups.get(projectId)!.records.push(record);
-            });
-
-        Array.from(groups.values()).forEach((group) => {
-            const projectHeader = taskListContainer.createDiv("dida-project-header");
-            const titleEl = projectHeader.createEl("h4", { cls: "dida-project-title" });
-            titleEl.createEl("span", { text: `${group.projectName} (${group.records.length})` });
-            const list = taskListContainer.createDiv("dida-project-tasks");
-            const collapseKey = `note:${group.projectId || group.projectName}`;
-            const collapsed = this.plugin.settings.projectCollapsedStates?.[collapseKey] === true;
-            projectHeader.classList.toggle("collapsed", collapsed);
-            list.classList.toggle("collapsed", collapsed);
-            titleEl.onclick = async () => {
-                const nextCollapsed = !list.classList.contains("collapsed");
-                list.classList.toggle("collapsed", nextCollapsed);
-                projectHeader.classList.toggle("collapsed", nextCollapsed);
-                this.plugin.settings.projectCollapsedStates = {
-                    ...(this.plugin.settings.projectCollapsedStates || {}),
-                    [collapseKey]: nextCollapsed
-                };
-                await this.plugin.saveSettings();
-            };
-
-            group.records.forEach((record) => {
-                const file = record.path ? this.plugin.app.vault.getAbstractFileByPath(record.path) : null;
-                const fileMissing = !file;
-                const status = fileMissing ? "missing" : record.status;
-                const item = list.createDiv("dida-task-item dida-note-sync-record");
-                item.addClass(`is-${status}`);
-                const mainRow = item.createDiv("dida-task-main-row");
-                const leftContent = mainRow.createDiv("dida-task-left-content");
-                const rightButtons = mainRow.createDiv("dida-task-right-buttons");
-
-                const titleSpan = leftContent.createEl("span", { cls: "dida-task-title dida-task-title-clickable dida-note-sync-record-title" });
-                titleSpan.setText(record.title || record.path);
-                const metaText = this.getNoteRecordMeta(record, fileMissing);
-                if (metaText) {
-                    leftContent.createDiv({
-                        cls: "dida-note-sync-record-meta",
-                        text: metaText
-                    });
-                }
-
-                const timeSpan = rightButtons.createEl("span", { cls: "dida-task-due-date" });
-                timeSpan.textContent = this.formatNoteRecordTime(record.remoteModifiedTime || record.lastSyncedAt);
-
-                const deleteBtn = rightButtons.createEl("button", {
-                    cls: "dida-task-delete",
-                    attr: {
-                        "aria-label": this.t("taskView.removeSyncRecordAria", { name: record.title || record.path || this.t("taskView.noteLabel") })
-                    }
-                });
-                setIconElement(deleteBtn, "x");
-                deleteBtn.onclick = async (event) => {
-                    event.stopPropagation();
-                    event.preventDefault();
-                    await this.handleNoteRecordDelete(record);
-                };
-
-                const syncStatusSpan = rightButtons.createEl("span", { cls: `dida-sync-status ${status}` });
-                syncStatusSpan.setAttribute("aria-label", fileMissing
-                    ? this.t("taskView.status.localMdMissing")
-                    : record.status === "missing" || record.remoteMissing
-                        ? this.t("taskView.status.remoteNoteGone")
-                        : record.status === "conflict"
-                            ? this.t("taskView.status.manualMerge")
-                            : record.status === "error"
-                                ? (record.error || this.t("taskView.status.syncFailed"))
-                                : this.t("taskView.status.synced"));
-                setIconElement(syncStatusSpan, status === "synced" ? "cloud-check" : "cloud-alert");
-
-                item.onclick = async () => {
-                    const currentFile = record.path ? this.plugin.app.vault.getAbstractFileByPath(record.path) : null;
-                    if (currentFile) {
-                        await this.plugin.app.workspace.getLeaf(false).openFile(currentFile as any);
-                    } else {
-                        new Notice(this.t("taskView.fileNotFound"));
-                    }
-                };
-                item.addEventListener("contextmenu", (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    this.openNoteContextMenu(record, event);
-                });
-            });
-        });
-        renderFooter();
-    }
-
-    openNoteContextMenu(record: DidaNoteSyncRecord, event: MouseEvent) {
-        const file = record.path ? this.plugin.app.vault.getAbstractFileByPath(record.path) : null;
-        const hasDuplicateLocalFiles = this.isDuplicateLocalFileRecord(record);
-        const menu = new Menu();
-        menu.setUseNativeMenu(false);
-        menu.addItem((item) => {
-            item.setTitle(file ? this.t("taskView.openMarkdown") : this.t("taskView.localMdNotExists"))
-                .setIcon("file-text")
-                .setDisabled(!file)
-                .onClick(async () => {
-                    const currentFile = record.path ? this.plugin.app.vault.getAbstractFileByPath(record.path) : null;
-                    if (!currentFile) {
-                        new Notice(this.t("taskView.fileNotFound"));
-                        return;
-                    }
-                    await this.plugin.app.workspace.getLeaf(false).openFile(currentFile as any);
-                });
-        });
-        menu.addItem((item) => {
-            item.setTitle(hasDuplicateLocalFiles ? this.t("taskView.duplicateFilesBlockOverwrite") : this.t("taskView.overwriteLocalWithRemote"))
-                .setIcon("cloud-download")
-                .setDisabled(hasDuplicateLocalFiles)
-                .onClick(async () => {
-                    await this.handleNoteRecordForcePull(record);
-                });
-        });
-        menu.addItem((item) => {
-            item.setTitle(
-                hasDuplicateLocalFiles
-                    ? this.t("taskView.duplicateFilesBlockUpload")
-                    : file ? this.t("taskView.updateRemoteFromLocal") : this.t("taskView.localFileMissingNoUpload")
-            )
-                .setIcon("cloud-upload")
-                .setDisabled(!file || hasDuplicateLocalFiles)
-                .onClick(async () => {
-                    await this.handleNoteRecordForcePush(record);
-                });
-        });
-        menu.showAtMouseEvent(event);
-        elevateMenuAboveLayers(menu);
-    }
-
-    formatNoteRecordTime(value: string | null | undefined) {
-        if (!value) return "";
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return "";
-        return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-    }
-
-    getNoteSyncRunIssueCount(lastRun: DidaNoteSyncRunState) {
-        return lastRun.conflicts + lastRun.errors.length + lastRun.missing;
-    }
-
-    getNoteSyncRunUpdatedCount(lastRun: DidaNoteSyncRunState) {
-        return lastRun.synced + lastRun.pushed;
-    }
-
-    getNoteRecordMeta(record: DidaNoteSyncRecord, fileMissing: boolean) {
-        if (fileMissing) return this.t("taskView.status.localMdMissing");
-        if (record.status === "conflict") return record.error || this.t("taskView.conflictHint");
-        if (record.status === "missing" || record.remoteMissing) return record.error || this.t("taskView.status.remoteNoteGone");
-        if (record.status === "error") return record.error || this.t("taskView.status.syncFailed");
-        return "";
-    }
-
-    isDuplicateLocalFileRecord(record: DidaNoteSyncRecord) {
-        return typeof record.error === "string" && record.error.includes(DUPLICATE_LOCAL_FILE_MARKER);
-    }
-
-    async handleNoteRecordDelete(record: DidaNoteSyncRecord) {
-        if (!window.confirm(this.t("taskView.confirmRemoveRecord", { name: record.title || record.path }))) return;
-        const deleted = await this.plugin.noteSyncManager.deleteLocalRecord(record.didaId);
-        if (deleted) {
-            new Notice(this.t("taskView.recordRemoved"));
-            this.renderTaskList();
-        }
-    }
-
-    async handleNoteRecordForcePull(record: DidaNoteSyncRecord) {
-        if (!window.confirm(this.t("taskView.confirmPull", { name: record.title || record.path }))) return;
-        try {
-            const pulled = await this.plugin.noteSyncManager.forcePullRecord(record.didaId);
-            new Notice(pulled ? this.t("taskView.pulledFromCloud") : this.t("taskView.remoteMissingMarked"));
-            this.renderTaskList();
-        } catch (error: any) {
-            new Notice(error?.message || this.t("taskView.pullFailed"));
-        }
-    }
-
-    async handleNoteRecordForcePush(record: DidaNoteSyncRecord) {
-        if (!window.confirm(this.t("taskView.confirmPush", { name: record.title || record.path }))) return;
-        try {
-            await this.plugin.noteSyncManager.forcePushRecord(record.didaId);
-            new Notice(this.t("taskView.pushedToCloud"));
-            this.renderTaskList();
-        } catch (error: any) {
-            new Notice(error?.message || this.t("taskView.pushFailed"));
-        }
-    }
-
-    // ... methods to be continued or implemented ...
-    // Note: Due to size, I will implement core methods here.
-    // toggleViewMode, renderTimeBlockView, etc. will be needed.
 
     toggleViewMode() {
         this.viewMode = this.viewMode === "task" ? "timeblock" : "task";
@@ -5153,210 +3953,11 @@ export class TaskView extends ItemView {
         this.renderTimeGrid(blockContainer, timeTasks);
     }
 
-    /** 拖拽/缩放松手后的合成 click 吞掉，避免顺带触发块的点击行为。 */
-    private suppressNextClickAfterDrag() {
-        const handler = (event: MouseEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            document.removeEventListener("click", handler, true);
-        };
-        document.addEventListener("click", handler, true);
-        window.setTimeout(() => document.removeEventListener("click", handler, true), 400);
-    }
-
-    /**
-     * 时间块拖动 / 缩放的统一手势：
-     * - 鼠标：mousedown 立即开始（位移超过 threshold 才视为拖拽）。
-     * - 触摸：长按 longPressMs 后进入拖拽（震动 + 描边高亮作为「可拖」反馈），之后的
-     *   touchmove 才 preventDefault 阻止页面滚动；长按生效前先滑动视为页面滚动，本次手势取消。
-     *   长按期间吞掉 contextmenu 并靠样式禁用文本选择，避免系统长按（约 500ms）选字/弹菜单
-     *   抢走手势，导致「长按太久了反而拖不动」。
-     * 回调坐标统一为视口坐标 { x, y }。
-     */
-    private attachBlockDrag(
-        el: HTMLElement,
-        handlers: {
-            allow: (target: HTMLElement, event: Event) => boolean;
-            down: (point: { x: number; y: number }) => void;
-            move: (point: { x: number; y: number }) => void;
-            up: (point: { x: number; y: number }, dragged: boolean) => void;
-            cancel: () => void;
-            threshold?: number;
-            longPressMs?: number;
-            touchSlop?: number;
-        },
-        signal?: AbortSignal
-    ): void {
-        const threshold = handlers.threshold ?? 5;
-        const longPressMs = handlers.longPressMs ?? 280;
-        const touchSlop = handlers.touchSlop ?? 10;
-
-        let mouseActive = false;
-        let mouseDragged = false;
-        let mouseStartX = 0;
-        let mouseStartY = 0;
-        let lastTouchAt = 0;
-
-        const on = (type: string, listener: (event: any) => void, options?: AddEventListenerOptions) => {
-            el.addEventListener(type, listener, { ...(options || {}), signal });
-        };
-
-        const onMouseMove = (event: MouseEvent) => {
-            if (!mouseActive) return;
-            if (!mouseDragged) {
-                if (Math.abs(event.clientX - mouseStartX) + Math.abs(event.clientY - mouseStartY) < threshold) return;
-                mouseDragged = true;
-            }
-            handlers.move({ x: event.clientX, y: event.clientY });
-        };
-        const endMouse = () => {
-            mouseActive = false;
-            document.removeEventListener("mousemove", onMouseMove);
-            document.removeEventListener("mouseup", onMouseUp);
-        };
-        const onMouseUp = (event: MouseEvent) => {
-            if (!mouseActive) return;
-            const wasDragged = mouseDragged;
-            endMouse();
-            handlers.up({ x: event.clientX, y: event.clientY }, wasDragged);
-            if (wasDragged) this.suppressNextClickAfterDrag();
-        };
-        on("mousedown", (event) => {
-            if (mouseActive || event.button !== 0) return;
-            // 触摸设备 tap 之后浏览器会补发一轮合成鼠标事件（mousedown/mouseup/click）：
-            // 它会把鼠标拖拽路径整套走一遍——时间块的 up 会保存设置并重建列表，把随后
-            // 长按要用的块节点在激活前换掉，表现为「点过之后（阴影还在时）长按拖不动」。
-            // 触摸拖拽由下方 touch 分支负责，忽略紧跟触摸的合成鼠标事件。
-            if (Date.now() - lastTouchAt < 800) return;
-            const target = event.target as HTMLElement | null;
-            if (!target || !handlers.allow(target, event)) return;
-            event.preventDefault();
-            mouseActive = true;
-            mouseDragged = false;
-            mouseStartX = event.clientX;
-            mouseStartY = event.clientY;
-            handlers.down({ x: event.clientX, y: event.clientY });
-            document.addEventListener("mousemove", onMouseMove);
-            document.addEventListener("mouseup", onMouseUp);
-        });
-
-        let touchTracking = false;
-        let touchDragging = false;
-        let touchStartX = 0;
-        let touchStartY = 0;
-        let longPressTimer: number | null = null;
-
-        const clearLongPress = () => {
-            if (longPressTimer !== null) {
-                window.clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        };
-        // 手势期间在 window 捕获阶段拦截 contextmenu：Obsidian 核心监听在捕获阶段，
-        // 元素上的 bubble 拦截挡不住它；这里同时 preventDefault + stopImmediatePropagation，
-        // 阻止系统长按弹菜单 / 进入选字流程把手势从拖拽里抢走。桌面右键不受影响。
-        const touchContextMenuBlocker = (event: Event) => {
-            if (!el.isConnected) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-        };
-        const activateTouch = () => {
-            longPressTimer = null;
-            if (!touchTracking) return;
-            touchDragging = true;
-            el.classList.add("is-block-drag-armed");
-            // 长按即拖动：块内正在编辑的标题先失焦提交，否则它会长期保持聚焦
-            // （点按标题进入编辑后焦点不会自己释放），后续长按全被当成编辑手势拖不动。
-            const activeEl = document.activeElement as HTMLElement | null;
-            if (activeEl && activeEl !== el && el.contains(activeEl) && activeEl.isContentEditable) {
-                activeEl.blur();
-            }
-            // 长按达标立即给触感反馈，用户不必继续等系统长按（约 500ms 后系统开始选字/弹菜单，
-            // 反而会把手势抢走）。不支持 Vibration API 时静默跳过，视觉高亮兜底。
-            try { navigator.vibrate?.(8); } catch (e) { }
-            // 部分 WebView 无视 user-select，长按仍可能起选；激活时顺手清掉已有选区
-            try { window.getSelection()?.removeAllRanges(); } catch (e) { }
-            window.addEventListener("contextmenu", touchContextMenuBlocker, true);
-            handlers.down({ x: touchStartX, y: touchStartY });
-        };
-        const resetTouch = () => {
-            clearLongPress();
-            touchTracking = false;
-            touchDragging = false;
-            el.classList.remove("is-block-drag-armed");
-            window.removeEventListener("contextmenu", touchContextMenuBlocker, true);
-        };
-
-        // 触摸手势进行中（含刚进入拖拽）吞掉系统 contextmenu：Android 长按约 500ms 弹菜单/
-        // 选字并震动，会打断拖拽。桌面右键不受影响。
-        on("contextmenu", (event) => {
-            if (!touchTracking) return;
-            event.preventDefault();
-            event.stopPropagation();
-        });
-
-        // 长按拖拽期间禁止起选：个别 WebView 对 contenteditable / 文本节点会无视
-        // 父级 user-select，仍启动系统选字并打断手势。
-        on("selectstart", (event) => {
-            if (!touchTracking) return;
-            event.preventDefault();
-        });
-
-        on("touchstart", (event) => {
-            lastTouchAt = Date.now();
-            if (touchTracking || event.touches.length !== 1) return;
-            const target = event.target as HTMLElement | null;
-            if (!target || !handlers.allow(target, event)) return;
-            const touch = event.touches[0];
-            touchTracking = true;
-            touchDragging = false;
-            touchStartX = touch.clientX;
-            touchStartY = touch.clientY;
-            if (longPressMs <= 0) activateTouch();
-            else longPressTimer = window.setTimeout(activateTouch, longPressMs);
-        }, { passive: true });
-
-        on("touchmove", (event) => {
-            if (!touchTracking) return;
-            const touch = event.touches[0];
-            if (!touch) return;
-            if (!touchDragging) {
-                if (Math.abs(touch.clientX - touchStartX) + Math.abs(touch.clientY - touchStartY) > touchSlop) {
-                    // 长按未生效先滑动 = 用户在滚动页面，本次不拖拽。
-                    resetTouch();
-                }
-                return;
-            }
-            event.preventDefault();
-            handlers.move({ x: touch.clientX, y: touch.clientY });
-        }, { passive: false });
-
-        on("touchend", (event) => {
-            if (!touchTracking) return;
-            const wasDragging = touchDragging;
-            const touch = event.changedTouches[0];
-            const point = touch
-                ? { x: touch.clientX, y: touch.clientY }
-                : { x: touchStartX, y: touchStartY };
-            resetTouch();
-            if (!wasDragging) return;
-            event.preventDefault();
-            handlers.up(point, true);
-            this.suppressNextClickAfterDrag();
-        }, { passive: false });
-
-        on("touchcancel", () => {
-            if (!touchTracking) return;
-            const wasDragging = touchDragging;
-            resetTouch();
-            if (wasDragging) handlers.cancel();
-        });
-    }
-
     private buildAllDayBlockSignature(task: any): string {
         return JSON.stringify([
             buildTaskSignature(task),
             this.getTimeBlockDepth(task),
+            this.plugin.hasLinkedMarkdownFile(task.didaId),
             this.getLanguage(),
             this.plugin.settings.hideAllDayTimeRange === true
         ]);
@@ -5447,7 +4048,7 @@ export class TaskView extends ItemView {
         // 贴住网格窗口上下边缘时把区间压进窗口（不再居中），避免落到窗口外。
         const dropRangeStartAt = (clientY: number, gridRect: DOMRect): number => {
             const startHour = this.plugin.settings.timeBlockStartHour || 0;
-            const centerMins = this.calculateMinutesFromY(clientY, gridRect, startHour);
+            const centerMins = this.gestures.calculateMinutesFromY(clientY, gridRect, startHour);
             const windowStart = startHour * 60;
             return clampMinutes(centerMins - 30, windowStart, windowStart + 1440 - 60);
         };
@@ -5463,7 +4064,7 @@ export class TaskView extends ItemView {
             if (timeGrid) timeGrid.classList.toggle("is-task-drop-active", over);
             if (ghostTime) ghostTime.classList.toggle("is-hidden", !over);
             if (!over || !rect || !timeGrid) {
-                this.hideTimeDropGuides();
+                this.gestures.hideTimeDropGuides();
                 return;
             }
             const startHour = this.plugin.settings.timeBlockStartHour || 0;
@@ -5474,7 +4075,7 @@ export class TaskView extends ItemView {
             }
             // 上下辅助线贴住目标区间（60 分钟）的起止时刻；startMins 已限制在窗口内，无需再环绕
             const relStart = startMins - startHour * 60;
-            this.updateTimeDropGuides(
+            this.gestures.updateTimeDropGuides(
                 timeGrid,
                 rect.top + (relStart / 1440) * rect.height,
                 rect.top + ((relStart + 60) / 1440) * rect.height,
@@ -5496,10 +4097,10 @@ export class TaskView extends ItemView {
             if (ghostTime && ghostTime.parentElement) ghostTime.parentElement.removeChild(ghostTime);
             ghost = null;
             ghostTime = null;
-            this.hideTimeDropGuides();
+            this.gestures.hideTimeDropGuides();
         };
 
-        this.attachBlockDrag(item, {
+        this.gestures.attachBlockDrag(item, {
             allow: (target, event) => {
                 if (target.closest("input, button, .dida-task-due-date")) return false;
                 // 触摸时标题即使处于编辑态也允许长按拖拽（激活时先失焦提交编辑）；
@@ -5586,6 +4187,8 @@ export class TaskView extends ItemView {
         }
         this.renderTimeBlockCheckItemsProgress(item, task, item);
         this.renderTimeBlockChildToggle(item, task);
+        const linkedMarkdownBtn = this.createLinkedMarkdownButton(task);
+        if (linkedMarkdownBtn) item.appendChild(linkedMarkdownBtn);
         titleSpan.setCssStyles({ outline: "none", wordBreak: "break-word" });
 
         // Due Date
@@ -5637,122 +4240,9 @@ export class TaskView extends ItemView {
             }
         };    }
 
-    calculateMinutesFromY(clientY: number, gridRect: DOMRect, startHour: number = 0): number {
-        const topY = Math.max(gridRect.top, Math.min(gridRect.bottom, clientY));
-        const relativeTop = topY - gridRect.top;
-        const topPct = (relativeTop / gridRect.height) * 100;
-        return gridStartMinutes((topPct / 100) * 1440, startHour);
-    }
-
-    private timeDropGuideStart: HTMLElement | null = null;
-    private timeDropGuideEnd: HTMLElement | null = null;
-    private timeDropGuideStartLabel: HTMLElement | null = null;
-    private timeDropGuideEndLabel: HTMLElement | null = null;
-
-    /**
-     * 拖动 / 缩放任务时，在时间网格上画出起点与终点的水平辅助线（带时刻标签），
-     * 明确显示松手后时间会被设成多少。startY / endY 为视口坐标；
-     * 线跨越整个网格宽度，超出网格可见范围时单独隐藏；任务真实边界超出当前
-     * 显示窗口（跨逻辑日被裁剪）时，该端边界不是可设置的时刻，也不显示。
-     */
-    private updateTimeDropGuides(
-        grid: HTMLElement | null,
-        startY: number,
-        endY: number,
-        startMinutes: number,
-        endMinutes: number,
-        boundaryVisibility?: { hideStart?: boolean; hideEnd?: boolean }
-    ): void {
-        if (!grid) {
-            this.hideTimeDropGuides();
-            return;
-        }
-        const rect = grid.getBoundingClientRect();
-        if (!rect.height) {
-            this.hideTimeDropGuides();
-            return;
-        }
-        if (!this.timeDropGuideStart || !this.timeDropGuideEnd) {
-            this.hideTimeDropGuides();
-            this.timeDropGuideStart = document.body.createDiv("dida-time-block-drop-guide dida-time-block-drop-guide-start");
-            this.timeDropGuideStartLabel = this.timeDropGuideStart.createSpan("dida-time-block-drop-guide-label is-above");
-            this.timeDropGuideEnd = document.body.createDiv("dida-time-block-drop-guide dida-time-block-drop-guide-end");
-            this.timeDropGuideEndLabel = this.timeDropGuideEnd.createSpan("dida-time-block-drop-guide-label is-below");
-        }
-        const viewTop = Math.max(rect.top, 0);
-        const viewBottom = Math.min(rect.bottom, window.innerHeight);
-        const place = (line: HTMLElement | null, label: HTMLElement | null, y: number, minutes: number, hide?: boolean) => {
-            if (!line || !label) return;
-            const visible = !hide && y >= viewTop && y <= viewBottom;
-            line.classList.toggle("is-hidden", !visible);
-            if (!visible) return;
-            line.setCssStyles({ left: `${rect.left}px`, width: `${rect.width}px`, top: `${y}px` });
-            label.textContent = this.formatClockMinutes(minutes);
-        };
-        place(this.timeDropGuideStart, this.timeDropGuideStartLabel, startY, startMinutes, boundaryVisibility?.hideStart);
-        place(this.timeDropGuideEnd, this.timeDropGuideEndLabel, endY, endMinutes, boundaryVisibility?.hideEnd);
-    }
-
-    private hideTimeDropGuides(): void {
-        if (this.timeDropGuideStart) this.timeDropGuideStart.remove();
-        if (this.timeDropGuideEnd) this.timeDropGuideEnd.remove();
-        this.timeDropGuideStart = null;
-        this.timeDropGuideEnd = null;
-        this.timeDropGuideStartLabel = null;
-        this.timeDropGuideEndLabel = null;
-    }
-
     private formatClockMinutes(minutes: number): string {
         const wrapped = ((Math.round(minutes) % 1440) + 1440) % 1440;
         return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
-    }
-
-    /** 已设置时间的任务拖到时间网格上方的「未设置时间」区域即取消时间设置。 */
-    private isTimeBlockCancelDropPoint(grid: HTMLElement | null, clientX: number, clientY: number): boolean {
-        if (!grid) return false;
-        const rect = grid.getBoundingClientRect();
-        if (rect.width <= 0) return false;
-        const toleranceX = Math.min(24, rect.width * 0.1);
-        return clientY <= rect.top
-            && clientX >= rect.left - toleranceX
-            && clientX <= rect.right + toleranceX;
-    }
-
-    /** 时间网格上方的取消时间落点提示：松手后任务转为全天（未设置时间）。 */
-    private createTimeBlockCancelDropHint(): HTMLElement {
-        const hint = document.body.createDiv("dida-time-block-cancel-drop-hint");
-        hint.createSpan({
-            cls: "dida-time-block-cancel-drop-hint-text",
-            text: this.t("taskView.timeBlockCancelTimeHint")
-        });
-        return hint;
-    }
-
-    /** 让取消提示贴着指针移动（优先显示在指针右上方，贴近视口边缘时自动翻转并夹在视口内）。 */
-    private positionTimeBlockCancelDropHint(hint: HTMLElement, clientX: number, clientY: number): void {
-        hint.addClass("is-visible");
-        const margin = 8;
-        const gap = 14;
-        const viewportWidth = (typeof window !== "undefined" && window.innerWidth) || 0;
-        const viewportHeight = (typeof window !== "undefined" && window.innerHeight) || 0;
-        const hintWidth = hint.offsetWidth || 210;
-        const hintHeight = hint.offsetHeight || 42;
-        let left = clientX + gap;
-        if (viewportWidth > 0 && left + hintWidth > viewportWidth - margin) {
-            left = clientX - gap - hintWidth;
-        }
-        left = viewportWidth > 0
-            ? Math.min(Math.max(margin, left), Math.max(margin, viewportWidth - margin - hintWidth))
-            : Math.max(margin, left);
-        let top = clientY - gap - hintHeight;
-        if (top < margin) top = clientY + gap;
-        top = viewportHeight > 0
-            ? Math.min(Math.max(margin, top), Math.max(margin, viewportHeight - margin - hintHeight))
-            : Math.max(margin, top);
-        hint.setCssStyles({
-            left: `${Math.round(left)}px`,
-            top: `${Math.round(top)}px`
-        });
     }
 
     async handleTaskTimeRescheduling(taskId: string, newStartDate: Date, newEndDate: Date) {
@@ -5954,7 +4444,7 @@ export class TaskView extends ItemView {
             timeLabel = null;
             titleInput = null;
             draftMode = null;
-            this.hideTimeDropGuides();
+            this.gestures.hideTimeDropGuides();
         };
 
         const createDraftElement = (pointTime: boolean) => {
@@ -6067,10 +4557,10 @@ export class TaskView extends ItemView {
                 const gridRect = grid.getBoundingClientRect();
                 const topY = gridRect.top + (newTop / height) * gridRect.height;
                 if (draftMode === "point") {
-                    this.updateTimeDropGuides(grid, topY, topY, draftStartMins, draftStartMins, { hideStart: false, hideEnd: true });
+                    this.gestures.updateTimeDropGuides(grid, topY, topY, draftStartMins, draftStartMins, { hideStart: false, hideEnd: true });
                 } else {
                     const bottomY = gridRect.top + ((newTop + startHeight) / height) * gridRect.height;
-                    this.updateTimeDropGuides(grid, topY, bottomY, draftStartMins, draftEndMins);
+                    this.gestures.updateTimeDropGuides(grid, topY, bottomY, draftStartMins, draftEndMins);
                 }
             };
             const onDraftScroll = () => {
@@ -6081,10 +4571,10 @@ export class TaskView extends ItemView {
                 dragLastClientY = null;
                 dragState = null;
                 block.removeClass("is-time-block-dragging");
-                this.hideTimeDropGuides();
+                this.gestures.hideTimeDropGuides();
             };
 
-            this.attachBlockDrag(block, {
+            this.gestures.attachBlockDrag(block, {
                 allow: (target, event) => {
                     if (titleInput && (target === titleInput || titleInput.contains(target))) {
                         if (event.type === "touchstart") return true;
@@ -6396,7 +4886,7 @@ export class TaskView extends ItemView {
                 if (gesture.isDragging()) gesture.moveTo(gridTouchLastY);
                 gesture.finish();
             }
-            this.suppressNextClickAfterDrag();
+            this.gestures.suppressNextClickAfterDrag();
         }, { passive: false });
         grid.addEventListener("touchcancel", () => {
             if (!gridTouchTracking) return;
@@ -6454,6 +4944,7 @@ export class TaskView extends ItemView {
         const children = this.getTaskChildTasks(task);
         const collapsedStates = this.plugin.settings.childTaskCollapsedStates || {};
         const collapsed = resolveDidaTaskCollapsedState(task, children.length, collapsedStates);
+        const showLinkedMarkdown = !options.columnStyleOptions;
         return JSON.stringify([
             buildTaskSignature(task),
             gridDate ? getCalendarDateKey(gridDate) : "",
@@ -6462,6 +4953,7 @@ export class TaskView extends ItemView {
             options.showChildToggle !== false,
             options.columnStyleOptions || null,
             options.initialColumnCount ?? null,
+            showLinkedMarkdown ? this.plugin.hasLinkedMarkdownFile(task.didaId) : false,
             this.getLanguage(),
             this.plugin.settings.hideAllDayTimeRange === true,
             this.getTaskParentLabel(task),
@@ -6743,6 +5235,10 @@ export class TaskView extends ItemView {
             };
 
             this.renderTimeBlockCheckItemsProgress(content, task, block);
+            if (!columnStyleOptions || !Object.keys(columnStyleOptions).length) {
+                const linkedMarkdownBtn = this.createLinkedMarkdownButton(task);
+                if (linkedMarkdownBtn) content.appendChild(linkedMarkdownBtn);
+            }
             const titleDiv = renderTaskTitleElement(block, task, {
                 tag: "div",
                 completedClass: "dida-time-block-task-title",
@@ -6868,9 +5364,9 @@ export class TaskView extends ItemView {
                 block.addClass("is-time-block-cancel-target");
                 if (dragPreview) dragPreview.classList.add("is-block-drag-cancel-hidden");
                 if (originPlaceholder) originPlaceholder.classList.add("is-block-drag-cancel-hidden");
-                if (!dragCancelHint) dragCancelHint = this.createTimeBlockCancelDropHint();
-                this.positionTimeBlockCancelDropHint(dragCancelHint, clientX, clientY);
-                this.hideTimeDropGuides();
+                if (!dragCancelHint) dragCancelHint = this.gestures.createTimeBlockCancelDropHint();
+                this.gestures.positionTimeBlockCancelDropHint(dragCancelHint, clientX, clientY);
+                this.gestures.hideTimeDropGuides();
             };
             const prepareFrameClone = (clone: HTMLElement, extraClass: string) => {
                 clone.classList.remove("is-time-block-dragging", "is-block-drag-armed", "dida-time-block-drag-preview", "dida-time-block-origin-placeholder", "is-completed");
@@ -6906,7 +5402,7 @@ export class TaskView extends ItemView {
 
             const applyBlockMove = (clientX: number, clientY: number) => {
                 if (!dragState) return;
-                if (this.isTimeBlockCancelDropPoint(dragGrid, clientX, clientY)) {
+                if (this.gestures.isTimeBlockCancelDropPoint(dragGrid, clientX, clientY)) {
                     // 进入「未设置时间」区域：停止落点预览与辅助线，提示跟随指针并提示松手即可取消时间
                     dragState.deltaMinutes = 0;
                     showCancelDropHint(clientX, clientY);
@@ -7043,9 +5539,9 @@ export class TaskView extends ItemView {
                             const dueY = gridRect.top + (pointGuideOffset / 1440) * gridRect.height;
                             let dueMin = snapMinutes(pointGuideOffset + startHour * 60);
                             if (dueMin >= 1440) dueMin -= 1440;
-                            this.updateTimeDropGuides(dragGrid, dueY, dueY, dueMin, dueMin, { hideStart: false, hideEnd: true });
+                            this.gestures.updateTimeDropGuides(dragGrid, dueY, dueY, dueMin, dueMin, { hideStart: false, hideEnd: true });
                         } else {
-                            this.hideTimeDropGuides();
+                            this.gestures.hideTimeDropGuides();
                         }
                     } else if (dragPreview && dragGrid) {
                         const startPct = dragPreview.offsetTop / parentHeight * 100;
@@ -7058,9 +5554,9 @@ export class TaskView extends ItemView {
                         if (endMin < 0) endMin = 0;
                         // 上下辅助线贴住吸附后的预览块边缘：明确显示松手后会被设成的时间
                         const previewRect = dragPreview.getBoundingClientRect();
-                        this.updateTimeDropGuides(dragGrid, previewRect.top, previewRect.bottom, startMin, endMin, boundaryVisibility);
+                        this.gestures.updateTimeDropGuides(dragGrid, previewRect.top, previewRect.bottom, startMin, endMin, boundaryVisibility);
                     } else {
-                        this.hideTimeDropGuides();
+                        this.gestures.hideTimeDropGuides();
                     }
                 }
             };
@@ -7085,11 +5581,11 @@ export class TaskView extends ItemView {
                 block.removeClass("is-time-block-dragging");
                 block.setCssStyles({ top: originalBlockTop, height: originalBlockHeight });
                 if (timeLabel) timeLabel.textContent = originalLabelText;
-                this.hideTimeDropGuides();
+                this.gestures.hideTimeDropGuides();
             };
 
             if (interactive) {
-            this.attachBlockDrag(block, {
+            this.gestures.attachBlockDrag(block, {
                 allow: (target) => {
                     if (target === cb || target === deleteBtn || deleteBtn.contains(target)) return false;
                     if (target.closest(".dida-time-block-resize-handle")) return false;
@@ -7126,7 +5622,7 @@ export class TaskView extends ItemView {
                 up: async (point, dragged) => {
                     const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
                     const deltaMinutes = dragState ? dragState.deltaMinutes : 0;
-                    const cancelTimeTarget = dragged && this.isTimeBlockCancelDropPoint(dragGrid, point.x, point.y);
+                    const cancelTimeTarget = dragged && this.gestures.isTimeBlockCancelDropPoint(dragGrid, point.x, point.y);
                     endBlockDrag();
                     // 没真正拖动过（纯点击）不落定，避免无谓的保存 + 重建列表
                     if (!dragged) return;
@@ -7172,204 +5668,12 @@ export class TaskView extends ItemView {
                 cancel: endBlockDrag
             }, signal);
 
-            this.makeTaskBlockResizable(block, task, timeLabel, windowStart, segment);
+            this.gestures.makeTaskBlockResizable(block, task, timeLabel, windowStart, segment);
             }
             return true;
         }
         return false;
     }
-
-    makeTaskBlockResizable(
-        block: HTMLElement,
-        task: any,
-        timeLabel: HTMLElement,
-        windowStart: number,
-        segment: { start: number; end: number }
-    ) {
-        // 单点时间块以中心对齐时刻线，没有真实起止端可拖动缩放；给把手会把它改成区间。
-        if (isPointTimeGridTask(task)) return;
-        // 多天任务：只在第一段给上把手、最后一段给下把手，中间日期不提供缩放。
-        const topHandle = segment.start > 0 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-top") : null;
-        const bottomHandle = segment.end < 1440 ? block.createDiv("dida-time-block-resize-handle dida-time-block-resize-bottom") : null;
-        let resizing = false;
-        let activeHandle: "top" | "bottom" | null = null;
-        let startY = 0;
-        let startHeight = 0;
-        let startTop = 0;
-        let startScrollTop = 0;
-        let lastClientY: number | null = null;
-        let scrollListener: (() => void) | null = null;
-        const scrollHost = (this.containerEl.children[1]) as HTMLElement | null;
-        const resizeGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
-        const labelOptions = this.getRelativeDayLabelOptions();
-
-        const getScrollDelta = () => (scrollHost ? scrollHost.scrollTop - startScrollTop : 0);
-
-        const updateTimeLabel = (): { startMin: number; endMin: number; hideStart: boolean; hideEnd: boolean } | null => {
-            const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-            if (!parentHeight) return null;
-            const startPct = block.offsetTop / parentHeight * 100;
-            const endPct = (startPct + block.offsetHeight / parentHeight * 100) / 100 * 24 * 60;
-            const startHour = this.plugin.settings.timeBlockStartHour || 0;
-            let startMin = snapMinutes(startPct / 100 * 24 * 60 + 60 * startHour);
-            let endMin = snapMinutes(endPct + 60 * startHour);
-            if (startMin >= 1440) startMin -= 1440;
-            if (endMin >= 1440) endMin -= 1440;
-            if (startMin < 0) startMin = 0;
-            if (endMin < 0) endMin = 0;
-            const boundaryVisibility = { hideStart: false, hideEnd: false };
-            if (activeHandle) {
-                // 预览标签用与 finishResize 相同的落定公式（当前任务区间 + 被拖端偏移），
-                // 避免用块几何重算时把跨天任务的开始时间裁成网格窗口起点。
-                const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                const currentTask = idx !== -1 ? this.plugin.settings.tasks[idx] : task;
-                const currentRange = getTimeGridTaskRange(currentTask);
-                if (currentRange) {
-                    const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
-                    const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
-                    const previewRange = computeTimeGridResizeDates(currentRange, activeHandle, windowStart, newStartOffset, newEndOffset);
-                    if (timeLabel) timeLabel.textContent = getTimeGridTaskRangeLabel(previewRange, labelOptions);
-                    const windowEnd = getTimeGridRange(this.selectedDate!, startHour).end.getTime();
-                    // 真实边界落在当前显示窗口外（跨逻辑日被裁剪）时，该端辅助线隐藏
-                    boundaryVisibility.hideStart = previewRange.start.getTime() < windowStart || previewRange.start.getTime() > windowEnd;
-                    boundaryVisibility.hideEnd = previewRange.due.getTime() < windowStart || previewRange.due.getTime() > windowEnd;
-                }
-            }
-            return { startMin, endMin, ...boundaryVisibility };
-        };
-
-        const updateResizeGuides = () => {
-            const range = updateTimeLabel();
-            if (!range) return;
-            const blockRect = block.getBoundingClientRect();
-            this.updateTimeDropGuides(resizeGrid, blockRect.top, blockRect.bottom, range.startMin, range.endMin, {
-                hideStart: range.hideStart,
-                hideEnd: range.hideEnd
-            });
-        };
-
-        const stopResize = () => {
-            resizing = false;
-            activeHandle = null;
-            lastClientY = null;
-            block.removeClass("is-time-block-resizing");
-            if (scrollHost && scrollListener) {
-                scrollHost.removeEventListener("scroll", scrollListener);
-                scrollListener = null;
-            }
-            this.hideTimeDropGuides();
-        };
-
-        const startResize = (clientY: number, handle: "top" | "bottom") => {
-            resizing = true;
-            activeHandle = handle;
-            // 块的 height 带 0.2s 过渡（styles.css 的 .dida-time-block-task）：
-            // 缩放中每次改高度都会滞后/回弹，下把手不跟手；拖上把手时 top 立即变、
-            // height 过渡中，底边反复跳动。缩放期间禁用过渡，由 CSS 类控制。
-            block.addClass("is-time-block-resizing");
-            startY = clientY;
-            lastClientY = clientY;
-            startScrollTop = scrollHost ? scrollHost.scrollTop : 0;
-            // 缩放期间滚轮滚动同样改变内容坐标，重算一次让把手跟上光标
-            if (scrollHost && !scrollListener) {
-                scrollListener = () => {
-                    if (!resizing || lastClientY === null) return;
-                    applyResize(lastClientY);
-                };
-                scrollHost.addEventListener("scroll", scrollListener, { passive: true });
-            }
-            const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-            if (parentHeight) {
-                const stepHeight = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
-                startTop = Math.round(block.offsetTop / stepHeight) * stepHeight;
-                const snappedBottom = Math.round((block.offsetTop + block.offsetHeight) / stepHeight) * stepHeight;
-                startHeight = Math.max(stepHeight, snappedBottom - startTop);
-                block.setCssStyles({
-                    top: `${startTop / parentHeight * 100}%`,
-                    height: `${startHeight / parentHeight * 100}%`
-                });
-            } else {
-                startHeight = block.offsetHeight;
-                startTop = block.offsetTop;
-            }
-        };
-
-        const applyResize = (clientY: number) => {
-            const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-            if (!parentHeight) return;
-            const diff = clientY - startY + getScrollDelta();
-            const stepHeight = parentHeight / (1440 / TIME_GRID_STEP_MINUTES);
-            if (activeHandle === "top") {
-                const fixedBottom = startTop + startHeight;
-                const newTop = clampMinutes(Math.round((startTop + diff) / stepHeight) * stepHeight, 0, fixedBottom - stepHeight);
-                const topPct = newTop / parentHeight * 100;
-                block.setCssStyles({ top: topPct + "%" });
-                const newHeight = fixedBottom - newTop;
-                block.setCssStyles({ height: (newHeight / parentHeight) * 100 + "%" });
-                updateResizeGuides();
-            } else if (activeHandle === "bottom") {
-                const bottom = clampMinutes(Math.round((startTop + startHeight + diff) / stepHeight) * stepHeight, startTop + stepHeight, parentHeight);
-                const newHeight = bottom - startTop;
-                block.setCssStyles({ height: (newHeight / parentHeight) * 100 + "%" });
-                updateResizeGuides();
-            }
-        };
-
-        const finishResize = async () => {
-            if (!resizing) return;
-            const handle = activeHandle;
-            stopResize();
-            const parentHeight = block.parentElement ? block.parentElement.offsetHeight : 0;
-            if (parentHeight && handle) {
-                const newStartOffset = snapMinutes((block.offsetTop / parentHeight) * 1440);
-                const newEndOffset = snapMinutes(((block.offsetTop + block.offsetHeight) / parentHeight) * 1440);
-                const idx = this.plugin.settings.tasks.findIndex(t => task.didaId ? t.didaId === task.didaId : t.id === task.id);
-                if (idx !== -1) {
-                    // 基准取当前 settings 而不是渲染时的 rangeStart/rangeEnd 快照：上一次手势
-                    // 保存后列表重建可能还在排队（手势期间暂停重建），快照里的日期已过时，
-                    // 拿它当基准会把上一次的结果覆盖回去（先拖上把手改起始、再拖下把手，
-                    // 松手后起始被拉回）。只改被拖的那一端，另一端保持当前值。
-                    const current = this.plugin.settings.tasks[idx];
-                    const currentRange = getTimeGridTaskRange(current);
-                    if (!currentRange) return;
-                    const next = computeTimeGridResizeDates(currentRange, handle, windowStart, newStartOffset, newEndOffset);
-                    current.startDate = next.start.toISOString();
-                    current.dueDate = next.due.toISOString();
-                    current.updatedAt = new Date().toISOString();
-                    // 重建列表会重置滚动位置：保持视角停留在缩放前的位置；先刷新界面，不等本地保存与远端同步
-                    this.renderTaskList();
-                    await this.plugin.saveSettings();
-                    if (this.plugin.settings.accessToken && task.didaId) {
-                        try { await this.plugin.updateTaskInDidaList(current); } catch (e) { }
-                    }
-                }
-            }
-        };
-
-        // 把手较小且只盖在块的上下边缘，触摸时直接拖（不要求长按），靠 CSS touch-action: none 阻止滚动。
-        const bindHandle = (handleEl: HTMLElement, handle: "top" | "bottom") => {
-            this.attachBlockDrag(handleEl, {
-                allow: () => true,
-                down: (point) => startResize(point.y, handle),
-                move: (point) => {
-                    lastClientY = point.y;
-                    applyResize(point.y);
-                },
-                up: (_point, dragged) => {
-                    // 纯点击不落定（否则会白保存一次 + 重建列表）
-                    if (!dragged) { stopResize(); return; }
-                    void finishResize();
-                },
-                cancel: stopResize,
-                longPressMs: 0,
-                threshold: 0
-            });
-        };
-
-        if (topHandle) bindHandle(topHandle, "top");
-        if (bottomHandle) bindHandle(bottomHandle, "bottom");
-    }
-
 
     async toggleTask(index: number) {
         // plugin.toggleTask 在首个 await 前同步改状态并刷新所有任务视图，这里不再额外重建
@@ -7378,95 +5682,6 @@ export class TaskView extends ItemView {
 
     async deleteTask(index: number) {
         await this.plugin.deleteTask(index);
-    }
-
-    private enterTaskSelectionFromRow(task: DidaTask) {
-        const taskKey = getDidaTaskTreeKey(task);
-        if (!taskKey) return;
-        this.taskSelectionMode = true;
-        this.selectedTaskKeys.add(taskKey);
-        this.selectionAnchorKey = taskKey;
-        this.syncTaskSelectionUI();
-    }
-
-    private handleTaskRowSelectionClick(event: MouseEvent, task: DidaTask) {
-        const taskKey = getDidaTaskTreeKey(task);
-        if (!taskKey) return;
-        const modifier = event.ctrlKey || event.metaKey || event.shiftKey;
-        if (!this.taskSelectionMode && !modifier) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (Date.now() < this.suppressSelectionClickUntil) return;
-        if (event.shiftKey && this.selectionAnchorKey && this.selectionAnchorKey !== taskKey) {
-            const from = this.lastRenderedTaskRowKeys.indexOf(this.selectionAnchorKey);
-            const to = this.lastRenderedTaskRowKeys.indexOf(taskKey);
-            if (from !== -1 && to !== -1) {
-                const start = Math.min(from, to);
-                const end = Math.max(from, to);
-                for (let i = start; i <= end; i++) this.selectedTaskKeys.add(this.lastRenderedTaskRowKeys[i]);
-                this.syncTaskSelectionUI();
-                return;
-            }
-        }
-        if (this.selectedTaskKeys.has(taskKey)) {
-            this.selectedTaskKeys.delete(taskKey);
-        } else {
-            this.selectedTaskKeys.add(taskKey);
-            this.selectionAnchorKey = taskKey;
-        }
-        if (!this.selectedTaskKeys.size) {
-            this.taskSelectionMode = false;
-            this.selectionAnchorKey = null;
-        }
-        this.syncTaskSelectionUI();
-    }
-
-    /** 多选是否处于活动状态（右键菜单据此切换为批量菜单）。 */
-    isTaskSelectionActive(): boolean {
-        return this.taskSelectionMode || this.selectedTaskKeys.size > 0;
-    }
-
-    getSelectedTasksInRowOrder(): DidaTask[] {
-        if (!this.selectedTaskKeys.size || !this.lastRenderedTaskRowKeys.length) return [];
-        const taskByKey = this.buildTaskKeyMap();
-        const tasks: DidaTask[] = [];
-        const seen = new Set<string>();
-        for (const key of this.lastRenderedTaskRowKeys) {
-            if (!this.selectedTaskKeys.has(key) || seen.has(key)) continue;
-            const task = taskByKey.get(key);
-            if (!task) continue;
-            seen.add(key);
-            tasks.push(task);
-        }
-        return tasks;
-    }
-
-    exitTaskSelection() {
-        this.selectedTaskKeys.clear();
-        this.taskSelectionMode = false;
-        this.selectionAnchorKey = null;
-        this.syncTaskSelectionUI();
-    }
-
-    private pruneTaskSelection() {
-        const available = new Set(this.lastRenderedTaskRowKeys);
-        for (const key of Array.from(this.selectedTaskKeys)) {
-            if (!available.has(key)) this.selectedTaskKeys.delete(key);
-        }
-        if (!this.selectedTaskKeys.size) {
-            this.taskSelectionMode = false;
-            this.selectionAnchorKey = null;
-        }
-        this.syncTaskSelectionUI();
-    }
-
-    private syncTaskSelectionUI() {
-        this.containerEl.querySelectorAll<HTMLElement>(".dida-task-item[data-task-key]").forEach((row) => {
-            const key = row.getAttribute("data-task-key") || "";
-            row.classList.toggle("is-task-selected", !!key && this.selectedTaskKeys.has(key));
-            row.classList.toggle("is-task-selectable", this.taskSelectionMode);
-        });
-        this.renderTaskSelectionBar();
     }
 
     /** 详情浮层 / 右键菜单指向的任务：所在行（或日历 chip / 跨天长条）加深底色。 */
@@ -7485,253 +5700,6 @@ export class TaskView extends ItemView {
         host.querySelectorAll<HTMLElement>(".dida-task-item, .dida-calendar-task-chip, .dida-calendar-month-span-bar").forEach((el) => {
             el.classList.toggle("is-task-active", matches(el, detailsTask) || matches(el, menuTask));
         });
-    }
-
-    private renderTaskSelectionBar() {
-        const host = this.containerEl.children[1] as HTMLElement | null;
-        if (!host) return;
-        const visible = this.taskSelectionMode || this.selectedTaskKeys.size > 0;
-        let header = host.querySelector<HTMLElement>(":scope > .dida-task-selection-header");
-        let bar = host.querySelector<HTMLElement>(":scope > .dida-task-selection-bar");
-        host.classList.toggle("is-task-selecting", visible);
-        if (!visible) {
-            header?.remove();
-            bar?.remove();
-            return;
-        }
-
-        // 顶部：返回箭头 + 「选中 N 项」，多选期间顶替常规视图标题栏（仿滴答原版）。
-        if (!header) {
-            header = host.createDiv("dida-task-selection-header");
-            host.prepend(header);
-        }
-        header.empty();
-        const backBtn = header.createEl("button", { cls: "dida-task-selection-back" });
-        setIconElement(backBtn, "arrow-left");
-        backBtn.setAttribute("aria-label", this.t("taskView.selectionExit"));
-        backBtn.onclick = (event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            this.exitTaskSelection();
-        };
-        const countLabel = header.createDiv("dida-task-selection-count");
-        countLabel.setText(this.t("taskView.selectionCount", { count: this.selectedTaskKeys.size }));
-
-        // 底部：左侧「全选」，右侧日期 / 移动 / 删除 / 更多（更多里放完成与优先级）。
-        if (!bar) {
-            bar = host.createDiv("dida-task-selection-bar");
-        }
-        bar.empty();
-        const selectAllBtn = bar.createEl("button", { cls: "dida-task-selection-text" });
-        selectAllBtn.setText(this.t("taskView.selectionSelectAll"));
-        selectAllBtn.onclick = (event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            this.selectAllRenderedTasks();
-        };
-        const cancelBtn = bar.createEl("button", { cls: "dida-task-selection-cancel" });
-        cancelBtn.setText(this.t("common.cancel"));
-        cancelBtn.onclick = (event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            this.exitTaskSelection();
-        };
-        const addIconAction = (icon: string, label: string, onClick: (event: MouseEvent) => void, extraClass?: string) => {
-            const btn = (bar as HTMLElement).createEl("button", { cls: "dida-task-selection-icon" });
-            if (extraClass) btn.addClass(extraClass);
-            setIconElement(btn, icon);
-            btn.setAttribute("aria-label", label);
-            btn.onclick = (event) => {
-                event.stopPropagation();
-                event.preventDefault();
-                onClick(event);
-            };
-        };
-        addIconAction("calendar", this.t("taskView.selectionSetDate"), (event) => this.setSelectedTasksSchedule(event.currentTarget as HTMLElement));
-        addIconAction("arrow-right", this.t("taskView.selectionMove"), (event) => this.moveSelectedTasks(event));
-        addIconAction("trash-2", this.t("taskView.selectionDelete"), (event) => this.deleteSelectedTasks(event.currentTarget ? (event.currentTarget as HTMLElement).getBoundingClientRect() : null), "is-danger");
-        addIconAction("more-vertical", this.t("taskView.moreActions"), (event) => this.openSelectionMoreMenu(event));
-    }
-
-    private openSelectionMoreMenu(event: MouseEvent) {
-        const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return;
-        const allCompleted = tasks.every((task) => task.status === 2);
-        const commonPriority = tasks.every((task) => (task.priority || 0) === (tasks[0].priority || 0))
-            ? (tasks[0].priority || 0)
-            : null;
-        showToggleMenu(event.currentTarget as HTMLElement, (menu) => {
-            menu.addItem((item) => item
-                .setTitle(allCompleted ? this.t("taskView.selectionUncomplete") : this.t("taskView.selectionComplete"))
-                .setIcon(allCompleted ? "circle" : "check-circle")
-                .onClick(() => { void this.toggleSelectedTasksCompletion(); }));
-            menu.addSeparator();
-            menu.addItem((item) => item.setTitle(this.t("taskView.priorityLabel")).setIsLabel(true));
-            const priorityOptions: Array<{ label: string; value: number }> = [
-                { label: this.t("taskView.priorityHigh"), value: 5 },
-                { label: this.t("taskView.priorityMedium"), value: 3 },
-                { label: this.t("taskView.priorityLow"), value: 1 },
-                { label: this.t("taskView.priorityNone"), value: 0 }
-            ];
-            for (const option of priorityOptions) {
-                menu.addItem((item) => item
-                    .setTitle(option.label)
-                    .setIcon("flag")
-                    .setChecked(commonPriority === option.value)
-                    .onClick(async () => {
-                        await this.applyPriorityToSelectedTasks(option.value);
-                    }));
-            }
-        });
-    }
-
-    private selectAllRenderedTasks() {
-        for (const key of this.lastRenderedTaskRowKeys) this.selectedTaskKeys.add(key);
-        this.taskSelectionMode = true;
-        this.syncTaskSelectionUI();
-    }
-
-    async toggleSelectedTasksCompletion() {
-        const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return;
-        const completeTarget = tasks.some((task) => task.status !== 2);
-        this.exitTaskSelection();
-        const pendingOps: Promise<any>[] = [];
-        for (const task of tasks) {
-            const index = this.resolveTaskOriginalIndex(task);
-            if (index === -1) continue;
-            const current = (this.plugin.settings.tasks || [])[index];
-            if (!current) continue;
-            // 勾选父任务会级联改子任务状态，已达标的不再反向切换。
-            if ((current.status === 2) === completeTarget) continue;
-            // toggleTask 在首个 await 前同步写入本地状态并触发刷新，批量并发等待保存即可
-            pendingOps.push(this.plugin.toggleTask(index));
-        }
-        await Promise.all(pendingOps);
-    }
-
-    setSelectedTasksSchedule(anchor: HTMLElement) {
-        const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return;
-        const anchorTask = tasks.find((task) => !!(task.dueDate || task.startDate)) || tasks[0];
-        const anchorIndex = this.resolveTaskOriginalIndex(anchorTask);
-        const picker = new DatePickerModal(
-            this.app,
-            anchorTask.dueDate || anchorTask.startDate || null,
-            async (value) => {
-                // 确认后立即关窗：退出多选会移除操作条（浮层锚点），继续等待批量更新
-                // 会让浮层吊在原地约一秒。
-                picker.close();
-                await this.applyScheduleToSelectedTasks(() => value);
-            },
-            anchor,
-            this.plugin,
-            anchorIndex === -1 ? null : anchorIndex,
-            { popupClass: "dida-sidebar-date-popup" }
-        );
-        picker.open();
-    }
-
-    /**
-     * 批量更新选中任务的日期：一次保存 + 一次渲染，markdown 行统一一次全库扫描
-     *（原来逐任务各扫一遍，约 1 秒）。resolveValue 按任务给出新值（可保留各自的重复规则）。
-     */
-    async applyScheduleToSelectedTasks(resolveValue: (task: DidaTask) => TaskScheduleValue | null | undefined) {
-        const targets = this.getSelectedTasksInRowOrder();
-        this.exitTaskSelection();
-        const updatedTasks: DidaTask[] = [];
-        for (const task of targets) {
-            const index = this.resolveTaskOriginalIndex(task);
-            if (index === -1) continue;
-            const current = this.plugin.settings.tasks[index];
-            if (!current) continue;
-            const value = resolveValue(current);
-            if (value === undefined) continue;
-            this.applyTaskScheduleValue(current, value);
-            updatedTasks.push(current);
-        }
-        if (!updatedTasks.length) return;
-        // 先刷新界面，保存/原生任务同步/远端同步在后台继续
-        this.renderTaskList();
-        await this.plugin.saveSettings();
-        await this.updateNativeTaskDueDatesBatch(updatedTasks);
-        if (this.plugin.settings.accessToken) {
-            for (const task of updatedTasks) {
-                if (!task.didaId) continue;
-                setTimeout(async () => {
-                    try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
-                }, 0);
-            }
-        }
-    }
-
-    async applyPriorityToSelectedTasks(priority: number) {
-        const targets = this.getSelectedTasksInRowOrder();
-        this.exitTaskSelection();
-        const pendingOps: Promise<any>[] = [];
-        for (const task of targets) {
-            const index = this.resolveTaskOriginalIndex(task);
-            if (index === -1) continue;
-            // setTaskPriority 在首个 await 前同步改字段并刷新界面，并发等待本地保存即可
-            pendingOps.push(this.setTaskPriority(index, priority));
-        }
-        await Promise.all(pendingOps);
-    }
-
-    async moveSelectedTasksToProject(project: { id: string; name: string }) {
-        const targets = this.getSelectedTasksInRowOrder();
-        this.exitTaskSelection();
-        const pendingOps: Promise<any>[] = [];
-        for (const task of targets) {
-            // moveTaskToProject 在首个 await 前同步改归属并刷新界面，并发等待保存/远端同步
-            pendingOps.push(this.plugin.moveTaskToProject(task, project.id));
-        }
-        this.renderTaskList();
-        const results = await Promise.allSettled(pendingOps);
-        for (const result of results) {
-            if (result.status === "rejected") {
-                const error: any = result.reason;
-                new Notice(error?.message || this.t("taskView.moveFailed"));
-            }
-        }
-    }
-
-    private moveSelectedTasks(event: MouseEvent) {
-        const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return;
-        showToggleMenu(event.currentTarget as HTMLElement, (menu) => {
-            for (const project of this.plugin.getAvailableProjectConfigs()) {
-                menu.addItem((item) => item.setTitle(this.plugin.getProjectDisplayName(project.name)).onClick(async () => {
-                    await this.moveSelectedTasksToProject(project);
-                }));
-            }
-        });
-    }
-
-    deleteSelectedTasks(anchorRect?: DOMRect | null): DeleteConfirmModal | null {
-        const tasks = this.getSelectedTasksInRowOrder();
-        if (!tasks.length) return null;
-        const modal = new DeleteConfirmModal(this.containerEl, {
-            message: this.t("taskView.selectionDeleteConfirm", { count: tasks.length }),
-            cancelLabel: this.t("common.cancel"),
-            confirmLabel: this.t("common.delete"),
-            anchorRect,
-            onConfirm: async () => {
-                this.closeTaskContextMenu();
-                const targets = this.getSelectedTasksInRowOrder();
-                this.exitTaskSelection();
-                const pendingOps: Promise<any>[] = [];
-                for (const task of targets) {
-                    const index = this.resolveTaskOriginalIndex(task);
-                    if (index === -1) continue;
-                    // deleteTask 在首个 await 前同步移除任务并刷新列表
-                    pendingOps.push(this.plugin.deleteTask(index));
-                }
-                await Promise.all(pendingOps);
-            }
-        });
-        modal.open();
-        return modal;
     }
 
     toggleProjectCollapse(header: HTMLElement, container: HTMLElement, projectName: string) {
@@ -8259,7 +6227,7 @@ export class TaskView extends ItemView {
         return formatSharedTaskRowScheduleLabel(task, this.getRelativeDayLabelOptions());
     }
 
-    /** 日历/时间线里的小号日期标签：跨天显示「M/D–M/D」。 */
+    /** 日历/最近事项视图里的小号日期标签：跨天显示「M/D–M/D」。 */
     formatTaskCalendarDateLabel(task: DidaTask): string {
         return formatSharedTaskCalendarDateLabel(task);
     }
