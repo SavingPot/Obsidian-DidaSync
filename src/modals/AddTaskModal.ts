@@ -13,7 +13,8 @@ interface AddTaskModalOptions {
     plugin: DidaSyncPlugin;
     projects: TaskCreateProject[];
     defaultProjectId?: string;
-    defaultDate?: Date;
+    /** 传入 null 表示以「未设置日期」打开（日期筛选为「不限」时）；未传则沿用默认今天。 */
+    defaultDate?: Date | null;
     triggerElement?: HTMLElement | null;
     scopeElement?: HTMLElement | null;
     heading?: string;
@@ -56,9 +57,12 @@ export class AddTaskModal {
             });
             projectSelect.value = this.options.defaultProjectId || this.options.projects[0]?.id || "inbox";
 
+            const defaultDate = this.options.defaultDate;
             const picker = new TaskSchedulePicker(this.app, {
                 plugin: this.options.plugin,
-                defaultDate: this.options.defaultDate || new Date(),
+                ...(defaultDate === null
+                    ? { isScheduled: false, allowUnscheduled: true }
+                    : { defaultDate: defaultDate || new Date() }),
                 isAllDay: true
             });
             picker.render(container);

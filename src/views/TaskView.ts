@@ -1472,13 +1472,15 @@ export class TaskView extends ItemView {
         return `${y}-${m}-${d}`;
     }
 
-    private getDefaultTaskCreationDate(): Date {
+    private getDefaultTaskCreationDate(): Date | null {
         return getTaskDateFilterDefaultDate(this.dateFilter);
     }
 
-    private createDefaultTaskComposerSchedule(): TaskScheduleInput {
-        const date = this.getDefaultTaskCreationDate().toISOString();
-        return { startDate: date, dueDate: date, isAllDay: true, repeatFlag: null };
+    private createDefaultTaskComposerSchedule(): TaskScheduleInput | null {
+        const date = this.getDefaultTaskCreationDate();
+        if (!date) return null;
+        const iso = date.toISOString();
+        return { startDate: iso, dueDate: iso, isAllDay: true, repeatFlag: null };
     }
 
     private getTaskComposerScheduleLabel(): string {

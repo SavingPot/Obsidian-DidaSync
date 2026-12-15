@@ -81,12 +81,13 @@ const rangeTask = { startDate: dateAt(-2).toISOString(), dueDate: dateAt(1).toIS
 assert.equal(taskMatchesDateFilter(rangeTask, "overdue", { now }), false);
 assert.equal(taskMatchesDateFilter(rangeTask, "tomorrow", { now }), true);
 
-// 按日期筛选创建任务的默认日期：明天筛选取明天，其余取今天 0 点
+// 按日期筛选创建任务的默认日期：不限（空 / null / undefined）不带日期；明天筛选取明天，其余取今天 0 点
 assert.equal(getTaskDateFilterDefaultDate("tomorrow", { now }).getTime(), dateAt(1).getTime());
 assert.equal(getTaskDateFilterDefaultDate("today", { now }).getTime(), dateAt(0).getTime());
-assert.equal(getTaskDateFilterDefaultDate("", { now }).getTime(), dateAt(0).getTime());
+assert.equal(getTaskDateFilterDefaultDate("", { now }), null);
+assert.equal(getTaskDateFilterDefaultDate(null, { now }), null);
+assert.equal(getTaskDateFilterDefaultDate(undefined, { now }), null);
 assert.equal(getTaskDateFilterDefaultDate("next7days", { now }).getTime(), dateAt(0).getTime());
-assert.equal(getTaskDateFilterDefaultDate(null, { now }).getTime(), dateAt(0).getTime());
 const afternoonNow = new Date(2026, 4, 20, 15, 30, 0);
 const tomorrowDefault = getTaskDateFilterDefaultDate("tomorrow", { now: afternoonNow });
 assert.equal(tomorrowDefault.getTime(), dateAt(1).getTime());

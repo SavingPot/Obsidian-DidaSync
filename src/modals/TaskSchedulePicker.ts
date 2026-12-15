@@ -26,6 +26,8 @@ import { CompactRepeatSettings } from "./CompactRepeatSettings";
 export interface TaskSchedulePickerOptions extends TaskScheduleStateOptions {
     dateOnly?: boolean;
     plugin?: DidaSyncPlugin | null;
+    /** 允许以「未设置日期」状态打开（目前用于日期筛选为「不限」时的新建任务弹窗）。 */
+    allowUnscheduled?: boolean;
 }
 
 export interface TaskScheduleActions {
@@ -198,8 +200,8 @@ export class TaskSchedulePicker {
             this.state.mode = "date";
             this.state.startDate = new Date(this.state.endDate);
         }
-        // 原本没有日期时，打开「设置日期和时间」默认选中今天。
-        if (!this.state.isScheduled && !options.startDate && !options.dueDate) {
+        // 原本没有日期时，打开「设置日期和时间」默认选中今天；新建任务在「不限」筛选下除外。
+        if (!this.state.isScheduled && !options.startDate && !options.dueDate && options.allowUnscheduled !== true) {
             this.state.isScheduled = true;
         }
     }
