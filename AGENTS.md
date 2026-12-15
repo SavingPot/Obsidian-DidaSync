@@ -147,12 +147,13 @@
 
 ### 6.3 用户说「合并」（没提 PR）时
 
-1. 在当前分支 commit 全部相关改动。
-2. `git switch main && git pull --ff-only`。
-3. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
-4. **合并后重跑 §5 验证**（build / test / tsc）。
-5. **合并完直接推送**：`git push origin main`，不要再询问用户。
-6. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
+1. **合并前先检查 `git status`**：确认工作区没有未提交的无关改动或未跟踪的临时/敏感文件（如 `.didasync-dev-config`、`data.json`）。
+2. 在当前分支 commit 全部相关改动。
+3. `git switch main && git pull --ff-only`。
+4. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
+5. **合并后重跑 §5 验证**（build / test / tsc）。
+6. **合并完直接推送**：`git push origin main`，不要再询问用户。
+7. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
 
 ### 6.4 用户要 PR 时
 
@@ -352,3 +353,4 @@
 - 2026-12-15：修复日视图任务块底部「像阴影」的深色带：检查项进度条轨道 `.dida-time-block-checklist-progress` 原背景 `rgb(0 0 0 / 14%)`，当检查项 0 完成（如 `0/2`）时蓝色填充宽度为 0，只剩底部 3px 半透明黑轨道，视觉上像任务块阴影（无检查项的任务无此元素）。轨道改为 `background: transparent`，只保留蓝色填充条。
 - 2026-12-15：修复日视图任务块检查项进度只在同步后刷新、勾选/增删检查项不能立刻更新：`TaskDetailsPanel.persistCheckItems` 把 `onCheckItemsChanged` 回调提前到 `saveSettings` 之前（点击后同步触发）；`TaskView.mountTaskDetailsPanel` 的 `onCheckItemsChanged` 除刷新详情签名外新增调用 `refreshTaskCheckItemsProgress(task)`，按 task key / id 原地更新已渲染列表行的 `.dida-subtask-count`（`updateTaskRowSubtaskCount`）与日视图任务块（带时间块 / 全天块）的计数、进度条 `aria-valuemax/valuenow` 及蓝色填充宽度；检查项从 0 增加到有或清空时补建/移除计数与进度条（全天块插在子任务计数前），无需等待同步重建。
 - 2026-12-15：统一修复「本地修改要等同步完成才刷新 UI」时序问题，并写入第 34 条规则：① 日视图详情改标题：`TaskDetailsPanel.flushDetails` 在 `await saveTaskDetails` 前先调用 `onTitleSaved`，`TaskView` 新增 `refreshRenderedTaskTitle` 按 task key/id 原地刷新列表行、日视图带时间块/全天块、日历 chip/月长条标题与 aria-label（`TaskView.mountTaskDetailsPanel` 改用实时任务）；时间线/象限详情标题也同步原地刷新。② 检查项/优先级/日期/清单/标签：`persistCheckItems` / `openPriorityMenu` / 日期选择 / 清单切换 / `TaskContextMenu` 标签与放弃/转笔记等先更新本地数据与 DOM 再 await 保存；恢复已完成任务改为本地先恢复/移缓存/刷新再保存，远端更新放后台；恢复已放弃、恢复/清除归档、已完成缓存刷新、项目创建/重命名/删除及回滚等均先 `refreshTaskView()` 再 await `saveSettings`/远端；`CompletedTasksModal` 恢复后立即重绘。③ 批量完成/优先级/移动清单/删除改为同步启动每个任务的 mutate + save/远端 promise 后 `Promise.all` / `Promise.allSettled`，不再逐项等待；折叠状态、排序、输入框/弹窗新建任务（普通新建不再等 `addTask` 远端创建，表单直接关闭、列表立即出现）等同样先渲染再保存；`TimelineViewModal` / `QuadrantViewModal` / `TaskNoteSyncModal` 的勾选、优先级、日期、新建、设置切换均先刷新/预览再保存。④ 新增 jsdom 回归脚本验证 `saveSettings` pending 时改标题（日视图带时间块/全天块）与检查项进度已立即更新；`npx tsc --noEmit` 81 条（与基线一致）。
+- 2026-12-15：§6.3 新增第 1 步「合并前先检查 `git status`」，确认工作区没有未提交的无关改动或未跟踪的临时/敏感文件后再提交并合并。
