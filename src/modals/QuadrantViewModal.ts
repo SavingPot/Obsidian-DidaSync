@@ -9,7 +9,8 @@ import { setIconElement, setTextWithIcon } from "../utils";
 import { TaskScheduleValue } from "../taskSchedule";
 import { TaskDetailsPanel, TaskDetailsPopup } from "../views/TaskDetailsPanel";
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from "../taskStore";
-import { renderTaskTagChips, renderTaskTitleContent } from "../taskCardRenderer";
+import { renderTaskTagChips } from "../taskCardRenderer";
+import { createTaskCheckbox, renderTaskTitleElement } from "../taskPresenter";
 import { KeyedNodeEntry, reconcileKeyedChildren } from "../domReconciler";
 import { getDidaTaskTreeKey } from "../taskTree";
 import { getTaskDateSpan, getTaskRowDateState, getTaskPriorityBucket, sortTasksForQuadrant } from "../taskViewModel";
@@ -129,7 +130,7 @@ export class QuadrantViewModal {
     }
 
     /** 象限外壳（说明条 + 筛选标签 + 2×2 网格）只建一次，象限与任务行按 key 增量协调。 */
-    private render(_options: { preserveScroll?: boolean } = {}) {
+    private render() {
         if (!this.contentEl) return;
         const content = this.contentEl;
         let intro = content.querySelector<HTMLElement>(".dida-quadrant-intro");
@@ -283,24 +284,30 @@ export class QuadrantViewModal {
             item.addEventListener("dragend", () => item.removeClass("is-dragging"), { signal });
         });
 
-        const checkbox = item.createEl("input", { type: "checkbox", cls: "dida-quadrant-checkbox" });
-        checkbox.checked = false;
-        checkbox.setAttribute("aria-label", this.plugin.t("quadrant.completeTask"));
-        checkbox.onchange = async () => {
-            const index = this.resolveIndex(task);
-            if (index === -1) {
-                checkbox.checked = false;
-                return;
+        const checkbox = createTaskCheckbox(task, {
+            cls: "dida-quadrant-checkbox",
+            ariaLabel: this.plugin.t("quadrant.completeTask"),
+            onChange: async (_checked, cb) => {
+                const index = this.resolveIndex(task);
+                if (index === -1) {
+                    cb.checked = false;
+                    return;
+                }
+                cb.disabled = true;
+                await this.plugin.toggleTask(index);
             }
-            checkbox.disabled = true;
-            await this.plugin.toggleTask(index);
-        };
+        });
+        checkbox.checked = false;
+        item.appendChild(checkbox);
 
         const body = item.createDiv("dida-quadrant-task-body");
         const titleRow = body.createDiv("dida-quadrant-task-title-row");
-        const title = titleRow.createSpan({ cls: "dida-quadrant-task-title" });
-        renderTaskTitleContent(title, task.title || this.plugin.t("common.untitledTask"));
-        title.onclick = () => this.openTaskDetails(item, task);
+        renderTaskTitleElement(titleRow, task, {
+            completedClass: "dida-quadrant-task-title",
+            titleClass: "dida-quadrant-task-title",
+            fallbackTitle: this.plugin.t("common.untitledTask"),
+            onClick: () => this.openTaskDetails(item, task)
+        });
 
         const projectName = this.plugin.getProjectDisplayName(task.projectName || INBOX_PROJECT_NAME);
         titleRow.createSpan({ cls: "dida-quadrant-task-project", text: projectName });

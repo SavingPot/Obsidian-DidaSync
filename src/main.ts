@@ -2694,7 +2694,7 @@ export default class DidaSyncPlugin extends Plugin {
             this.app.workspace.getLeavesOfType(viewType).forEach(leaf => {
                 if (leaf.view instanceof TaskView) {
                     // 同步 / 完成等原地刷新不应把列表视角拉回顶部
-                    leaf.view.renderTaskList({ preserveScroll: true });
+                    leaf.view.renderTaskList();
                     // 固定外壳不会重建头部按钮，手动同步结束 / 阶段变化后需要主动同步旋转与禁用状态
                     leaf.view.updateSyncButtonState();
                 }

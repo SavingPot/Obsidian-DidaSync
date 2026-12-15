@@ -14,6 +14,7 @@ import { getTimeGridTaskSegment, isPointTimeGridTask } from '../timeGrid';
 import { TaskDetailsPanel, TaskDetailsPopup } from '../views/TaskDetailsPanel';
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
 import { applyTaskPriorityClass, renderTaskTitleContent } from '../taskCardRenderer';
+import { createTaskCheckbox, renderTaskTitleElement } from '../taskPresenter';
 import { KeyedNodeEntry, reconcileKeyedChildren } from '../domReconciler';
 import { formatTaskCalendarDateLabel, getTaskCheckItemsProgress, getTaskParentLabel, getTaskPathLabel, getTaskRowDateState, isTaskAllDay } from '../taskViewModel';
 
@@ -122,7 +123,7 @@ export class TimelineViewModal {
     }
 
     /** 时间线外壳（日期条 + 任务列表容器 + 悬浮按钮）只建一次，任务行按 key 增量协调。 */
-    renderTimelineView(_options: { preserveScroll?: boolean } = {}) {
+    renderTimelineView() {
         if (!this.contentEl) return;
         const container = this.contentEl;
         const shellKey = this.getTimelineShellKey();
@@ -544,17 +545,33 @@ export class TimelineViewModal {
             });
         }
 
-        const cb = elementContainer.createEl("input", { type: "checkbox" });
-        applyTaskPriorityClass(cb, task.priority || 0);
-        cb.checked = task.status === 2;
-
         const titleStack = item.createDiv("dida-timeline-task-main");
-        const titleSpan = titleStack.createEl("span", {
-            cls: task.status === 2 ? "dida-timeline-task-completed dida-task-title-clickable" : "dida-timeline-task-title dida-task-title-clickable"
+        const titleSpan = renderTaskTitleElement(titleStack, task, {
+            completedClass: "dida-timeline-task-completed",
+            titleClass: "dida-timeline-task-title",
+            clickable: true,
+            fallbackTitle: this.plugin.t("common.untitledTask"),
+            ariaLabel: getTaskPathLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask")),
+            onClick: () => this.toggleTimelineTaskDetails(item, task)
         });
-        renderTaskTitleContent(titleSpan, task.title || this.plugin.t("common.untitledTask"));
-        titleSpan.setAttribute("aria-label", getTaskPathLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask")));
-        titleSpan.onclick = () => this.toggleTimelineTaskDetails(item, task);
+        const cb = createTaskCheckbox(task, {
+            onChange: debounce(async (_checked, checkbox) => {
+                const idx = this.findTimelineTaskIndex(task);
+                if (idx !== -1) {
+                    const pending = this.plugin.toggleTask(idx);
+                    item.classList.toggle("is-completed", checkbox.checked);
+                    if (checkbox.checked) {
+                        titleSpan.classList.remove("dida-timeline-task-title");
+                        titleSpan.classList.add("dida-timeline-task-completed");
+                    } else {
+                        titleSpan.classList.remove("dida-timeline-task-completed");
+                        titleSpan.classList.add("dida-timeline-task-title");
+                    }
+                    await pending;
+                }
+            }, 200)
+        });
+        elementContainer.appendChild(cb);
 
         const parentLabel = getTaskParentLabel(task, this.plugin.settings.tasks || [], this.plugin.t("common.untitledTask"));
         if (parentLabel) {
@@ -574,22 +591,6 @@ export class TimelineViewModal {
                 item.appendChild(rDiv);
             }
         }
-
-        cb.onchange = debounce(async () => {
-            const idx = this.findTimelineTaskIndex(task);
-            if (idx !== -1) {
-                const pending = this.plugin.toggleTask(idx);
-                item.classList.toggle("is-completed", cb.checked);
-                if (cb.checked) {
-                    titleSpan.classList.remove("dida-timeline-task-title");
-                    titleSpan.classList.add("dida-timeline-task-completed");
-                } else {
-                    titleSpan.classList.remove("dida-timeline-task-completed");
-                    titleSpan.classList.add("dida-timeline-task-title");
-                }
-                await pending;
-            }
-        }, 200);
 
         const progress = getTaskCheckItemsProgress(task);
         if (progress.total > 0) {
@@ -683,7 +684,7 @@ export class TimelineViewModal {
         new AddTaskModal(this.app, (title, project, schedule) => {
             const pending = this.plugin.addTask(title, project.name, project.id, true, null, schedule);
             // addTask 在首个 await 前同步加入任务；先绘制时间线并关窗，保存与远端创建继续后台执行
-            this.renderTimelineView({ preserveScroll: true });
+            this.renderTimelineView();
             void pending.catch((error: any) => {
                 new Notice(error?.message || this.plugin.t("taskView.addTaskFailed"));
             });

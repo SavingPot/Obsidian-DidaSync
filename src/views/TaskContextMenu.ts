@@ -285,7 +285,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 try {
                     await this.view.plugin.moveTaskToProject(liveTask, project.id);
                     new Notice(this.t("taskContextMenu.movedTo", { name: this.view.plugin.getProjectDisplayName(project.name) }));
-                    this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                    this.view.renderTaskList();
                 } catch (error: any) {
                     new Notice(error?.message || this.t("taskContextMenu.failed", { message: String(error) }));
                 }
@@ -482,7 +482,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 task.completedTime = null;
                 task.updatedAt = new Date().toISOString();
                 // 先刷新列表，保存与远端同步在后台继续
-                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                this.view.renderTaskList();
                 await this.view.plugin.saveSettings();
 
                 if (task.didaId && this.view.plugin.settings.accessToken) {
@@ -536,7 +536,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 }
                 if (!updated.length) return;
                 // 先刷新列表，保存与远端同步在后台继续
-                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                this.view.renderTaskList();
                 await this.view.plugin.saveSettings();
 
                 const hasRemote = !!this.view.plugin.settings.accessToken;
@@ -582,7 +582,7 @@ export class TaskContextMenu extends TaskMenuBase {
             liveTask.updatedAt = new Date().toISOString();
             changed = true;
             // 标签菜单开着时列表也立刻反映新标签，保存与远端同步在后台继续
-            this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            this.view.renderTaskList();
             await this.view.plugin.saveSettings();
         };
 
@@ -595,7 +595,7 @@ export class TaskContextMenu extends TaskMenuBase {
             onChange: (tags) => void applyTags(tags),
             onClose: () => {
                 if (!changed) return;
-                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                this.view.renderTaskList();
                 const liveIndex = this.view.resolveTaskOriginalIndex(this.task);
                 if (liveIndex === -1) return;
                 const liveTask = this.view.plugin.settings.tasks[liveIndex];
@@ -634,7 +634,7 @@ export class TaskContextMenu extends TaskMenuBase {
                 liveTask.tags = tags.slice();
                 liveTask.updatedAt = new Date().toISOString();
             }
-            this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+            this.view.renderTaskList();
             await this.view.plugin.saveSettings();
         };
 
@@ -647,7 +647,7 @@ export class TaskContextMenu extends TaskMenuBase {
             onChange: (tags) => void applyTags(tags),
             onClose: () => {
                 if (!changed) return;
-                this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+                this.view.renderTaskList();
                 for (const task of targets) {
                     const liveIndex = this.view.resolveTaskOriginalIndex(task);
                     if (liveIndex === -1) continue;
@@ -678,7 +678,7 @@ export class TaskContextMenu extends TaskMenuBase {
         task.kind = "NOTE";
         task.updatedAt = new Date().toISOString();
         // 先刷新列表，保存与远端同步在后台继续
-        this.view.renderTaskList({ preserveSearch: true, preserveScroll: true });
+        this.view.renderTaskList();
         await this.view.plugin.saveSettings();
 
         if (task.didaId && this.view.plugin.settings.accessToken) {
