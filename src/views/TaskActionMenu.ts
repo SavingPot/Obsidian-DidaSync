@@ -161,22 +161,18 @@ export class TaskActionMenu {
 
         try {
             let coords: any = null;
-            // @ts-ignore
-            if (this.editor.coordsAtPos && typeof this.editor.coordsAtPos === "function") {
-                try { coords = this.editor.coordsAtPos(this.cursor); } catch (t) { }
+            const editorAny = this.editor as any;
+            if (editorAny.coordsAtPos && typeof editorAny.coordsAtPos === "function") {
+                try { coords = editorAny.coordsAtPos(this.cursor); } catch (t) { }
             }
-            // @ts-ignore
-            if (!coords && this.editor.cm?.coordsAtPos) {
+            if (!coords && editorAny.cm?.coordsAtPos) {
                 try {
-                    // @ts-ignore
-                    const offset = this.editor.posToOffset(this.cursor);
-                    // @ts-ignore
-                    coords = this.editor.cm.coordsAtPos(offset);
+                    const offset = editorAny.posToOffset(this.cursor);
+                    coords = editorAny.cm.coordsAtPos(offset);
                 } catch (t) { }
             }
-            // @ts-ignore
-            if (!coords && this.editor.cursorCoords && typeof this.editor.cursorCoords === "function") {
-                try { coords = this.editor.cursorCoords(true, "page"); } catch (t) { }
+            if (!coords && editorAny.cursorCoords && typeof editorAny.cursorCoords === "function") {
+                try { coords = editorAny.cursorCoords(true, "page"); } catch (t) { }
             }
             const rect = this.normalizeRectFromCoords(coords);
             if (rect) return rect;
@@ -639,7 +635,7 @@ export class TaskActionMenu {
             if (this.plugin.isTaskListItem && !this.plugin.isTaskListItem(t)) return false;
             if (isTaskAbandoned(t)) return false;
             if (t.parentId) return false;
-            const isCompleted = t.completed === true || t.completed === 2 || t.status === 2;
+            const isCompleted = t.completed === true || (t.completed as unknown) === 2 || t.status === 2;
             const isArchived = t.projectClosed === true;
             if (isCompleted) return false;
             if (!this.plugin.settings.showArchivedProjects && isArchived) return false;

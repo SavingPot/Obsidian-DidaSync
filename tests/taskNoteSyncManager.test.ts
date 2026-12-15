@@ -80,7 +80,7 @@ async function run() {
         getProjectFilterKeyAliases(id: string, name: string) { return [`id:${id}`, `name:${name}`]; },
         formatDidaDateTime(date: Date) { return date.toISOString(); },
         normalizeRemoteTask(task: any) { return task; },
-        apiClient: { filterTasks: async () => [] }
+        apiClient: { filterTasks: async (_filters?: any): Promise<any[]> => [] }
     };
     const manager = new TaskNoteSyncManager(app as any, plugin as any);
 

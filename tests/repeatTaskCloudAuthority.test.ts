@@ -121,7 +121,7 @@ async function run() {
                 return [];
             },
             async makeAuthenticatedRequest() {
-                return { ok: true, status: 200, async json() { return []; } };
+                return { ok: true, status: 200, async json(): Promise<any> { return []; } };
             }
         },
         mergeRemoteProjectsIntoCatalog() {
@@ -256,7 +256,7 @@ async function run() {
     const emptyResponseManager = new SyncManager(withTestTranslator(emptyResponsePlugin, "zh") as any);
     await emptyResponseManager.updateTaskInDidaList(emptyResponseTask as any);
 
-    const placementTask = {
+    const placementTask: any = {
         id: "place-local",
         didaId: "place-remote",
         title: "Move me",
@@ -362,7 +362,7 @@ async function run() {
     assert.equal(lifecycleManager.getSyncState().isRunning, false, "the lifecycle must leave the running state");
 
     let verifyCalls = 0;
-    const deletedTask = { id: "local-deleted", didaId: "remote-deleted", projectId: "p1", status: 0 };
+    const deletedTask: any = { id: "local-deleted", didaId: "remote-deleted", projectId: "p1", status: 0 };
     const deletionPlugin = {
         settings: { accessToken: "token", tasks: [deletedTask], pendingSyncOperations: [], reverseCompletionMeta: {}, syncConsistencyMeta: {} },
         apiClient: {
@@ -459,7 +459,7 @@ async function run() {
     assert.equal(uncertain, false, "a failed project-list check must not delete the task");
     assert.equal(uncertainTask.remoteDeleted, false);
 
-    const remotelyCompletedTask = {
+    const remotelyCompletedTask: any = {
         id: "local-completed",
         didaId: "remote-completed",
         projectId: "p1",

@@ -162,8 +162,9 @@ export class TaskSyncService {
             ...(this.plugin.settings.tasks || [])
         ];
         for (const item of candidates) {
-            const id = typeof item?.projectId === "string" ? item.projectId : item?.id;
-            const name = typeof item?.projectName === "string" ? item.projectName : item?.name;
+            const candidate = item as { id?: string; projectId?: string; projectName?: string; name?: string } | null | undefined;
+            const id = typeof candidate?.projectId === "string" ? candidate.projectId : candidate?.id;
+            const name = typeof candidate?.projectName === "string" ? candidate.projectName : candidate?.name;
             if (id && id !== "inbox" && id.startsWith("inbox") && (!name || name === INBOX_PROJECT_NAME || String(name).toLowerCase() === "inbox")) {
                 this.plugin.settings.remoteInboxProjectId = id;
                 await this.plugin.saveSettings();
@@ -417,7 +418,7 @@ export class TaskSyncService {
         const fromProjectId = payload.fromProjectId || "inbox";
         const display = typeof this.plugin.getProjectDisplayInfo === "function"
             ? this.plugin.getProjectDisplayInfo(fromProjectId, payload.fromProjectName)
-            : { id: fromProjectId, name: payload.fromProjectName || fromProjectId };
+            : { id: fromProjectId, name: payload.fromProjectName || fromProjectId } as ReturnType<DidaSyncPlugin["getProjectDisplayInfo"]>;
         task.projectId = display.id;
         task.projectName = display.name;
         task.projectColor = display.color;
@@ -1672,7 +1673,7 @@ export class TaskSyncService {
             const task = this.plugin.settings.tasks.find((t: any) => t && t.didaId === didaId);
             if (task) {
                 verifyBudget.value--;
-                let result = { kind: "uncertain" };
+                let result: RemoteTaskVerification = { kind: "uncertain" };
                 try {
                     result = await this._verifySingleDidaTaskStatus(task.projectId, didaId);
                 } catch (e) {
