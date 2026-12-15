@@ -45,7 +45,8 @@ export class TaskDetailsPopup {
             if (this.closed) return;
             const target = event.target as Node | null;
             if (!target) return;
-            if (popup.contains(target) || anchor === target || anchor.contains(target)) return;
+            const currentAnchor = this.anchor;
+            if (popup.contains(target) || currentAnchor === target || currentAnchor.contains(target)) return;
             const targetEl = target instanceof Element ? target : target.parentElement;
             // 日期选择器的整层（isTaskDateLayerTarget，与日期选择器自身的关闭逻辑共用）、
             // Obsidian 菜单、弹窗、时间线窗口里的点击不应关闭详情面板；
