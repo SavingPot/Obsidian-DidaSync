@@ -2,6 +2,7 @@ import { App, Notice, Setting } from "obsidian";
 import DidaSyncPlugin from "../../main";
 import { DEFAULT_SETTINGS } from "../../types";
 import { normalizePomodoroPresetMinutes } from "../../utils";
+import { normalizeCalendarColorMode } from "../../calendarColor";
 import { MessageKey, MessageParams } from "../../i18n";
 import { TASK_DATE_FILTER_LABEL_KEYS, TASK_DATE_FILTER_TAB_VALUES, TaskDateFilterTabValue } from "../../taskDateFilter";
 import { AbstractSettingsView } from "./abstract-settings-view";
@@ -127,6 +128,16 @@ export class UISettingsView extends AbstractSettingsView {
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
+        new Setting(containerEl).setName(t("settings.views.calendarColorMode.name")).setDesc(t("settings.views.calendarColorMode.desc")).addDropdown(dropdown => dropdown
+            .addOption("priority", t("taskView.calendarColorMode.priority"))
+            .addOption("project", t("taskView.calendarColorMode.project"))
+            .addOption("tag", t("taskView.calendarColorMode.tag"))
+            .setValue(normalizeCalendarColorMode(this.plugin.settings.calendarColorMode))
+            .onChange(async value => {
+                this.plugin.settings.calendarColorMode = normalizeCalendarColorMode(value);
+                await this.plugin.saveSettings();
+                this.plugin.refreshTaskView();
+            }));
         new Setting(containerEl).setName(t("settings.views.hourHeight.name")).setDesc(t("settings.views.hourHeight.desc")).addSlider(slider => slider.setLimits(50, 100, 5).setValue(this.plugin.settings.timeBlockHourHeight || 80).setDynamicTooltip().onChange(async value => {
             this.plugin.settings.timeBlockHourHeight = value;
             await this.plugin.saveSettings();

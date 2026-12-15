@@ -96,6 +96,10 @@ async function run() {
         { id: "inbox", name: "收集箱", color: undefined, closed: undefined, viewMode: undefined, kind: undefined, permission: undefined, isLocalOnly: false }
     );
 
+    // 插件默认值：日历颜色按重要度
+    const { DEFAULT_SETTINGS } = require("../src/types");
+    assert.equal(DEFAULT_SETTINGS.calendarColorMode, "priority");
+
     plugin.sanitizeHiddenProjectKeys();
     assert.equal(plugin.settings.hiddenProjectKeys.includes("id:inbox"), false);
     assert.equal(plugin.settings.hiddenProjectKeys.includes("id:p1"), true);

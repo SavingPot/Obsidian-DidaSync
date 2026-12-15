@@ -406,6 +406,8 @@ export interface DidaSyncSettings {
     defaultViewMode: "task" | "timeblock";
     defaultCalendarMode?: "day" | "week" | "month" | "year";
     defaultShowCompletedInCalendar?: boolean;
+    /** 日历视图任务颜色显示方式：按重要度 / 按清单颜色 / 按标签颜色 */
+    calendarColorMode?: "priority" | "project" | "tag";
     /** 打开任务详情时自动全选标题（移动端不生效） */
     autoSelectTaskTitleOnOpen?: boolean;
     /** 电脑端创建任务输入框样式：简略（矮行 + 图标）或详细（展开后显示日期/优先级/分类/标签） */
@@ -514,6 +516,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     defaultViewMode: "task",
     defaultCalendarMode: "day",
     defaultShowCompletedInCalendar: false,
+    calendarColorMode: "priority",
     autoSelectTaskTitleOnOpen: false,
     taskComposerStyleDesktop: "compact",
     taskComposerStyleMobile: "detailed",

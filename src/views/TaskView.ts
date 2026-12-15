@@ -18,6 +18,7 @@ import { formatTaskLine, parseTaskLine } from '../taskLineFormat';
 import { buildDidaTaskDragPayload, buildDidaTaskFilterSets, buildDidaTaskTreeIndex, getDidaTaskPath, getDidaTaskTreeKey, getDidaTaskTreeKeys, orderDidaTaskChildrenUnderParents, resolveDidaTaskCollapsedState, sortDidaTasksForTree } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
 import { applyTagHue, getTagColorClass } from '../tagColor';
+import { CalendarColorMode, getCalendarPriorityPaint, getCalendarProjectPaint, getCalendarTagPaint, getCalendarTaskPaint, normalizeCalendarColorMode } from '../calendarColor';
 import { getTaskDateFilterDate, getTaskDateFilterDefaultDate, getTaskDateFilterTabOptions, TASK_DATE_FILTER_TAB_VALUES, taskMatchesDateFilter } from '../taskDateFilter';
 import { buildTaskDateGroups, TaskDateGroup } from '../taskDateGroups';
 import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSyncRunState, DidaTask, DUPLICATE_LOCAL_FILE_MARKER, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, TaskScheduleInput } from '../types';
@@ -25,7 +26,7 @@ import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow,
 import { formatRelativeDayLabel } from '../relativeDate';
 import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, getTimeGridTaskVisualInterval, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, layoutTimeGridColumns, POINT_TIME_BLOCK_VISUAL_HALF_MINUTES, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_BASE_COLUMN_COUNT, TIME_GRID_COLUMN_GAP_PX, TIME_GRID_COLUMN_LEFT_OFFSET_PX, TIME_GRID_STEP_MINUTES, TimeGridColumnLayoutOptions } from '../timeGrid';
 import { appendValidatedSvg, compareProjectGroups, debounce, elevateMenuAboveLayers, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
-import { layerManager } from '../layerManager';
+import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { TaskStore, TaskStoreDelta, buildTaskSignature } from '../taskStore';
 import { applyTaskPriorityClass, clearElement, renderTaskCheckItemsProgress, renderTaskTagChips as renderSharedTaskTagChips, renderTaskTitleContent as renderSharedTaskTitleContent } from '../taskCardRenderer';
 import { formatTaskCalendarDateLabel as formatSharedTaskCalendarDateLabel, formatTaskRowScheduleLabel as formatSharedTaskRowScheduleLabel, getTaskCheckItemsProgress, getTaskChildSummary, getTaskDateSpan as getSharedTaskDateSpan, getTaskParentLabel as getSharedTaskParentLabel, getTaskPathLabel as getSharedTaskPathLabel, getTaskRowDateState as getSharedTaskRowDateState, getTaskRowTimeLabel, isTaskAllDay } from '../taskViewModel';
@@ -133,6 +134,10 @@ export class TaskView extends ItemView {
     isTaskComposerSubmitting: boolean;
     composerMenu: TaskComposerMenu | null = null;
     composerTagMenu: TaskTagMenu | null = null;
+    /** 日历「显示方式」浮层（body 级）：打开时参与 layerManager 层栈，视图重建/关闭时清理。 */
+    private calendarColorPanel: HTMLElement | null = null;
+    private calendarColorPanelAnchor: HTMLElement | null = null;
+    private calendarColorPanelLayer: LayerHandle | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
         super(leaf);
@@ -1410,6 +1415,7 @@ export class TaskView extends ItemView {
         this.unsubscribeTaskStore();
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
+        this.closeCalendarColorPanel();
         this.closeComposerMenu();
         this.closeComposerTagMenu();
         this.pomodoroWindow?.close();
@@ -2646,6 +2652,9 @@ export class TaskView extends ItemView {
             this.selectedDate ? this.selectedDate.getTime() : 0,
             this.calendarMode,
             this.showCompletedInCalendar,
+            normalizeCalendarColorMode(this.plugin.settings.calendarColorMode),
+            this.plugin.settings.tagCatalog || [],
+            this.plugin.settings.projectCatalog || [],
             this.plugin.settings.timeBlockStartHour || 0,
             this.calendarCompletedLoading,
             this.calendarCompletedError,
@@ -2684,6 +2693,8 @@ export class TaskView extends ItemView {
         if (this.viewMode === "note" && !this.plugin.settings.enableDidaNoteSync) {
             this.viewMode = "task";
         }
+        // 离开日历/时间块视图时关闭「显示方式」浮层，避免挂在 body 的旧锚点上
+        if (this.viewMode !== "timeblock") this.closeCalendarColorPanel();
         const container = this.containerEl.children[1] as HTMLElement;
         container.removeClass("dida-calendar-grid-layout");
 
@@ -3655,7 +3666,8 @@ export class TaskView extends ItemView {
             };
         });
 
-        const completedLabel = toolbar.createEl("label", {
+        const toolbarActions = toolbar.createDiv("dida-calendar-toolbar-actions");
+        const completedLabel = toolbarActions.createEl("label", {
             cls: "dida-calendar-completed-toggle"
         });
         const completedInput = completedLabel.createEl("input", { type: "checkbox" });
@@ -3671,6 +3683,265 @@ export class TaskView extends ItemView {
             }
             await this.plugin.saveSettings();
         };
+
+        const colorModeButton = toolbarActions.createEl("button", {
+            cls: "dida-calendar-color-mode-btn",
+            attr: { type: "button", "aria-haspopup": "dialog" }
+        });
+        colorModeButton.setAttribute(
+            "aria-label",
+            `${this.t("taskView.calendarColorMode.label")}: ${this.t(this.getCalendarColorModeMessageKey())}`
+        );
+        colorModeButton.createSpan({ text: this.t(this.getCalendarColorModeMessageKey()) });
+        const colorModeChevron = colorModeButton.createSpan({ cls: "dida-calendar-color-mode-chevron" });
+        setIconElement(colorModeChevron, "chevron-down");
+        colorModeButton.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggleCalendarColorPanel(colorModeButton);
+        };
+        // 工具栏重建（切换显示方式 / 同步刷新）时保持面板打开：只换锚点并原位刷新内容与位置
+        if (this.calendarColorPanel) {
+            this.calendarColorPanelAnchor = colorModeButton;
+            this.renderCalendarColorPanelContent(this.calendarColorPanel);
+            this.positionCalendarColorPanel(this.calendarColorPanel, colorModeButton);
+            this.calendarColorPanelLayer?.refresh();
+        }
+    }
+
+    private getCalendarColorMode(): CalendarColorMode {
+        return normalizeCalendarColorMode(this.plugin.settings.calendarColorMode);
+    }
+
+    private getCalendarColorModeMessageKey(mode: CalendarColorMode = this.getCalendarColorMode()): MessageKey {
+        if (mode === "priority") return "taskView.calendarColorMode.priority";
+        if (mode === "tag") return "taskView.calendarColorMode.tag";
+        return "taskView.calendarColorMode.project";
+    }
+
+    private getCalendarColorModeDescKey(mode: CalendarColorMode): MessageKey {
+        if (mode === "priority") return "taskView.calendarColorMode.priorityDesc";
+        if (mode === "tag") return "taskView.calendarColorMode.tagDesc";
+        return "taskView.calendarColorMode.projectDesc";
+    }
+
+    private closeCalendarColorPanel(): void {
+        const layer = this.calendarColorPanelLayer;
+        const panel = this.calendarColorPanel;
+        this.calendarColorPanelLayer = null;
+        this.calendarColorPanel = null;
+        this.calendarColorPanelAnchor = null;
+        if (layer) layer.dispose();
+        if (panel) panel.remove();
+    }
+
+    private positionCalendarColorPanel(panel: HTMLElement, anchor: HTMLElement): void {
+        const margin = 8;
+        const gap = 6;
+        const anchorRect = anchor.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        const maxLeft = Math.max(margin, window.innerWidth - panelRect.width - margin);
+        let left = anchorRect.right - panelRect.width;
+        left = Math.min(Math.max(left, margin), maxLeft);
+        let top = anchorRect.bottom + gap;
+        if (top + panelRect.height > window.innerHeight - margin) {
+            const above = anchorRect.top - panelRect.height - gap;
+            top = above >= margin ? above : Math.max(margin, window.innerHeight - panelRect.height - margin);
+        }
+        panel.style.left = `${Math.round(left)}px`;
+        panel.style.top = `${Math.round(top)}px`;
+    }
+
+    private toggleCalendarColorPanel(anchor: HTMLElement): void {
+        if (this.calendarColorPanel && this.calendarColorPanelAnchor === anchor) {
+            this.closeCalendarColorPanel();
+            return;
+        }
+        this.closeCalendarColorPanel();
+        const panel = document.body.createDiv("dida-calendar-color-panel");
+        panel.setAttribute("role", "dialog");
+        this.renderCalendarColorPanelContent(panel);
+        this.calendarColorPanel = panel;
+        this.calendarColorPanelAnchor = anchor;
+        this.positionCalendarColorPanel(panel, anchor);
+        this.calendarColorPanelLayer = layerManager.open({
+            kind: "menu",
+            name: "calendar-color-panel",
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.calendarColorPanel],
+            anchors: () => [this.calendarColorPanelAnchor],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            escapePreventDefault: true,
+            scroll: "ignore",
+            resize: "dismiss",
+            closeOnWindowBlur: true,
+            closeOnVisibilityHidden: true,
+            onDismiss: () => this.closeCalendarColorPanel()
+        });
+    }
+
+    private renderCalendarColorPanelContent(panel: HTMLElement): void {
+        panel.empty();
+        const currentMode = this.getCalendarColorMode();
+        const header = panel.createDiv("dida-calendar-color-panel-header");
+        header.createSpan({
+            cls: "dida-calendar-color-panel-title",
+            text: this.t("taskView.calendarColorMode.label")
+        });
+        const selectWrap = header.createDiv("dida-calendar-color-select");
+        const trigger = selectWrap.createEl("button", {
+            cls: "dida-calendar-color-select-trigger",
+            attr: { type: "button", "aria-haspopup": "listbox", "aria-expanded": "false" }
+        });
+        trigger.createSpan({ text: this.t(this.getCalendarColorModeMessageKey(currentMode)) });
+        const triggerChevron = trigger.createSpan({ cls: "dida-calendar-color-select-chevron" });
+        setIconElement(triggerChevron, "chevron-down");
+
+        const options = selectWrap.createDiv("dida-calendar-color-options");
+        options.setAttribute("role", "listbox");
+        (["priority", "project", "tag"] as CalendarColorMode[]).forEach((mode) => {
+            const option = options.createEl("button", {
+                cls: "dida-calendar-color-option",
+                attr: {
+                    type: "button",
+                    role: "option",
+                    "aria-selected": String(mode === currentMode)
+                }
+            });
+            if (mode === currentMode) option.addClass("is-selected");
+            option.createSpan({ text: this.t(this.getCalendarColorModeMessageKey(mode)) });
+            if (mode === currentMode) {
+                const check = option.createSpan({ cls: "dida-calendar-color-option-check" });
+                setIconElement(check, "check");
+            }
+            option.onclick = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (mode === this.getCalendarColorMode()) {
+                    options.removeClass("is-open");
+                    trigger.setAttribute("aria-expanded", "false");
+                    return;
+                }
+                this.plugin.settings.calendarColorMode = mode;
+                // 切换后保持面板打开：renderTaskList 会重建工具栏并原位刷新面板内容与图例
+                this.renderTaskList({ preserveScroll: true });
+                void this.plugin.saveSettings();
+            };
+        });
+        trigger.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const open = !options.hasClass("is-open");
+            options.toggleClass("is-open", open);
+            trigger.setAttribute("aria-expanded", String(open));
+        };
+
+        panel.createDiv({
+            cls: "dida-calendar-color-panel-desc",
+            text: this.t(this.getCalendarColorModeDescKey(currentMode))
+        });
+
+        const legend = panel.createDiv("dida-calendar-color-legend");
+        if (currentMode === "priority") {
+            this.renderCalendarPriorityColorLegend(legend);
+        } else if (currentMode === "tag") {
+            this.renderCalendarTagColorLegend(legend);
+        } else {
+            this.renderCalendarProjectColorLegend(legend);
+        }
+    }
+
+    private appendCalendarColorLegendRow(container: HTMLElement, iconName: string, label: string, paint: { background: string; swatch: string | null }): void {
+        const row = container.createDiv("dida-calendar-color-legend-row");
+        const icon = row.createSpan({ cls: "dida-calendar-color-legend-icon" });
+        setIconElement(icon, iconName);
+        row.createSpan({ cls: "dida-calendar-color-legend-name", text: label });
+        if (paint.swatch) {
+            const dot = row.createSpan({ cls: "dida-calendar-color-legend-dot" });
+            dot.style.backgroundColor = paint.swatch;
+        }
+    }
+
+    private renderCalendarPriorityColorLegend(legend: HTMLElement): void {
+        const entries: { priority: number; labelKey: MessageKey }[] = [
+            { priority: 5, labelKey: "taskView.priorityMenuHigh" },
+            { priority: 3, labelKey: "taskView.priorityMenuMedium" },
+            { priority: 1, labelKey: "taskView.priorityMenuLow" },
+            { priority: 0, labelKey: "taskView.priorityNone" }
+        ];
+        entries.forEach((entry) => {
+            this.appendCalendarColorLegendRow(
+                legend,
+                "flag",
+                this.t(entry.labelKey),
+                getCalendarPriorityPaint(entry.priority)
+            );
+        });
+    }
+
+    private renderCalendarProjectColorLegend(legend: HTMLElement): void {
+        const projects = this.plugin.getAvailableProjectConfigs().filter((project) =>
+            !!project
+            && !!project.name
+            && (this.plugin.settings.showArchivedProjects || !project.isArchived)
+            && this.plugin.isProjectVisible(project.id, project.name)
+        );
+        projects.forEach((project) => {
+            const color = this.plugin.getProjectColor(project.id, project.name);
+            this.appendCalendarColorLegendRow(
+                legend,
+                this.plugin.getProjectIconName(project.id, project.name),
+                this.plugin.getProjectDisplayName(project.name),
+                getCalendarProjectPaint(color)
+            );
+        });
+    }
+
+    private renderCalendarTagColorLegend(legend: HTMLElement): void {
+        const catalog = this.plugin.settings.tagCatalog || [];
+        this.appendCalendarColorLegendRow(
+            legend,
+            "tag",
+            this.t("taskView.calendarColorMode.noTag"),
+            getCalendarTagPaint("", catalog)
+        );
+
+        const seen = new Set<string>();
+        const entries: { tag: string; label: string }[] = [];
+        const addTag = (rawTag: unknown, rawLabel?: unknown) => {
+            const tag = typeof rawTag === "string" ? rawTag.trim() : "";
+            if (!tag) return;
+            const key = tag.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            const label = typeof rawLabel === "string" && rawLabel.trim() ? rawLabel.trim() : tag;
+            entries.push({ tag: key, label });
+        };
+        catalog.forEach((entry) => addTag(entry?.name, entry?.label || entry?.name));
+
+        const extraTags = new Map<string, string>();
+        [...(this.plugin.settings.tasks || []), ...(this.plugin.settings.completedTasks || [])].forEach((task) => {
+            (task?.tags || []).forEach((rawTag) => {
+                const tag = typeof rawTag === "string" ? rawTag.trim() : "";
+                if (!tag) return;
+                const key = tag.toLowerCase();
+                if (seen.has(key) || extraTags.has(key)) return;
+                extraTags.set(key, tag);
+            });
+        });
+        Array.from(extraTags.entries())
+            .sort((a, b) => a[1].localeCompare(b[1]))
+            .forEach(([key, label]) => addTag(key, label));
+
+        entries.forEach((entry) => {
+            this.appendCalendarColorLegendRow(
+                legend,
+                "tag",
+                entry.label,
+                getCalendarTagPaint(entry.tag, catalog)
+            );
+        });
     }
 
     getCalendarCompletedRange() {
@@ -4128,11 +4399,13 @@ export class TaskView extends ItemView {
             // 任务真实起止的那一头留 2px 间距并保留圆角。
             const leftInset = bar.continuesBefore ? 0 : 2;
             const rightInset = bar.continuesAfter ? 0 : 2;
+            const paint = this.getTaskPaint(bar.task);
             barEl.setCssStyles({
                 left: `calc(${(bar.startCol / 7) * 100}% + ${leftInset}px)`,
                 width: `calc(${((bar.endCol - bar.startCol + 1) / 7) * 100}% - ${leftInset + rightInset}px)`,
                 top: `${lane * BAR_LANE_HEIGHT}px`,
-                backgroundColor: this.getTaskColor(bar.task)
+                backgroundColor: paint.background,
+                color: paint.text
             });
             if (bar.continuesBefore) barEl.addClass("is-continues-before");
             if (bar.continuesAfter) barEl.addClass("is-continues-after");
@@ -4551,7 +4824,13 @@ export class TaskView extends ItemView {
     renderCalendarTaskChip(container: HTMLElement, task: DidaTask, completed: boolean) {
         const chip = container.createDiv(completed ? "dida-calendar-task-chip is-completed" : "dida-calendar-task-chip");
         chip.setAttribute("data-task-id", task.id);
-        chip.setCssStyles({ backgroundColor: completed ? "" : this.getTaskColor(task) });
+        if (completed) {
+            chip.setCssStyles({ backgroundColor: "" });
+        } else {
+            // 文字色随底色亮度自适应：浅色块近黑、深色块白字（与官方 App 一致）
+            const paint = this.getTaskPaint(task);
+            chip.setCssStyles({ backgroundColor: paint.background, color: paint.text });
+        }
         if (task.parentId) chip.addClass("is-subtask");
         chip.setAttribute("aria-label", this.getTaskPathLabel(task));
         chip.textContent = `${task.parentId ? "↳ " : ""}${task.title || this.t("common.untitledTask")}`;
@@ -5834,17 +6113,23 @@ export class TaskView extends ItemView {
         elevateMenuAboveLayers(menu);
     }
 
+    getTaskPaint(task: any) {
+        const mode = this.getCalendarColorMode();
+        return getCalendarTaskPaint(task, mode, {
+            catalog: this.plugin.settings.tagCatalog || [],
+            getProjectColor: (item) => {
+                try {
+                    const info = this.plugin.resolveTaskProjectInfo(item as DidaTask);
+                    return this.plugin.getProjectColor(info?.id, info?.name);
+                } catch (e) {
+                    return null;
+                }
+            }
+        });
+    }
+
     getTaskColor(task: any) {
-        switch (Number(task.priority || 0)) {
-            case 5:
-                return "rgb(239 190 190)";
-            case 3:
-                return "rgb(246 226 156)";
-            case 1:
-                return "rgb(190 214 248)";
-            default:
-                return "rgb(226 226 226)";
-        }
+        return this.getTaskPaint(task).background;
     }
 
     renderTimeTaskBlock(
