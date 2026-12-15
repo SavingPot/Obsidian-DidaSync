@@ -31,7 +31,7 @@ import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
-import { ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
+import { elevateMenuAboveLayers, ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
 import { isDefaultProjectColor, normalizeProjectColor } from './projectColor';
 import { normalizeHexColor } from './colorUtils';
 import { findTagHueInCatalog } from './tagColor';
@@ -175,7 +175,10 @@ export default class DidaSyncPlugin extends Plugin {
     settingTab: DidaSyncSettingTab;
     currentTaskActionMenu: TaskActionMenu | null = null;
     isTaskActionInProgress: boolean = false;
-    isPluginActivated: boolean = false;
+    /** 是否已完成 OAuth 授权。由 accessToken 实时推导，避免运行时重新授权 / 清空令牌后标志过期导致入口静默无响应。 */
+    get isPluginActivated(): boolean {
+        return !!this.settings?.accessToken;
+    }
     autoSyncTimeout: number | null = null;
     debouncedEditorChange: (editor: Editor, info: any) => void;
     statusBarItem: HTMLElement | null = null;
@@ -197,6 +200,12 @@ export default class DidaSyncPlugin extends Plugin {
     dateChangeDebounceTimer: number | null = null;
     isReverseUpdating: boolean = false;
     _deletionReviewOpen: boolean = false;
+    /**
+     * loadData() 没读到有效设置、但插件目录里已有 data.json 时置为 true：
+     * 此时内存里只有默认设置，任何 saveSettings() 都会把已有数据覆盖掉，
+     * 因此本次会话禁止写入，等用户修复/恢复 data.json 后重载插件。
+     */
+    _settingsWritesBlocked: boolean = false;
 
     /** Resolved UI language for the current session. Changes apply after a reload. */
     getUiLanguage(): ResolvedLanguage {
@@ -403,9 +412,35 @@ export default class DidaSyncPlugin extends Plugin {
         menus.forEach(m => m.remove());
     }
 
+    private async hasExistingPluginDataFile(): Promise<boolean> {
+        const dir = this.manifest?.dir;
+        const adapter = this.app?.vault?.adapter;
+        if (!dir || !adapter || typeof adapter.exists !== "function") return true;
+        try {
+            return await adapter.exists(normalizePath(`${dir}/data.json`));
+        } catch (e) {
+            // 无法确认文件是否存在时按“存在”处理，宁可暂停保存也不覆盖数据。
+            return true;
+        }
+    }
+
     async loadSettings() {
-        const loadedSettings = await this.loadData();
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedSettings);
+        this._settingsWritesBlocked = false;
+        let loadedSettings: any = null;
+        let loadFailed = false;
+        try {
+            loadedSettings = await this.loadData();
+        } catch (e) {
+            loadFailed = true;
+        }
+        const hasValidLoadedSettings = !!loadedSettings && typeof loadedSettings === "object" && !Array.isArray(loadedSettings);
+        if (!hasValidLoadedSettings) {
+            const dataFileExists = loadFailed || await this.hasExistingPluginDataFile();
+            if (dataFileExists) {
+                this._settingsWritesBlocked = true;
+            }
+        }
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, hasValidLoadedSettings ? loadedSettings : {});
         const legacySettings = this.settings as any;
         if (loadedSettings?.dailySyncTargetBlockHeader && !loadedSettings?.taskNoteSyncTargetBlockHeader) {
             this.settings.taskNoteSyncTargetBlockHeader = loadedSettings.dailySyncTargetBlockHeader;
@@ -538,7 +573,15 @@ export default class DidaSyncPlugin extends Plugin {
         if (this.settings.mcpToken === undefined) this.settings.mcpToken = "";
         if (this.settings.mcpReadOnly === undefined) this.settings.mcpReadOnly = false;
         if (!this.settings.mcpSkillNotePath) this.settings.mcpSkillNotePath = DEFAULT_SETTINGS.mcpSkillNotePath;
-        await this.saveSettings();
+        if (this._settingsWritesBlocked) {
+            console.warn("[DidaSync] data.json could not be loaded while an existing file is present; settings writes are disabled for this session to avoid overwriting data.");
+            new Notice(this.t("notice.settingsDataUnreadable"), 10000);
+            return;
+        }
+        // 全新安装（无 data.json）且未进入拦截状态时允许后续保存；已有合法数据时仍按原逻辑保存迁移结果。
+        if (hasValidLoadedSettings) {
+            await this.saveSettings();
+        }
     }
 
     sanitizeChildTaskCollapsedStates() {
@@ -549,6 +592,7 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     async saveSettings() {
+        if (this._settingsWritesBlocked) return;
         this.sanitizeChildTaskCollapsedStates();
         await this.saveData(this.settings);
     }
@@ -1080,6 +1124,7 @@ export default class DidaSyncPlugin extends Plugin {
                 .onClick(() => this.openProjectDeleteModal(project));
         });
         menu.showAtMouseEvent(event);
+        elevateMenuAboveLayers(menu);
     }
 
     openProjectCreateModal() {
@@ -2250,8 +2295,6 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     initializePluginFeatures() {
-        this.isPluginActivated = !!this.settings.accessToken;
-
         this.initializeMarkdownTaskLink();
         this.createStatusBarItem();
         this.setupAutoSync();
@@ -2463,9 +2506,14 @@ export default class DidaSyncPlugin extends Plugin {
         if (!(await this.checkPluginStatusAndNotify())) return;
         if (this.isManualSyncing) return;
         this.isManualSyncing = true;
-        this.refreshTaskView();
         try {
+            this.refreshTaskView();
             return await this.runIntegratedSync({ silentNotes: false, noteSyncSource: "manual" });
+        } catch (error: any) {
+            // 未捕获异常时也要给用户反馈，不能表现为“点了没反应”。
+            const message = error?.message || String(error);
+            this.updateStatusBar(this.t("notice.syncFailedShort"));
+            new Notice(this.t("notice.syncFailedDetail", { message }));
         } finally {
             this.isManualSyncing = false;
             this.refreshTaskView();

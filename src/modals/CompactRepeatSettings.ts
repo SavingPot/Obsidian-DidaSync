@@ -2,6 +2,7 @@ import { App } from "obsidian";
 import DidaSyncPlugin from "../main";
 import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
 import { setIconElement } from "../utils";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 
 const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
@@ -30,7 +31,8 @@ export class CompactRepeatSettings {
     customValue: string;
     overlay: HTMLElement | null = null;
     container: HTMLElement | null = null;
-    escapeHandler: ((e: KeyboardEvent) => void) | null = null;
+    layer: LayerHandle | null = null;
+    hiding = false;
 
     constructor(
         app: App,
@@ -57,31 +59,47 @@ export class CompactRepeatSettings {
     }
 
     show() {
+        this.hiding = false;
         this.createOverlay();
         this.createContainer();
         document.body.appendChild(this.overlay!);
         this.renderMenu();
         this.addEventListeners();
+        // 整层遮罩登记到浮层管理器：Esc 由管理器按层栈派发给本层；
+        // 遮罩上的点按由 overlay.onclick 自己处理（点容器内部不关），渐隐期间层仍保留，
+        // 命中归属仍是本层，避免点击穿透到下层选择器把它一并关掉。
+        this.layer = layerManager.open({
+            kind: "repeat",
+            name: "repeat-settings",
+            zIndex: LAYER_Z.repeatOverlay,
+            elements: () => [this.overlay],
+            outsidePointer: "ignore",
+            escape: "dismiss",
+            scroll: "ignore",
+            resize: "ignore",
+            onDismiss: () => this.hide()
+        });
         window.requestAnimationFrame(() => {
             this.overlay!.classList.add("show");
         });
     }
 
     hide() {
-        if (this.overlay) {
-            this.overlay.classList.remove("show");
-            setTimeout(() => {
-                if (this.overlay && this.overlay.parentNode) {
-                    this.overlay.parentNode.removeChild(this.overlay);
-                }
-                this.overlay = null;
-                this.container = null;
-            }, 200);
-        }
-        if (this.escapeHandler) {
-            document.removeEventListener("keydown", this.escapeHandler);
-            this.escapeHandler = null;
-        }
+        if (!this.overlay || this.hiding) return;
+        this.hiding = true;
+        const overlay = this.overlay;
+        overlay.classList.remove("show");
+        setTimeout(() => {
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            if (this.overlay !== overlay) return;
+            this.overlay = null;
+            this.container = null;
+            this.hiding = false;
+            if (this.layer) {
+                this.layer.dispose();
+                this.layer = null;
+            }
+        }, 200);
     }
 
     createOverlay() {
@@ -122,7 +140,7 @@ export class CompactRepeatSettings {
             position: "fixed",
             top: `${top}px`,
             left: `${left}px`,
-            zIndex: "10001"
+            zIndex: String(LAYER_Z.repeatContainer)
         });
     }
 
@@ -259,9 +277,5 @@ export class CompactRepeatSettings {
         this.overlay.onclick = (e) => {
             if (e.target === this.overlay) this.hide();
         };
-        this.escapeHandler = (e) => {
-            if (e.key === "Escape") this.hide();
-        };
-        document.addEventListener("keydown", this.escapeHandler);
     }
 }

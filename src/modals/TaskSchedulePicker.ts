@@ -1,6 +1,7 @@
 import { App, Platform, setTooltip } from "obsidian";
 import DidaSyncPlugin from "../main";
-import { setIconElement, translateRepeatFlag, attachBackdropDismiss, isTaskDateLayerTarget } from "../utils";
+import { setIconElement, translateRepeatFlag, attachBackdropDismiss } from "../utils";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
 import { renderScheduleCalendar } from "./ScheduleCalendar";
 import {
@@ -44,11 +45,7 @@ export class ScopedPopup {
     scopeElement: HTMLElement | null;
     overlay: HTMLElement | null = null;
     container: HTMLElement | null = null;
-    escapeHandler: ((event: KeyboardEvent) => void) | null = null;
-    repositionHandler: (() => void) | null = null;
-    outsidePointerHandler: ((event: PointerEvent) => void) | null = null;
-    windowBlurHandler: (() => void) | null = null;
-    visibilityHandler: (() => void) | null = null;
+    layer: LayerHandle | null = null;
     extraClass: string;
     withOverlay: boolean;
     onClose: (() => void) | null;
@@ -78,30 +75,22 @@ export class ScopedPopup {
             // 与右键菜单遮罩同一套「点按关闭」行为（见 attachBackdropDismiss）。
             if (this.overlay) attachBackdropDismiss(this.overlay, () => this.close());
             this.container.onclick = event => event.stopPropagation();
-            this.escapeHandler = event => {
-                if (event.key === "Escape") this.close();
-            };
-            this.repositionHandler = () => this.position();
-            this.outsidePointerHandler = event => {
-                const target = event.target as Node | null;
-                if (!target || !this.container || this.container.contains(target)) return;
-                // 遮罩上的点按交给 attachBackdropDismiss（防止 pointerdown 提前关层导致点击穿透）。
-                if (this.overlay && this.overlay.contains(target)) return;
-                const targetElement = target instanceof Element ? target : target.parentElement;
-                // 选择器内部的日历/时刻浮层、重复设置遮罩，以及嵌套的日期选择器都不算点外部。
-                if (isTaskDateLayerTarget(targetElement)) return;
-                this.close();
-            };
-            this.windowBlurHandler = () => this.close();
-            this.visibilityHandler = () => {
-                if (document.visibilityState === "hidden") this.close();
-            };
-            document.addEventListener("keydown", this.escapeHandler);
-            document.addEventListener("pointerdown", this.outsidePointerHandler, true);
-            document.addEventListener("visibilitychange", this.visibilityHandler);
-            window.addEventListener("resize", this.repositionHandler, { passive: true });
-            window.addEventListener("blur", this.windowBlurHandler);
-            document.addEventListener("scroll", this.repositionHandler, true);
+            // 整层（遮罩 + 容器）登记到浮层管理器：外部点按 / Esc / 滚动 / 缩放 /
+            // 窗口失焦 / 页面隐藏都由管理器统一派发；内部嵌套的日期/时间浮层、
+            // 重复设置面板是更高层，点在它们里面不会误关本层。
+            this.layer = layerManager.open({
+                kind: "picker",
+                name: "schedule-picker",
+                zIndex: LAYER_Z.picker,
+                elements: () => [this.container, this.overlay],
+                outsidePointer: "dismiss",
+                escape: "dismiss",
+                scroll: () => this.position(),
+                resize: () => this.position(),
+                closeOnWindowBlur: true,
+                closeOnVisibilityHidden: true,
+                onDismiss: () => this.close()
+            });
         } catch (error) {
             this.close();
             throw error;
@@ -149,15 +138,11 @@ export class ScopedPopup {
     }
 
     close(): void {
-        const wasOpen = !!(this.container || this.overlay || this.escapeHandler);
-        if (this.escapeHandler) document.removeEventListener("keydown", this.escapeHandler);
-        if (this.outsidePointerHandler) document.removeEventListener("pointerdown", this.outsidePointerHandler, true);
-        if (this.visibilityHandler) document.removeEventListener("visibilitychange", this.visibilityHandler);
-        if (this.repositionHandler) {
-            window.removeEventListener("resize", this.repositionHandler);
-            document.removeEventListener("scroll", this.repositionHandler, true);
+        const wasOpen = !!(this.container || this.overlay || this.layer);
+        if (this.layer) {
+            this.layer.dispose();
+            this.layer = null;
         }
-        if (this.windowBlurHandler) window.removeEventListener("blur", this.windowBlurHandler);
         const disposers = this.disposers;
         this.disposers = [];
         disposers.forEach(dispose => dispose());
@@ -165,11 +150,6 @@ export class ScopedPopup {
         this.container?.remove();
         this.overlay = null;
         this.container = null;
-        this.escapeHandler = null;
-        this.repositionHandler = null;
-        this.outsidePointerHandler = null;
-        this.windowBlurHandler = null;
-        this.visibilityHandler = null;
         if (ScopedPopup.activePopup === this) ScopedPopup.activePopup = null;
         if (wasOpen) this.onClose?.();
     }
@@ -196,7 +176,7 @@ export class TaskSchedulePicker {
     /** 挂在 body 上的日期 / 时间浮层，同一时间只开一个。 */
     popoverEl: HTMLElement | null = null;
     popoverKind: PickerPopoverKind | null = null;
-    popoverCleanup: (() => void) | null = null;
+    popoverLayer: LayerHandle | null = null;
     activeFieldButton: HTMLButtonElement | null = null;
     /** 时间段模式下，日历点击改的是「开始」还是「结束」。 */
     activeEnd: "start" | "end" = "start";
@@ -541,39 +521,22 @@ export class TaskSchedulePicker {
             if (list && selectedItem) list.scrollTop = Math.max(0, selectedItem.offsetTop - 6);
         }
 
-        const onPointerDown = (event: PointerEvent) => {
-            const target = event.target as Node | null;
-            if (!target) return;
-            if (popover.contains(target) || anchor.contains(target)) return;
-            this.closePopover();
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            this.closePopover();
-        };
-        const onViewportChange = (event?: Event) => {
-            const target = event?.target;
-            if (target instanceof Node && popover.contains(target)) return;
-            this.closePopover();
-        };
-        const onVisibilityChange = () => {
-            if (document.visibilityState === "hidden") this.closePopover();
-        };
-        document.addEventListener("pointerdown", onPointerDown, true);
-        document.addEventListener("keydown", onKeyDown, true);
-        document.addEventListener("scroll", onViewportChange, true);
-        document.addEventListener("visibilitychange", onVisibilityChange);
-        window.addEventListener("resize", onViewportChange);
-        window.addEventListener("blur", onViewportChange);
-        this.popoverCleanup = () => {
-            document.removeEventListener("pointerdown", onPointerDown, true);
-            document.removeEventListener("keydown", onKeyDown, true);
-            document.removeEventListener("scroll", onViewportChange, true);
-            document.removeEventListener("visibilitychange", onVisibilityChange);
-            window.removeEventListener("resize", onViewportChange);
-            window.removeEventListener("blur", onViewportChange);
-        };
+        // 浮层单独一层（z 略高于宿主选择器）：点锚点按钮不自动关闭（交给按钮 click 开关），
+        // 点浮层外 / Esc / 滚动 / 缩放 / 失焦 / 页面隐藏由浮层管理器统一派发。
+        this.popoverLayer = layerManager.open({
+            kind: "pickerPopover",
+            name: `schedule-${kind}-popover`,
+            zIndex: LAYER_Z.pickerPopover,
+            elements: () => [this.popoverEl],
+            anchors: () => [this.activeFieldButton],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            scroll: "dismiss",
+            resize: "dismiss",
+            closeOnWindowBlur: true,
+            closeOnVisibilityHidden: true,
+            onDismiss: () => this.closePopover()
+        });
     }
 
     private positionPopover(anchor: HTMLButtonElement, kind: PickerPopoverKind): void {
@@ -676,8 +639,10 @@ export class TaskSchedulePicker {
     }
 
     private closePopover(): void {
-        this.popoverCleanup?.();
-        this.popoverCleanup = null;
+        if (this.popoverLayer) {
+            this.popoverLayer.dispose();
+            this.popoverLayer = null;
+        }
         this.popoverEl?.remove();
         this.popoverEl = null;
         this.popoverKind = null;

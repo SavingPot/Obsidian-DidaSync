@@ -17,6 +17,7 @@ const obsidianMock = {
 };
 
 const { ScopedPopup } = require("../src/modals/TaskSchedulePicker");
+const { layerManager, LAYER_Z } = require("../src/layerManager");
 
 class FakeElement {
     children: FakeElement[] = [];
@@ -126,9 +127,18 @@ assert.equal(body.children.length, 2, "overlay and popup should both be mounted"
 const inside = popup.container!.children[0];
 emitDocument("pointerdown", { target: inside });
 assert.ok(popup.container, "clicking inside the popup should keep it open");
+// 嵌套的重复设置面板是更高层（由浮层管理器按层栈协调），点它里面不关选择器
 const repeatOverlay = body.createDiv("dida-compact-repeat-overlay");
+const repeatLayer = layerManager.open({
+    kind: "repeat",
+    zIndex: LAYER_Z.repeatOverlay,
+    elements: () => [repeatOverlay],
+    outsidePointer: "ignore",
+    onDismiss: () => { }
+});
 emitDocument("pointerdown", { target: repeatOverlay });
 assert.ok(popup.container, "clicking the related repeat popup should keep the schedule popup open");
+repeatLayer.dispose();
 repeatOverlay.remove();
 emitDocument("pointerdown", { target: new FakeElement() });
 assert.equal(body.children.length, 0, "clicking elsewhere in Obsidian should close both popup layers");

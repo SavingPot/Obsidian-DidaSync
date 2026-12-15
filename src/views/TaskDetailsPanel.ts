@@ -5,7 +5,8 @@ import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
 import { formatRelativeDayLabel } from "../relativeDate";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
-import { isTaskDateLayerTarget, setIconElement, setTextWithIcon, showToggleMenu } from "../utils";
+import { setIconElement, setTextWithIcon, showToggleMenu } from "../utils";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 
 /**
  * 任务详情浮层（外壳）。
@@ -18,7 +19,7 @@ export class TaskDetailsPopup {
     readonly el: HTMLElement;
     private anchor: HTMLElement;
     private readonly onDismiss: (() => void) | null;
-    private cleanup: (() => void) | null = null;
+    private layer: LayerHandle | null = null;
     private flush: (() => void) | null = null;
     private closed = false;
 
@@ -40,46 +41,23 @@ export class TaskDetailsPopup {
         popup.style.maxHeight = `${Math.max(240, Math.round(window.innerHeight * 2 / 3))}px`;
         this.el = popup;
 
-        const win = doc.defaultView || window;
-        const onPointerDown = (event: PointerEvent) => {
-            if (this.closed) return;
-            const target = event.target as Node | null;
-            if (!target) return;
-            const currentAnchor = this.anchor;
-            if (popup.contains(target) || currentAnchor === target || currentAnchor.contains(target)) return;
-            const targetEl = target instanceof Element ? target : target.parentElement;
-            // 日期选择器的整层（isTaskDateLayerTarget，与日期选择器自身的关闭逻辑共用）、
-            // Obsidian 菜单、弹窗、时间线窗口里的点击不应关闭详情面板；
-            // 宿主视图顶栏（同步 / 视图切换按钮）也不算「点外部」：否则点同步会先关掉浮层，
-            // 看起来就像同步把详情关了（真正该做的是刷新后保留）。
-            if (isTaskDateLayerTarget(targetEl) || targetEl?.closest(".menu, .modal-container, .dida-timeline-custom-window, .dida-task-header")) return;
-            this.close();
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape" || event.key === "Esc") {
-                // Esc 只关详情浮层：不要让外层的时间线窗口/其他键盘处理跟着一起关。
-                event.stopPropagation();
-                this.close();
-            }
-        };
-        const onReflow = (event: Event) => {
-            if (event.type === "scroll") {
-                const target = event.target as Node | null;
-                if (target && popup.contains(target)) return;
-            }
-            this.reposition();
-        };
-
-        doc.addEventListener("pointerdown", onPointerDown, true);
-        doc.addEventListener("keydown", onKeyDown, true);
-        win.addEventListener("resize", onReflow);
-        doc.addEventListener("scroll", onReflow, true);
-        this.cleanup = () => {
-            doc.removeEventListener("pointerdown", onPointerDown, true);
-            doc.removeEventListener("keydown", onKeyDown, true);
-            win.removeEventListener("resize", onReflow);
-            doc.removeEventListener("scroll", onReflow, true);
-        };
+        // 浮层管理器统一处理外部点按 / Esc / 滚动 / 缩放：
+        // - 点 Obsidian 菜单、弹窗、时间线窗口里的内容，以及宿主视图顶栏（同步 / 视图切换按钮）
+        //   不算「点外部」：否则点同步会先关掉浮层，看起来就像同步把详情关了；
+        // - 日期 / 时间选择器等比详情更高的层由主管理器按栈序先处理，点在它们里面不会误关详情；
+        // - Esc 只派发给栈顶，关闭详情时不会连带关掉外层时间线窗口 / 其他键盘处理。
+        this.layer = layerManager.open({
+            kind: "details",
+            name: "task-details",
+            zIndex: LAYER_Z.details,
+            elements: () => [this.el],
+            anchors: () => [this.anchor],
+            ignoreHostOverlayTargets: true,
+            ignoreOutsideTarget: (target) => !!target.closest(".dida-timeline-custom-window, .dida-task-header"),
+            scroll: () => this.reposition(),
+            resize: () => this.reposition(),
+            onDismiss: () => this.close()
+        });
 
         this.reposition();
     }
@@ -153,9 +131,9 @@ export class TaskDetailsPopup {
         if (flush) {
             try { flush(); } catch (e) { }
         }
-        if (this.cleanup) {
-            this.cleanup();
-            this.cleanup = null;
+        if (this.layer) {
+            this.layer.dispose();
+            this.layer = null;
         }
         this.el.remove();
         this.onDismiss?.();

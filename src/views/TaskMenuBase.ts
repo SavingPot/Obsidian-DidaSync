@@ -1,5 +1,6 @@
 import { setTooltip } from "obsidian";
-import { attachBackdropDismiss, bindFloatingDismiss, setIconElement } from "../utils";
+import { attachBackdropDismiss, setIconElement } from "../utils";
+import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 
 export type TaskMenuItemOptions = {
     icon?: string;
@@ -36,11 +37,15 @@ export type ProjectMenuItemsOptions = {
 export abstract class TaskMenuBase {
     protected rootEl: HTMLElement | null = null;
     protected submenuEl: HTMLElement | null = null;
+    /** 触发当前二级菜单的主菜单项：点按它不算「点二级菜单外部」，交给它的 click 做开合切换。 */
+    private submenuAnchor: HTMLElement | null = null;
     /** 触发菜单的按钮：在它上面按下指针不自动关闭，交给按钮自己的 click 做开关。 */
     private anchorEl: HTMLElement | null = null;
     private keyHandler: ((event: KeyboardEvent) => void) | null = null;
-    private dismissUnbind: (() => void) | null = null;
     private backdropEl: HTMLElement | null = null;
+    private rootLayer: LayerHandle | null = null;
+    private submenuLayer: LayerHandle | null = null;
+    private backdropLayer: LayerHandle | null = null;
 
     /** 菜单关闭后回调（子类覆盖）。 */
     protected onMenuClosed(): void {}
@@ -58,6 +63,21 @@ export abstract class TaskMenuBase {
         root.tabIndex = -1;
         this.rootEl = root;
         this.anchorEl = anchorEl;
+        // 主菜单层：外部点击 / 滚动 / 缩放关闭；Esc 由管理器派发给栈顶（有二级菜单时栈顶是二级菜单层）。
+        this.rootLayer = layerManager.open({
+            kind: "menu",
+            name: cls,
+            zIndex: LAYER_Z.menu,
+            elements: () => [this.rootEl, this.backdropEl, this.submenuEl],
+            anchors: () => [this.anchorEl],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            escapePreventDefault: true,
+            scroll: "dismiss",
+            shouldIgnoreScroll: () => this.shouldIgnoreScrollEvent(),
+            resize: "dismiss",
+            onDismiss: () => this.close()
+        });
         return root;
     }
 
@@ -76,6 +96,10 @@ export abstract class TaskMenuBase {
         this.closeSubmenu();
         this.unbindGlobalEvents();
         this.releaseMobileBackdrop();
+        if (this.rootLayer) {
+            this.rootLayer.dispose();
+            this.rootLayer = null;
+        }
         this.rootEl?.remove();
         this.rootEl = null;
         this.anchorEl = null;
@@ -94,9 +118,25 @@ export abstract class TaskMenuBase {
         const backdrop = document.body.createDiv("dida-task-menu-backdrop");
         this.backdropEl = backdrop;
         attachBackdropDismiss(backdrop, () => this.close());
+        // 遮罩单独一层（z 低于菜单主体）；命中归属算是主菜单层的一部分，点遮罩只走遮罩自己的关闭。
+        this.backdropLayer = layerManager.open({
+            kind: "backdrop",
+            name: "menu-backdrop",
+            zIndex: LAYER_Z.backdrop,
+            elements: () => [this.backdropEl],
+            outsidePointer: "ignore",
+            escape: "ignore",
+            scroll: "ignore",
+            resize: "ignore",
+            onDismiss: () => this.close()
+        });
     }
 
     private releaseMobileBackdrop(): void {
+        if (this.backdropLayer) {
+            this.backdropLayer.dispose();
+            this.backdropLayer = null;
+        }
         this.backdropEl?.remove();
         this.backdropEl = null;
     }
@@ -193,8 +233,13 @@ export abstract class TaskMenuBase {
     // ---------------------------------------------------------------- submenu
 
     closeSubmenu(): void {
+        if (this.submenuLayer) {
+            this.submenuLayer.dispose();
+            this.submenuLayer = null;
+        }
         this.submenuEl?.remove();
         this.submenuEl = null;
+        this.submenuAnchor = null;
     }
 
     /** 二级菜单内容由子类按 kind 生成。 */
@@ -207,6 +252,24 @@ export abstract class TaskMenuBase {
         submenu.setAttribute("role", "menu");
         submenu.dataset.kind = kind;
         this.submenuEl = submenu;
+        this.submenuAnchor = anchor;
+        // 二级菜单单独一层（z 高于主菜单）：Esc / 外部点按先关它，不连带关主菜单；
+        // 点主菜单里的条目时只收起二级菜单（主菜单条目的 click 自己决定是否关闭主菜单）。
+        // 触发二级菜单的条目算锚点：触摸时 pointerdown 不能先把它关掉，
+        // 否则同一次点按的 click 会看到二级菜单已不存在又把刚展开的二级菜单重新打开
+        // （表现为「移动到 / 开始专注」再点一下关不掉）。
+        this.submenuLayer = layerManager.open({
+            kind: "submenu",
+            name: "menu-submenu",
+            zIndex: LAYER_Z.submenu,
+            elements: () => [this.submenuEl],
+            anchors: () => [this.submenuAnchor],
+            outsidePointer: "dismiss",
+            escape: "dismiss",
+            escapePreventDefault: true,
+            resize: "dismiss",
+            onDismiss: () => this.closeSubmenu()
+        });
 
         this.buildSubmenu(kind, submenu);
 
@@ -269,27 +332,11 @@ export abstract class TaskMenuBase {
     // ---------------------------------------------------------------- events
 
     private bindGlobalEvents(root: HTMLElement): void {
-        // 点触发按钮时交给它的 click 处理开关，否则会“关掉又立刻打开”。
-        // 遮罩上的点按交给遮罩自己的通用关闭逻辑（`attachBackdropDismiss`：
+        // 外部点击 / 滚动 / 缩放 / Esc 已由浮层管理器按层栈统一处理
+        // （点触发按钮不关闭交给它的 click 处理开关；遮罩点按交给 `attachBackdropDismiss`：
         // 先 preventDefault 再关闭，防止菜单被移除后 click 穿透到下层元素）。
-        this.dismissUnbind = bindFloatingDismiss({
-            isInside: (target) => !!(
-                this.anchorEl?.contains(target)
-                || root.contains(target)
-                || this.submenuEl?.contains(target)
-                || this.backdropEl?.contains(target)
-            ),
-            onDismiss: () => this.close(),
-            ignoreScroll: () => this.shouldIgnoreScrollEvent()
-        });
+        // 这里只保留菜单内的键盘导航。
         this.keyHandler = (event) => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                if (this.submenuEl) this.closeSubmenu();
-                else this.close();
-                return;
-            }
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 this.moveFocus(event.key === "ArrowDown" ? 1 : -1);
@@ -325,8 +372,6 @@ export abstract class TaskMenuBase {
     private unbindGlobalEvents(): void {
         if (this.keyHandler) document.removeEventListener("keydown", this.keyHandler, true);
         this.keyHandler = null;
-        this.dismissUnbind?.();
-        this.dismissUnbind = null;
     }
 
     private moveFocus(delta: number): void {

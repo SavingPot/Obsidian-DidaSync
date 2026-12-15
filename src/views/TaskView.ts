@@ -24,7 +24,8 @@ import { CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRecord, DidaNoteSync
 import { formatMonthDay, formatMonthName, formatMonthShort, formatWeekdayNarrow, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, weekdayDate } from '../i18n';
 import { formatRelativeDayLabel } from '../relativeDate';
 import { clampMinutes, computeTimeGridResizeDates, dateAtMinutes, doTimeGridTasksOverlap, getTimeGridDay, getTimeGridRange, getTimeGridTaskRange, getTimeGridTaskRangeLabel, getTimeGridTaskSegment, getTimeGridTaskTimeLabel, gridStartMinutes, isAllDayTimeGridTask, isPointTimeGridTask, snapMinutes, taskBelongsToTimeGridDate, TIME_GRID_STEP_MINUTES } from '../timeGrid';
-import { appendValidatedSvg, compareProjectGroups, debounce, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
+import { appendValidatedSvg, compareProjectGroups, debounce, elevateMenuAboveLayers, getTimerRemainingSeconds, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, setIconElement, setTextWithIcon, showToggleMenu, translateRepeatFlag } from '../utils';
+import { layerManager } from '../layerManager';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
 
@@ -182,7 +183,7 @@ export class TaskView extends ItemView {
             this.registerDomEvent(document, "keydown", (event: KeyboardEvent) => {
                 if (event.key !== "Escape") return;
                 if (!this.selectedTaskKeys.size && !this.taskSelectionMode) return;
-                if (document.querySelector(".modal-container, .menu, .dida-calendar-popup")) return;
+                if (document.querySelector(".modal-container, .menu") || layerManager.hasOpenLayers()) return;
                 event.stopPropagation();
                 this.exitTaskSelection();
             });
@@ -1839,6 +1840,7 @@ export class TaskView extends ItemView {
                         anchorRect: tagsBtn.getBoundingClientRect(),
                         align: "right",
                         anchorEl: tagsBtn,
+                        centerOnPhone: false,
                         initialTags: this.taskComposerTags,
                         existingTags: collectExistingTags(this.plugin),
                         onChange: (tags) => {
@@ -2693,11 +2695,8 @@ export class TaskView extends ItemView {
             this.syncButtonEl = syncBtn;
             this.applySyncButtonState(syncBtn);
             syncBtn.onclick = async () => {
-                if (this.plugin.isPluginActivated) {
-                    await this.plugin.safeManualSync();
-                } else {
-                    await this.checkPluginStatusAndNotify();
-                }
+                // 交给 safeManualSync 统一检查授权并提示，避免缓存标志过期时点击静默无响应。
+                await this.plugin.safeManualSync();
             };
 
             if (!Platform.isMobile && this.plugin.settings.showTimelineEntry !== false) {
@@ -3284,6 +3283,7 @@ export class TaskView extends ItemView {
                 });
         });
         menu.showAtMouseEvent(event);
+        elevateMenuAboveLayers(menu);
     }
 
     formatNoteRecordTime(value: string | null | undefined) {

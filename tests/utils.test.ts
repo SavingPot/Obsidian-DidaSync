@@ -21,8 +21,10 @@ const {
     formatCompletedTime,
     normalizeRemoteCompletedTime,
     normalizeRemoteSortOrder,
-    ensureTaskCompletedTime
+    ensureTaskCompletedTime,
+    elevateMenuAboveLayers
 } = require("../src/utils");
+const { layerManager, LAYER_Z } = require("../src/layerManager");
 
 assert.deepEqual(normalizePomodoroPresetMinutes([25, "40", 25, 0, 120] as any, 1, 90, [15, 25]), [25, 40]);
 assert.deepEqual(normalizePomodoroPresetMinutes([], 1, 90, [15, 25]), [15, 25]);
@@ -91,5 +93,21 @@ assert.equal(normalizeRemoteCompletedTime("not-a-date"), null);
 const completedTask = { status: 2, completedTime: null as string | null };
 assert.equal(ensureTaskCompletedTime(completedTask, new Date("2026-06-26T04:05:06.000Z")), completedTask.completedTime);
 assert.equal(typeof completedTask.completedTime, "string");
+
+// 原生菜单在 DidaSync 自定义浮层打开时被抬到最高层之上（移动端底部选择框不再被详情盖住）
+const fakeBg: any = { classList: { contains: (name: string) => name === "suggestion-bg" }, style: { zIndex: "" } };
+const fakeMenuEl: any = { style: { zIndex: "" }, previousElementSibling: fakeBg };
+elevateMenuAboveLayers({ dom: fakeMenuEl } as any);
+assert.equal(fakeMenuEl.style.zIndex, "");
+const layerHandle = layerManager.open({
+    kind: "details",
+    zIndex: LAYER_Z.details,
+    elements: () => [],
+    onDismiss: () => { }
+});
+elevateMenuAboveLayers({ dom: fakeMenuEl } as any);
+assert.equal(fakeMenuEl.style.zIndex, String(LAYER_Z.details + 1));
+assert.equal(fakeBg.style.zIndex, String(LAYER_Z.details));
+layerHandle.dispose();
 
 console.log("utils tests passed");
