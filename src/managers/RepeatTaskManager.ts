@@ -1,11 +1,11 @@
 import { RRuleParser } from "../core/RRuleParser";
 import { DidaTask } from "../types";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 
 export class RepeatTaskManager {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
 
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         this.plugin = plugin;
     }
 

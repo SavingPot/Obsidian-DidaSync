@@ -1,9 +1,9 @@
 import { App, Notice, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class McpSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 
@@ -18,7 +18,7 @@ export class McpSettingsView extends AbstractSettingsView {
             transport: "http",
             url: endpoint(),
             headers: {
-                Authorization: `Bearer ${this.plugin.settings.mcpToken || "<DIDASYNC_MCP_TOKEN>"}`
+                Authorization: `Bearer ${this.plugin.settings.mcpToken || "<DIDAFOCUS_MCP_TOKEN>"}`
             }
         }, null, 2);
 
@@ -110,10 +110,10 @@ export class McpSettingsView extends AbstractSettingsView {
             .setName(this.t("settings.mcp.skillPath.name"))
             .setDesc(this.t("settings.mcp.skillPath.desc"))
             .addText((text) => text
-                .setPlaceholder("dida/SKILL.md")
-                .setValue(this.plugin.settings.mcpSkillNotePath || "dida/SKILL.md")
+                .setPlaceholder("didafocus/SKILL.md")
+                .setValue(this.plugin.settings.mcpSkillNotePath || "didafocus/SKILL.md")
                 .onChange(async (value) => {
-                    this.plugin.settings.mcpSkillNotePath = value.trim() || "dida/SKILL.md";
+                    this.plugin.settings.mcpSkillNotePath = value.trim() || "didafocus/SKILL.md";
                     await this.plugin.saveSettings();
                 }));
 

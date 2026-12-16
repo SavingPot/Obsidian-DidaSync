@@ -8,9 +8,9 @@ export interface TaskNoteResolvedContext {
 }
 
 export function resolveTaskNoteContextFromFrontmatter(frontmatter: any): TaskNoteResolvedContext | null {
-    const rangeType = normalizeRangeType(frontmatter?.didaSyncRangeType);
-    const startDate = normalizeDateString(frontmatter?.didaSyncStartDate);
-    const endDate = normalizeDateString(frontmatter?.didaSyncEndDate);
+    const rangeType = normalizeRangeType(frontmatter?.didaFocusRangeType);
+    const startDate = normalizeDateString(frontmatter?.didaFocusStartDate);
+    const endDate = normalizeDateString(frontmatter?.didaFocusEndDate);
     if (!rangeType || !startDate || !endDate) return null;
     return {
         rangeType,

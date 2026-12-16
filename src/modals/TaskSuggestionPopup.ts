@@ -1,5 +1,5 @@
 import { App, Editor, EditorPosition } from 'obsidian';
-import DidaSyncPlugin from '../main';
+import DidaFocusPlugin from '../main';
 import { LAYER_Z, LayerHandle, layerManager } from '../layerManager';
 import { getDidaTaskPath } from '../taskTree';
 import { isTaskAbandoned } from '../taskStatus';
@@ -7,7 +7,7 @@ import { DidaTask, INBOX_PROJECT_NAME } from '../types';
 
 export class TaskSuggestionPopup {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     editor: Editor;
     cursor: EditorPosition;
     onSelect: (task: DidaTask) => void;
@@ -17,7 +17,7 @@ export class TaskSuggestionPopup {
     element: HTMLElement | null;
     layer: LayerHandle | null = null;
 
-    constructor(app: App, plugin: DidaSyncPlugin, editor: Editor, cursor: EditorPosition, onSelect: (task: DidaTask) => void) {
+    constructor(app: App, plugin: DidaFocusPlugin, editor: Editor, cursor: EditorPosition, onSelect: (task: DidaTask) => void) {
         this.app = app;
         this.plugin = plugin;
         this.editor = editor;

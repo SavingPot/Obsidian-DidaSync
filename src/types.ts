@@ -348,7 +348,7 @@ export const DIDA_SERVICE_CONFIGS: Record<DidaServiceRegion, DidaServiceConfig> 
     }
 };
 
-export interface DidaSyncSettings {
+export interface DidaFocusSettings {
     uiLanguage: "auto" | "en" | "zh";
     serviceRegion: DidaServiceRegion;
     clientId: string;
@@ -466,7 +466,7 @@ export interface DidaSyncSettings {
     chinaHolidayCache: ChinaHolidayCache;
 }
 
-export const DEFAULT_SETTINGS: DidaSyncSettings = {
+export const DEFAULT_SETTINGS: DidaFocusSettings = {
     uiLanguage: "auto",
     serviceRegion: "dida365",
     clientId: "",
@@ -489,7 +489,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     mcpPort: 35829,
     mcpToken: "",
     mcpReadOnly: false,
-    mcpSkillNotePath: "dida/SKILL.md",
+    mcpSkillNotePath: "didafocus/SKILL.md",
     showArchivedProjects: false,
     showAllTaskLists: true,
     showAbandonedList: true,
@@ -501,7 +501,7 @@ export const DEFAULT_SETTINGS: DidaSyncSettings = {
     completionSoundEnabled: true,
     completionSoundPath: "",
     taskNoteSyncTargetBlockHeader: "> [!todo]",
-    taskNoteSyncFolder: "DidaSync",
+    taskNoteSyncFolder: "DidaFocus",
     taskNoteSyncPathPatterns: {
         day: "",
         week: "",

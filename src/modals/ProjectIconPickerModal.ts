@@ -1,16 +1,16 @@
 import { Modal, setIcon } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { ProjectCatalogEntry } from "../types";
 
 export class ProjectIconPickerModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     project: ProjectCatalogEntry;
     onSelect: (iconName: string) => void | Promise<void>;
     filteredIcons: string[];
     iconItems: HTMLElement[];
     focusedIndex: number;
 
-    constructor(app: any, plugin: DidaSyncPlugin, project: ProjectCatalogEntry, onSelect: (iconName: string) => void | Promise<void>) {
+    constructor(app: any, plugin: DidaFocusPlugin, project: ProjectCatalogEntry, onSelect: (iconName: string) => void | Promise<void>) {
         super(app);
         this.plugin = plugin;
         this.project = project;

@@ -7,7 +7,7 @@ const originalLoad = (Module as any)._load;
         return { Notice: class Notice { constructor(_message?: string) { } } };
     }
     if (request === "../main" || request.endsWith("/main")) {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     return originalLoad.call(this, request, parent, isMain);
 };

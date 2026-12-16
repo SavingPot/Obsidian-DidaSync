@@ -1,13 +1,16 @@
 import { WorkspaceLeaf } from 'obsidian';
-import DidaSyncPlugin from '../main';
+import DidaFocusPlugin from '../main';
 import { TaskView } from './TaskView';
 
 export const TIME_BLOCK_VIEW_TYPE = "dida-time-block-view";
 
 export class DidaTimeBlockView extends TaskView {
-    constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
+    constructor(leaf: WorkspaceLeaf, plugin: DidaFocusPlugin) {
         super(leaf, plugin);
-        this.viewMode = "timeblock";
+    }
+
+    protected getInitialViewMode(): string | null {
+        return "timeblock";
     }
 
     getViewType() {

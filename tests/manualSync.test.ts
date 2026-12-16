@@ -21,6 +21,7 @@ const originalLoad = (Module as any)._load;
         class Modal { }
         class SuggestModal { }
         class ItemView { }
+        class Component { }
         class MarkdownRenderChild { }
         class PluginSettingTab { }
         class Setting {
@@ -44,6 +45,7 @@ const originalLoad = (Module as any)._load;
             Modal,
             SuggestModal,
             ItemView,
+            Component,
             MarkdownRenderChild,
             PluginSettingTab,
             Setting,
@@ -61,9 +63,9 @@ const originalLoad = (Module as any)._load;
 };
 
 async function run() {
-    const DidaSyncPlugin = require("../src/main").default;
+    const DidaFocusPlugin = require("../src/main").default;
     const createPlugin = () => {
-        const plugin = new DidaSyncPlugin();
+        const plugin = new DidaFocusPlugin();
         plugin.settings = { accessToken: "" };
         plugin.refreshTaskView = () => { refreshCount++; };
         plugin.updateStatusBar = (text: string) => { statusBarCalls.push(text); };

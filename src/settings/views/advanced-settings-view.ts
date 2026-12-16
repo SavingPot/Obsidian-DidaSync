@@ -1,10 +1,10 @@
 import { App, Notice, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { normalizeChinaHolidayCache } from "../../chinaHolidays";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class AdvancedSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 

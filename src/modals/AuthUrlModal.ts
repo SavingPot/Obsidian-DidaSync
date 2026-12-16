@@ -1,12 +1,12 @@
 import { App, Modal, Setting } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 
 export class AuthUrlModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     url: string;
     redirectUri: string;
 
-    constructor(app: App, plugin: DidaSyncPlugin, url: string, redirectUri: string) {
+    constructor(app: App, plugin: DidaFocusPlugin, url: string, redirectUri: string) {
         super(app);
         this.plugin = plugin;
         this.url = url;

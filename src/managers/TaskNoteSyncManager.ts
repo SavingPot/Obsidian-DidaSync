@@ -1,12 +1,12 @@
 import { App, normalizePath, Notice, TFile } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import {
-    DidaSyncBlockConfig,
-    insertDidaSyncBlock,
-    parseDidaSyncBlocks,
+    DidaFocusBlockConfig,
+    insertDidaFocusBlock,
+    parseDidaFocusBlocks,
     quoteCalloutLine,
-    replaceDidaSyncBlockContent,
-    replaceDidaSyncBlockDeclaration
+    replaceDidaFocusBlockContent,
+    replaceDidaFocusBlockDeclaration
 } from "../taskNoteBlock";
 import { formatTaskLineFromTask, parseTaskLine } from "../taskLineFormat";
 import {
@@ -60,7 +60,7 @@ export interface TaskNoteDidaBlockSummaryItem {
     title: string;
     header: string;
     isCallout: boolean;
-    config: DidaSyncBlockConfig;
+    config: DidaFocusBlockConfig;
     rangeText: string;
     projectsText: string;
     error?: string;
@@ -77,7 +77,7 @@ export interface TaskNoteDidaBlockAnalysis {
 export interface SaveDidaBlockConfigOptions {
     blockIndex?: number;
     header: string;
-    config: DidaSyncBlockConfig;
+    config: DidaFocusBlockConfig;
 }
 
 interface ParsedTaskBlock {
@@ -92,9 +92,9 @@ interface ParsedTaskBlock {
 
 export class TaskNoteSyncManager {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
 
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         this.app = app;
         this.plugin = plugin;
     }
@@ -125,7 +125,7 @@ export class TaskNoteSyncManager {
             let lines = content.split("\n");
             if (endsWithNewline) lines = lines.slice(0, -1);
 
-            const blocks = parseDidaSyncBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
+            const blocks = parseDidaFocusBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
             if (blocks.length === 0) {
                 new Notice(this.plugin.t("taskNote.noBlocksInFile"));
                 return;
@@ -160,7 +160,7 @@ export class TaskNoteSyncManager {
             for (const replacement of replacements.sort((a, b) => b.lineIndex - a.lineIndex)) {
                 const block = blocksByLine.get(replacement.lineIndex);
                 if (!block) continue;
-                nextLines = replaceDidaSyncBlockContent(nextLines, block, replacement.lines);
+                nextLines = replaceDidaFocusBlockContent(nextLines, block, replacement.lines);
             }
 
             await this.app.vault.modify(file, nextLines.join("\n") + (endsWithNewline ? "\n" : ""));
@@ -179,11 +179,11 @@ export class TaskNoteSyncManager {
         const lines = content.endsWith("\n")
             ? content.slice(0, -1).split("\n")
             : content.split("\n");
-        const blocks = parseDidaSyncBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
+        const blocks = parseDidaFocusBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
         const items = blocks.map((block, blockIndex) => ({
             blockIndex,
             lineIndex: block.lineIndex,
-            title: lines[block.lineIndex]?.trim() || "",
+            title: block.title || lines[block.lineIndex]?.trim() || "",
             header: this.extractDidaBlockHeader(lines[block.lineIndex] || ""),
             isCallout: block.isCallout,
             config: { ...block.config },
@@ -209,13 +209,13 @@ export class TaskNoteSyncManager {
         let lines = content.length > 0 ? content.split("\n") : [];
         if (endsWithNewline) lines = lines.slice(0, -1);
 
-        const blocks = parseDidaSyncBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
-        const header = (options.header || this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didasync]").trim();
+        const blocks = parseDidaFocusBlocks(lines, this.plugin.settings.taskNoteSyncTargetBlockHeader);
+        const header = (options.header || this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didafocus]").trim();
 
         if (typeof options.blockIndex === "number" && options.blockIndex >= 0 && options.blockIndex < blocks.length) {
-            lines = replaceDidaSyncBlockDeclaration(lines, blocks[options.blockIndex], header, options.config);
+            lines = replaceDidaFocusBlockDeclaration(lines, blocks[options.blockIndex], header, options.config);
         } else {
-            lines = insertDidaSyncBlock(lines, lines.length, {
+            lines = insertDidaFocusBlock(lines, lines.length, {
                 header,
                 config: options.config
             });
@@ -273,9 +273,9 @@ export class TaskNoteSyncManager {
     buildInitialContent(range: TaskNoteSyncRange): string {
         return [
             "---",
-            `didaSyncRangeType: ${range.type}`,
-            `didaSyncStartDate: ${range.startDate}`,
-            `didaSyncEndDate: ${range.endDate}`,
+            `didaFocusRangeType: ${range.type}`,
+            `didaFocusStartDate: ${range.startDate}`,
+            `didaFocusEndDate: ${range.endDate}`,
             "---",
             `# ${this.getRangeTitle(range)}`,
             "",
@@ -286,7 +286,7 @@ export class TaskNoteSyncManager {
 
     buildTargetFilePath(range: TaskNoteSyncRange): string {
         return buildTaskNoteTargetFilePath(range, {
-            rootFolder: this.plugin.settings.taskNoteSyncFolder || "DidaSync",
+            rootFolder: this.plugin.settings.taskNoteSyncFolder || "DidaFocus",
             weekStart: this.plugin.settings.taskNoteSyncWeekStart || "monday",
             pathPatterns: this.plugin.settings.taskNoteSyncPathPatterns
         });

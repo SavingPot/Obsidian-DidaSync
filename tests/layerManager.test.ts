@@ -665,7 +665,7 @@ function testElevateHostMenuElement() {
     bg.classList.add("suggestion-bg");
     const menu = doc.body.appendChild(new FakeElement("menu"));
 
-    // 没有 DidaSync 层打开时不动宿主菜单自己的层级
+    // 没有 DidaFocus 层打开时不动宿主菜单自己的层级
     manager.elevateHostMenuElement(menu as unknown as HTMLElement);
     assert.equal(menu.style.zIndex, "");
     assert.equal(bg.style.zIndex, "");

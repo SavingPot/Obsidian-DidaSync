@@ -17,6 +17,7 @@ const originalLoad = (Module as any)._load;
         class Modal { }
         class SuggestModal { }
         class ItemView { }
+        class Component { }
         class MarkdownRenderChild { }
         class PluginSettingTab { }
         class Setting {
@@ -40,6 +41,7 @@ const originalLoad = (Module as any)._load;
             Modal,
             SuggestModal,
             ItemView,
+            Component,
             MarkdownRenderChild,
             PluginSettingTab,
             Setting,
@@ -56,8 +58,8 @@ const originalLoad = (Module as any)._load;
 };
 
 async function run() {
-    const DidaSyncPlugin = require("../src/main").default;
-    const plugin = new DidaSyncPlugin();
+    const DidaFocusPlugin = require("../src/main").default;
+    const plugin = new DidaFocusPlugin();
     let saveCount = 0;
     plugin.settings = {
         tasks: [

@@ -8,9 +8,9 @@ import {
 
 {
     const context = resolveTaskNoteContextFromFrontmatter({
-        didaSyncRangeType: "week",
-        didaSyncStartDate: "2025-12-29",
-        didaSyncEndDate: "2026-01-04"
+        didaFocusRangeType: "week",
+        didaFocusStartDate: "2025-12-29",
+        didaFocusEndDate: "2026-01-04"
     });
     assert.deepEqual(context, {
         rangeType: "week",

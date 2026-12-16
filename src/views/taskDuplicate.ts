@@ -1,5 +1,5 @@
 import { Notice } from "obsidian";
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import { DidaTask } from "../types";
 
 /**
@@ -7,7 +7,7 @@ import { DidaTask } from "../types";
  * 副本先出现在宿主里，本地保存与远端创建在后台继续（AGENTS.md §4 第 34 条）。
  */
 export async function duplicateTaskFromHost(
-    plugin: DidaSyncPlugin,
+    plugin: DidaFocusPlugin,
     index: number,
     refresh: () => void
 ): Promise<void> {

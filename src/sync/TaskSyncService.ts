@@ -1,5 +1,5 @@
 import { Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { formatTaskLine } from "../taskLineFormat";
 import { applyTaskScheduleToPayload, mergeOwnTaskScheduleResponse, mergeRemoteTaskSchedule, normalizeRemoteScheduleDates } from "../taskScheduleSync";
 import { DIDA_TASK_STATUS_ABANDONED, DIDA_TASK_STATUS_COMPLETED, DIDA_TASK_STATUS_NORMAL, isTaskAbandoned } from "../taskStatus";
@@ -37,7 +37,7 @@ export interface PendingOperationsFlushResult {
 }
 
 export class TaskSyncService {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     isSyncing: boolean = false;
     private syncRunCoordinator: SyncRunCoordinator<SyncResult>;
     private unifiedSyncEngine: UnifiedSyncEngine | null = null;
@@ -49,7 +49,7 @@ export class TaskSyncService {
     private flushChain: Promise<PendingOperationsFlushResult> = Promise.resolve({ uploaded: 0, failed: [], failures: [] });
     private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
 
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         this.plugin = plugin;
         this.outbox = new SyncOutbox(plugin);
         this.remoteCommandExecutor = new RemoteCommandExecutor(this.outbox);
@@ -247,7 +247,7 @@ export class TaskSyncService {
             }
         }
 
-        const title = `DidaSync inbox probe ${Date.now()}`;
+        const title = `DidaFocus inbox probe ${Date.now()}`;
         const res = await this.plugin.apiClient.makeAuthenticatedRequest(this.plugin.apiClient.buildApiUrl("/task"), {
             method: "POST",
             body: JSON.stringify({ title, content: "", desc: "" })
@@ -508,7 +508,7 @@ export class TaskSyncService {
         const fromProjectId = payload.fromProjectId || "inbox";
         const display = typeof this.plugin.getProjectDisplayInfo === "function"
             ? this.plugin.getProjectDisplayInfo(fromProjectId, payload.fromProjectName)
-            : { id: fromProjectId, name: payload.fromProjectName || fromProjectId } as ReturnType<DidaSyncPlugin["getProjectDisplayInfo"]>;
+            : { id: fromProjectId, name: payload.fromProjectName || fromProjectId } as ReturnType<DidaFocusPlugin["getProjectDisplayInfo"]>;
         task.projectId = display.id;
         task.projectName = display.name;
         task.projectColor = display.color;
@@ -1310,7 +1310,7 @@ export class TaskSyncService {
                 this.plugin.archiveDeletedTask?.(task, "remote");
             }
             try {
-                console.info("[DidaSync] archived remote-deleted tasks", remoteDeletedTasks.map(task => task.didaId));
+                console.info("[DidaFocus] archived remote-deleted tasks", remoteDeletedTasks.map(task => task.didaId));
             } catch (e) { }
             this.plugin.settings.tasks = this.plugin.settings.tasks.filter(task => !task.didaId || !deletedIds.has(task.didaId));
             for (const id of deletedIds) {
@@ -1443,7 +1443,7 @@ export class TaskSyncService {
                 } as any);
                 if (!res.ok) {
                     const errorBody = await this.readResponseText(res);
-                    console.error("[DidaSync] update task failed", { taskId: task.didaId, status: res.status, body: errorBody, payload });
+                    console.error("[DidaFocus] update task failed", { taskId: task.didaId, status: res.status, body: errorBody, payload });
                     throw new Error(this.plugin.t("error.updateTaskFailed", { status: res.status }) + this.formatErrorBody(errorBody));
                 }
                 const data = await this.readResponseJson<any>(res, {});

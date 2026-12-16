@@ -9,6 +9,7 @@ const notices: string[] = [];
         return {
             App: class App { },
             ItemView: class ItemView { },
+            Component: class Component { },
             MarkdownRenderChild: class MarkdownRenderChild { },
             MarkdownView: class MarkdownView { },
             Menu: class Menu { },
@@ -47,9 +48,9 @@ type PluginOptions = {
 };
 
 function makePlugin(options: PluginOptions = {}) {
-    const DidaSyncPlugin = require("../src/main").default;
+    const DidaFocusPlugin = require("../src/main").default;
     const { NativeTaskSyncManager } = require("../src/managers/NativeTaskSyncManager");
-    const plugin = new DidaSyncPlugin();
+    const plugin = new DidaFocusPlugin();
     const requests: any[] = [];
     let updatedLine = "";
     const hasParent = options.hasParent !== false;

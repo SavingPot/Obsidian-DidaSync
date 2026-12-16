@@ -23,6 +23,7 @@ const originalLoad = (Module as any)._load;
         class Modal { }
         class SuggestModal { }
         class ItemView { }
+        class Component { }
         class MarkdownRenderChild { }
         class PluginSettingTab { }
         class Setting {
@@ -46,6 +47,7 @@ const originalLoad = (Module as any)._load;
             Modal,
             SuggestModal,
             ItemView,
+            Component,
             MarkdownRenderChild,
             PluginSettingTab,
             Setting,
@@ -63,14 +65,14 @@ const originalLoad = (Module as any)._load;
 };
 
 async function run() {
-    const DidaSyncPlugin = require("../src/main").default;
+    const DidaFocusPlugin = require("../src/main").default;
     const originalWarn = console.warn;
     const warnings: string[] = [];
     console.warn = (...args: any[]) => { warnings.push(args.map(String).join(" ")); };
 
     const createPlugin = (options: { exists?: boolean | (() => Promise<boolean>); } = {}) => {
-        const plugin = new DidaSyncPlugin();
-        plugin.manifest = { dir: ".obsidian/plugins/dida-sync" };
+        const plugin = new DidaFocusPlugin();
+        plugin.manifest = { dir: ".obsidian/plugins/dida-focus" };
         plugin.app = {
             vault: {
                 adapter: {
@@ -101,7 +103,7 @@ async function run() {
             return originalExists(path);
         };
         await blockedPlugin.loadSettings();
-        assert.equal(checkedPath, ".obsidian/plugins/dida-sync/data.json");
+        assert.equal(checkedPath, ".obsidian/plugins/dida-focus/data.json");
         assert.equal(checkedSensitive, false);
         assert.equal(blockedPlugin._settingsWritesBlocked, true);
         assert.equal(saveCalls.length, 0, "load must not overwrite existing data with defaults");

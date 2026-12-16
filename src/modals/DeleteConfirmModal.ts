@@ -11,7 +11,7 @@ export interface DeleteConfirmModalOptions {
 }
 
 /**
- * 视图内删除确认浮层：移动端 / 无锚点桌面场景覆盖并居中于传入的宿主元素（DidaSync 视图 / 最近事项视图窗口），
+ * 视图内删除确认浮层：移动端 / 无锚点桌面场景覆盖并居中于传入的宿主元素（DidaFocus 视图 / 最近事项视图窗口），
  * 而不是像 Obsidian Modal 那样居中于整个应用窗口。
  * 桌面端传入 anchorRect 时，改为 body 级无遮罩确认框，贴近触发按钮的上方/下方，并登记到浮层管理器。
  */

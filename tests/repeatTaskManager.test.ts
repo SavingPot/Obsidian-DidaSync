@@ -4,7 +4,7 @@ import Module from "node:module";
 const originalLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, parent: unknown, isMain: boolean) {
     if (request === "../main" || request.endsWith("/main")) {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     return originalLoad.call(this, request, parent, isMain);
 };

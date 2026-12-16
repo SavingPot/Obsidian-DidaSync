@@ -155,7 +155,7 @@ export class TaskStore {
             try {
                 listener(delta);
             } catch (error) {
-                console.error("[DidaSync] TaskStore listener failed", error);
+                console.error("[DidaFocus] TaskStore listener failed", error);
             }
         }
         for (const change of changes) {
@@ -165,7 +165,7 @@ export class TaskStore {
                 try {
                     listener(change.task, delta);
                 } catch (error) {
-                    console.error("[DidaSync] TaskStore task listener failed", error);
+                    console.error("[DidaFocus] TaskStore task listener failed", error);
                 }
             }
         }
@@ -196,7 +196,7 @@ export class TaskStore {
                 try {
                     listener(task, delta);
                 } catch (error) {
-                    console.error("[DidaSync] TaskStore task listener failed", error);
+                    console.error("[DidaFocus] TaskStore task listener failed", error);
                 }
             }
         }
@@ -204,7 +204,7 @@ export class TaskStore {
             try {
                 listener(delta);
             } catch (error) {
-                console.error("[DidaSync] TaskStore listener failed", error);
+                console.error("[DidaFocus] TaskStore listener failed", error);
             }
         }
         return delta;

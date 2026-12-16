@@ -1,5 +1,5 @@
 import { App } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
 import { setIconElement } from "../utils";
 import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
@@ -22,7 +22,7 @@ type RepeatMenuView = "main" | "weekdays" | "holidays" | "custom";
 
 export class CompactRepeatSettings {
     app: App;
-    plugin: DidaSyncPlugin | null;
+    plugin: DidaFocusPlugin | null;
     onRepeatSet: (rrule: string) => void;
     triggerElement: HTMLElement | null;
     initialFlag: string;
@@ -36,7 +36,7 @@ export class CompactRepeatSettings {
 
     constructor(
         app: App,
-        plugin: DidaSyncPlugin | null,
+        plugin: DidaFocusPlugin | null,
         onRepeatSet: (rrule: string) => void,
         triggerElement: HTMLElement | null = null,
         options: CompactRepeatOptions = {}

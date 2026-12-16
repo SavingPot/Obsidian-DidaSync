@@ -20,6 +20,7 @@ const originalLoad = (Module as any)._load;
             Notice: class Notice { constructor(_message?: string) { } },
             Platform: { isMobile: true },
             ItemView: class ItemView { },
+            Component: class Component { },
             MarkdownRenderChild: class MarkdownRenderChild { },
             Modal: class Modal { },
             SuggestModal: class SuggestModal { },
@@ -38,7 +39,7 @@ const originalLoad = (Module as any)._load;
     return originalLoad.call(this, request, parent, isMain);
 };
 
-const DidaSyncPlugin = require("../src/main").default;
+const DidaFocusPlugin = require("../src/main").default;
 
 async function run() {
     const contents = new Map<string, string>([
@@ -49,7 +50,7 @@ async function run() {
     const files = ["a.md", "b.md", "c.md"].map((path) => new MockTFile(path));
     let reads = 0;
 
-    const plugin: any = new DidaSyncPlugin();
+    const plugin: any = new DidaFocusPlugin();
     plugin.refreshTaskView = () => { };
     plugin.app = {
         vault: {

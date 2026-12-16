@@ -6,11 +6,11 @@ import type { MessageKey } from "./i18n";
 import type { DidaTask } from "./types";
 
 /**
- * 笔记内嵌任务块（```didasync）的配置解析与任务筛选。
+ * 笔记内嵌任务块（```didafocus）的配置解析与任务筛选。
  * 这里只做纯函数：DOM 渲染在 views/InlineTaskBlockView.ts，方便单测。
  */
 
-export const INLINE_TASK_BLOCK_LANGUAGE = "didasync";
+export const INLINE_TASK_BLOCK_LANGUAGE = "didafocus";
 
 /** 空代码块 / 未写 range 时的默认范围：今天。 */
 export const DEFAULT_INLINE_TASK_BLOCK_RANGE: TaskDateFilterValue = "today";

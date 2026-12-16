@@ -1,13 +1,13 @@
 import { Modal } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { ProjectCatalogEntry } from "../types";
 
 export class ProjectDeleteConfirmModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     project: ProjectCatalogEntry;
     onConfirm: () => void;
 
-    constructor(app: any, plugin: DidaSyncPlugin, project: ProjectCatalogEntry, onConfirm: () => void) {
+    constructor(app: any, plugin: DidaFocusPlugin, project: ProjectCatalogEntry, onConfirm: () => void) {
         super(app);
         this.plugin = plugin;
         this.project = project;

@@ -1,13 +1,13 @@
 import { Modal, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 
 export class ProjectCreateModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     onSubmit: (name: string) => void;
     inputEl: HTMLInputElement | null = null;
     submitted: boolean = false;
 
-    constructor(app: any, plugin: DidaSyncPlugin, onSubmit: (name: string) => void) {
+    constructor(app: any, plugin: DidaFocusPlugin, onSubmit: (name: string) => void) {
         super(app);
         this.plugin = plugin;
         this.onSubmit = onSubmit;

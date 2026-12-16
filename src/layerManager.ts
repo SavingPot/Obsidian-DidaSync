@@ -1,5 +1,5 @@
 /**
- * DidaSync 浮层管理器（body 级自定义浮层统一调度）。
+ * DidaFocus 浮层管理器（body 级自定义浮层统一调度）。
  *
  * 目标：把散落在各浮层里的「全局监听 + z-index 魔法数 + body:has(...) 提权」
  * 收敛到一处，并显式处理与 Obsidian 宿主层（原生 Menu / Modal / Suggestion / Tooltip）的关系：
@@ -16,7 +16,7 @@
  * 本文件不依赖 obsidian，便于在 Node 下直接单测。
  */
 
-/** DidaSync 层 z-index 槽位（唯一来源）。 */
+/** DidaFocus 层 z-index 槽位（唯一来源）。 */
 export const LAYER_Z = {
     details: 900,
     backdrop: 949,
@@ -43,13 +43,13 @@ export const HOST_LAYER_Z = {
  */
 export const HOST_OVERLAY_SELECTOR = ".menu, .modal-container, .suggestion-container, .suggestion-bg";
 
-/** 会抢占 Esc 的宿主浮层（存在时 DidaSync 不处理 Esc，交给 Obsidian 自己关闭）。 */
+/** 会抢占 Esc 的宿主浮层（存在时 DidaFocus 不处理 Esc，交给 Obsidian 自己关闭）。 */
 export const HOST_ESCAPE_SELECTOR = ".menu, .suggestion-container";
 
-/** 有 DidaSync 层打开时挂在 body 上的 class。 */
+/** 有 DidaFocus 层打开时挂在 body 上的 class。 */
 export const LAYER_OPEN_BODY_CLASS = "dida-layer-open";
 
-/** 当前最高 DidaSync 层 z-index 的 CSS 变量。 */
+/** 当前最高 DidaFocus 层 z-index 的 CSS 变量。 */
 export const LAYER_TOP_Z_CSS_VAR = "--dida-layer-top-z";
 
 export type LayerKind =

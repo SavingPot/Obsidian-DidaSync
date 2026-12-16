@@ -1,5 +1,5 @@
-import { ItemView, Notice, WorkspaceLeaf } from 'obsidian';
-import DidaSyncPlugin from '../main';
+import { App, Component, ItemView, Notice, WorkspaceLeaf } from 'obsidian';
+import DidaFocusPlugin from '../main';
 import { Menu, Platform, setTooltip } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
 import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
@@ -63,8 +63,13 @@ const WEEK_TIME_BLOCK_LAYOUT_OPTIONS: Omit<TimeGridColumnLayoutOptions, "availab
     gapPx: 2
 };
 
-export class TaskView extends ItemView {
-    plugin: DidaSyncPlugin;
+export class TaskViewSurface extends Component {
+    app: App;
+    plugin: DidaFocusPlugin;
+    containerEl: HTMLElement;
+    scrollHost: HTMLElement;
+    private initialViewMode: string | null;
+    private surfaceClosed = false;
     searchQuery: string;
     taskStatusFilter: "active" | "completed";
     completedDateFilter: "last7" | "last30" | "last90";
@@ -132,9 +137,18 @@ export class TaskView extends ItemView {
     noteSyncPanel: NoteSyncPanel;
     gestures: TimeBlockGestureController;
 
-    constructor(leaf: WorkspaceLeaf, plugin: DidaSyncPlugin) {
-        super(leaf);
+    constructor(
+        plugin: DidaFocusPlugin,
+        containerEl: HTMLElement,
+        scrollHost: HTMLElement = containerEl,
+        options: { viewMode?: string | null } = {}
+    ) {
+        super();
+        this.app = plugin.app;
         this.plugin = plugin;
+        this.containerEl = containerEl;
+        this.scrollHost = scrollHost;
+        this.initialViewMode = options.viewMode ?? null;
         this.searchQuery = "";
         this.taskStatusFilter = "active";
         this.completedDateFilter = "last7";
@@ -243,7 +257,7 @@ export class TaskView extends ItemView {
     private handleTaskStoreDelta(delta: TaskStoreDelta): void {
         if (this.isApplyingTaskStoreDelta) return;
         if (this.viewMode === "note") return;
-        if (!this.containerEl || !this.containerEl.children || this.containerEl.children.length < 2) return;
+        if (!this.scrollHost) return;
         if (this.viewMode === "task" && !this.taskListBodyEl) return;
         if (this.viewMode === "timeblock" && !this.calendarViewEl) return;
         this.isApplyingTaskStoreDelta = true;
@@ -381,18 +395,6 @@ export class TaskView extends ItemView {
         return this.plugin.checkPluginStatusAndNotify();
     }
 
-    getViewType() {
-        return TASK_VIEW_TYPE;
-    }
-
-    getDisplayText() {
-        return this.t("taskView.headerTitle");
-    }
-
-    getIcon() {
-        return "check-square";
-    }
-
     private t(key: MessageKey, params?: MessageParams): string {
         return this.plugin.t(key, params);
     }
@@ -455,11 +457,14 @@ export class TaskView extends ItemView {
         renderSharedTaskTitleContent(container, content);
     }
 
-    async onOpen() {
-        const container = this.containerEl.children[1];
+    async open() {
+        // Component 生命周期：registerDomEvent 等注册项在 close() 的 unload() 里统一清理。
+        this.surfaceClosed = false;
+        this.load();
+        const container = this.scrollHost;
         container.empty();
         container.addClass("dida-task-view");
-        this.viewMode = this.plugin.settings.defaultViewMode || "task";
+        this.viewMode = this.initialViewMode || this.plugin.settings.defaultViewMode || "task";
         const handleVisibilityChange = () => this.pomodoro.handleVisibilityChange();
         document.addEventListener("visibilitychange", handleVisibilityChange);
         this.eventCleanupHandlers.push(() => document.removeEventListener("visibilitychange", handleVisibilityChange));
@@ -468,7 +473,9 @@ export class TaskView extends ItemView {
         this.renderTaskList();
     }
 
-    async onClose() {
+    async close() {
+        if (this.surfaceClosed) return;
+        this.surfaceClosed = true;
         this.unsubscribeTaskStore();
         this.closeTaskDetailsPopup();
         this.closeTaskContextMenu();
@@ -480,6 +487,7 @@ export class TaskView extends ItemView {
             this.eventCleanupHandlers.forEach((cleanup) => cleanup());
             this.eventCleanupHandlers = [];
         }
+        this.unload();
     }
 
     taskMatchesCurrentFilters(task: DidaTask, projectName: string) {
@@ -578,7 +586,7 @@ export class TaskView extends ItemView {
      * 这里量出它滚动后实际露出的高度写进 CSS 变量，让输入框接在它下面，不被标题栏盖住。
      */
     private syncTaskHeaderStickyOffset() {
-        const viewContainer = this.containerEl.children[1] as HTMLElement | undefined;
+        const viewContainer = this.scrollHost as HTMLElement | undefined;
         const header = viewContainer?.querySelector(".dida-task-header") as HTMLElement | null;
         if (!viewContainer || !header) return;
         const height = Math.round(header.getBoundingClientRect().height);
@@ -1423,15 +1431,15 @@ export class TaskView extends ItemView {
 
         // 同步状态图标只在异常时显示：已绑定滴答的正常任务不渲染，避免每行右侧多一个常驻图标
         if (task.syncPlacementPending) {
-            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status pending" });
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-focus-status pending" });
             syncStatusSpan.setAttribute("aria-label", this.t("taskView.placementSyncing"));
             setIconElement(syncStatusSpan, "git-branch-plus");
         } else if (task.syncPlacementError) {
-            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status error" });
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-focus-status error" });
             syncStatusSpan.setAttribute("aria-label", task.syncPlacementError);
             setIconElement(syncStatusSpan, "cloud-alert");
         } else if (!task.didaId) {
-            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-sync-status unsynced" });
+            const syncStatusSpan = rightButtons.createEl("span", { cls: "dida-focus-status unsynced" });
             syncStatusSpan.setAttribute("aria-label", this.t("taskView.status.unsynced"));
             setIconElement(syncStatusSpan, "cloud-alert");
         }
@@ -1587,7 +1595,7 @@ export class TaskView extends ItemView {
 
         if (this.plugin.settings.enableDidaNoteSync) {
             const noteSyncBtn = headerControls.createEl("button", {
-                cls: "dida-sync-btn dida-note-sync-btn"
+                cls: "dida-focus-btn dida-note-sync-btn"
             });
             setIconElement(noteSyncBtn, "notebook-tabs");
             noteSyncBtn.setAttribute("aria-label", this.t("taskView.viewNotes"));
@@ -1602,7 +1610,7 @@ export class TaskView extends ItemView {
         }
 
         const syncBtn = headerControls.createEl("button", {
-            cls: "dida-sync-btn"
+            cls: "dida-focus-btn"
         });
         setIconElement(syncBtn, "refresh-cw");
         this.syncButtonEl = syncBtn;
@@ -1760,7 +1768,7 @@ export class TaskView extends ItemView {
         }
         // 离开日历/时间块视图时关闭「显示方式」浮层，避免挂在 body 的旧锚点上
         if (this.viewMode !== "timeblock") this.closeCalendarColorPanel();
-        const container = this.containerEl.children[1] as HTMLElement;
+        const container = this.scrollHost;
         container.removeClass("dida-calendar-grid-layout");
 
         if (this.viewMode === "note" || this.viewMode === "timeblock") {
@@ -1940,7 +1948,7 @@ export class TaskView extends ItemView {
             return;
         }
 
-        const allTaskListsKey = "__didasync_all_task_lists__";
+        const allTaskListsKey = "__didafocus_all_task_lists__";
         const allProjectTasks = sortedProjects.flatMap(([, projectTasks]) => projectTasks);
         const showAllTaskLists = this.plugin.settings.showAllTaskLists !== false;
         if (showAllTaskLists && allProjectTasks.length > 0) {
@@ -2297,11 +2305,11 @@ export class TaskView extends ItemView {
         const deleted = showDeleted ? this.filterArchivedTasksForSearch(this.getDeletedTasksForArchive()) : [];
         let rendered = false;
         if (abandoned.length > 0) {
-            this.buildArchivedSectionEntries(existing, entries, "__didasync_abandoned_tasks__", "circle-x", this.t("taskView.abandonedList"), abandoned, "abandoned", true);
+            this.buildArchivedSectionEntries(existing, entries, "__didafocus_abandoned_tasks__", "circle-x", this.t("taskView.abandonedList"), abandoned, "abandoned", true);
             rendered = true;
         }
         if (deleted.length > 0) {
-            this.buildArchivedSectionEntries(existing, entries, "__didasync_deleted_tasks__", "trash-2", this.t("taskView.deletedList"), deleted, "deleted", !rendered);
+            this.buildArchivedSectionEntries(existing, entries, "__didafocus_deleted_tasks__", "trash-2", this.t("taskView.deletedList"), deleted, "deleted", !rendered);
             rendered = true;
         }
         return rendered;
@@ -4036,7 +4044,7 @@ export class TaskView extends ItemView {
         let ghost: HTMLElement | null = null;
         let ghostTime: HTMLElement | null = null;
         let timeGrid: HTMLElement | null = null;
-        const scrollHost = (this.containerEl.children[1]) as HTMLElement | null;
+        const scrollHost = this.scrollHost as HTMLElement | null;
 
         const formatRange = (startMins: number) => {
             const fmt = (mins: number) => {
@@ -4525,7 +4533,7 @@ export class TaskView extends ItemView {
         const bindDraftDrag = () => {
             if (!tempTask) return;
             const block = tempTask;
-            const draftScrollHost = (this.containerEl.children[1]) as HTMLElement | null;
+            const draftScrollHost = this.scrollHost as HTMLElement | null;
             let dragState: {
                 height: number;
                 startY: number;
@@ -5344,7 +5352,7 @@ export class TaskView extends ItemView {
             let dragLastClientY: number | null = null;
             let dragLastClientX: number | null = null;
             let dragCancelHint: HTMLElement | null = null;
-            const dragScrollHost = (this.containerEl.children[1]) as HTMLElement | null;
+            const dragScrollHost = this.scrollHost as HTMLElement | null;
             const dragGrid = block.closest(".dida-time-block-time-grid") as HTMLElement | null;
             let dragPreview: HTMLElement | null = null;
             let originPlaceholder: HTMLElement | null = null;
@@ -6536,4 +6544,140 @@ export class TaskView extends ItemView {
         } catch { }
     }
 
+}
+
+/**
+ * Obsidian 侧边栏视图薄壳：只负责 leaf 生命周期与对外方法转发。
+ * 界面、状态与交互全部在 TaskViewSurface；笔记内嵌块直接挂载 surface，
+ * 两条路径共用同一份实现，不再依赖无主 leaf。
+ */
+export class TaskView extends ItemView {
+    plugin: DidaFocusPlugin;
+    surface: TaskViewSurface | null = null;
+
+    constructor(leaf: WorkspaceLeaf, plugin: DidaFocusPlugin) {
+        super(leaf);
+        this.plugin = plugin;
+    }
+
+    getViewType() {
+        return TASK_VIEW_TYPE;
+    }
+
+    getDisplayText() {
+        return this.plugin.t("taskView.headerTitle");
+    }
+
+    getIcon() {
+        return "check-square";
+    }
+
+    /** 子类可指定初始视图模式（时间块视图覆盖为 timeblock）。 */
+    protected getInitialViewMode(): string | null {
+        return null;
+    }
+
+    async onOpen() {
+        const scrollHost = this.containerEl.children[1] as HTMLElement;
+        this.surface = new TaskViewSurface(this.plugin, scrollHost, scrollHost, {
+            viewMode: this.getInitialViewMode()
+        });
+        await this.surface.open();
+    }
+
+    async onClose() {
+        const surface = this.surface;
+        this.surface = null;
+        await surface?.close();
+    }
+
+    get pomodoro(): PomodoroController {
+        return this.surface!.pomodoro;
+    }
+
+    get selection(): TaskSelectionController {
+        return this.surface!.selection;
+    }
+
+    get viewMode(): string {
+        return this.surface ? this.surface.viewMode : "task";
+    }
+
+    set viewMode(value: string) {
+        if (this.surface) this.surface.viewMode = value;
+    }
+
+    get taskStatusFilter(): "active" | "completed" {
+        return this.surface ? this.surface.taskStatusFilter : "active";
+    }
+
+    set taskStatusFilter(value: "active" | "completed") {
+        if (this.surface) this.surface.taskStatusFilter = value;
+    }
+
+    resolveTaskOriginalIndex(task: { id?: string; didaId?: string | null; originalIndex?: number }) {
+        return this.surface ? this.surface.resolveTaskOriginalIndex(task) : -1;
+    }
+
+    renderTaskList() {
+        return this.surface ? this.surface.renderTaskList() : Promise.resolve();
+    }
+
+    updateSyncButtonState() {
+        this.surface?.updateSyncButtonState();
+    }
+
+    toggleTaskDetails(taskItem: HTMLElement, task: any, tab: string = "task-tab") {
+        this.surface?.toggleTaskDetails(taskItem, task, tab);
+    }
+
+    updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
+        return this.surface ? this.surface.updateTaskSchedule(index, value) : Promise.resolve();
+    }
+
+    updateNativeTaskDueDate(task: DidaTask, oldDueDate: string | null | undefined, newDueDate: string | null | undefined) {
+        return this.surface ? this.surface.updateNativeTaskDueDate(task, oldDueDate, newDueDate) : Promise.resolve();
+    }
+
+    updateNativeTaskDueDatesBatch(tasks: DidaTask[]) {
+        return this.surface ? this.surface.updateNativeTaskDueDatesBatch(tasks) : Promise.resolve();
+    }
+
+    updateNativeTaskTitle(task: DidaTask, oldTitle: string, newTitle: string) {
+        return this.surface ? this.surface.updateNativeTaskTitle(task, oldTitle, newTitle) : Promise.resolve();
+    }
+
+    updateNativeTaskStatus(task: DidaTask, completed: boolean) {
+        return this.surface ? this.surface.updateNativeTaskStatus(task, completed) : Promise.resolve();
+    }
+
+    showAddTaskModal(
+        projectName: string = INBOX_PROJECT_NAME,
+        projectId: string = "inbox",
+        target: HTMLElement | null = null,
+        defaultDate?: Date,
+        options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
+    ) {
+        this.surface?.showAddTaskModal(projectName, projectId, target, defaultDate, options);
+    }
+
+    duplicateTaskFromMenu(index: number) {
+        return this.surface ? this.surface.duplicateTaskFromMenu(index) : Promise.resolve();
+    }
+
+    deleteTask(index: number) {
+        return this.surface ? this.surface.deleteTask(index) : Promise.resolve();
+    }
+
+    setTaskPriority(index: number, priority: number) {
+        return this.surface ? this.surface.setTaskPriority(index, priority) : Promise.resolve();
+    }
+
+    findTaskRowElement(task: DidaTask | null | undefined, preferredScope: string = "") {
+        return this.surface ? this.surface.findTaskRowElement(task, preferredScope) : null;
+    }
+
+    closeTaskContextMenu() {
+        this.surface?.closeTaskContextMenu();
+    }
 }

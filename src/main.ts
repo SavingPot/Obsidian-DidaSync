@@ -1,4 +1,4 @@
-import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, requestUrl, setIcon, TAbstractFile, TFile, normalizePath } from 'obsidian';
+import { App, Editor, EditorPosition, getIconIds, getLanguage, MarkdownView, Menu, Modal, Notice, Platform, Plugin, requestUrl, setIcon, TAbstractFile, TFile, TFolder, normalizePath } from 'obsidian';
 import { applyChinaHolidayCache, normalizeChinaHolidayCache } from './chinaHolidays';
 import { ChinaHolidayRefreshOutcome, ChinaHolidayHttpFetch, refreshChinaHolidayCache } from './chinaHolidayService';
 import { localizedProjectName, MessageKey, MessageParams, ResolvedLanguage, resolveUiLanguage, translate } from './i18n';
@@ -12,7 +12,7 @@ import { RepeatTaskManager } from './managers/RepeatTaskManager';
 import { SyncManager } from './managers/SyncManager';
 import { UnifiedSyncEngine } from './sync/UnifiedSyncEngine';
 import { LocalDeletionTracker } from './sync/LocalDeletionTracker';
-import { DIDA_SKILL_DOC } from './skills/dida-skill-doc';
+import { DIDAFOCUS_SKILL_DOC } from './skills/didafocus-skill-doc';
 import { AddTaskModal } from './modals/AddTaskModal';
 import { CompletedTasksModal } from './modals/CompletedTasksModal';
 import { ProjectCreateModal } from './modals/ProjectCreateModal';
@@ -25,13 +25,15 @@ import { TimelineViewModal } from './modals/TimelineViewModal';
 import { QuadrantViewModal } from './modals/QuadrantViewModal';
 import { SyncFailureModal } from './modals/SyncFailureModal';
 import { SyncDeletionReviewModal } from './modals/SyncDeletionReviewModal';
-import { DidaSyncSettingTab } from './settings/DidaSyncSettingTab';
+import { DidaFocusSettingTab } from './settings/DidaFocusSettingTab';
+import { LegacyInstallModal } from './modals/LegacyInstallModal';
+import { LegacyInstallInfo, applyLegacySettingsMigration, findLegacySettingsIssues } from './legacyMigration';
 import { buildCompletedTaskCacheSegment, fetchCompletedTasksByRange, filterCompletedTasksByQuery, getMonthlyCompletedTaskRanges, isCompletedTaskRangeCovered, mergeCompletedTaskCacheSegments, mergeCompletedTasks, normalizeCompletedTaskCacheSegments } from './completedTaskCache';
-import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaSyncSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TagCatalogEntry, TaskScheduleInput } from './types';
+import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaFocusSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TagCatalogEntry, TaskScheduleInput } from './types';
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
-import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDASYNC_POMODORO_STARTED_EVENT, DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
+import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDAFOCUS_POMODORO_STARTED_EVENT, DIDAFOCUS_TASK_COMPLETED_EVENT, DIDAFOCUS_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
 import { elevateMenuAboveLayers, ensureTaskCompletedTime, normalizePomodoroCompletionHistory, normalizePomodoroPresetMinutes, normalizeRemoteSortOrder } from './utils';
 import { DEFAULT_INBOX_COLOR, isDefaultProjectColor, normalizeProjectColor } from './projectColor';
@@ -103,7 +105,7 @@ function primeCompletionSound(): void {
  * Plays the completion sound through a single reusable <audio> element, so a
  * new sound restarts it instead of layering on top of the previous one.
  */
-function playTaskCompletionSound(app: App, settings: DidaSyncSettings) {
+function playTaskCompletionSound(app: App, settings: DidaFocusSettings) {
     if (settings && settings.completionSoundEnabled === false) return;
     try {
         const audio = getCompletionAudioEl();
@@ -167,8 +169,8 @@ try {
     }
 } catch (e) { }
 
-export default class DidaSyncPlugin extends Plugin {
-    settings: DidaSyncSettings;
+export default class DidaFocusPlugin extends Plugin {
+    settings: DidaFocusSettings;
     /** 任务数据的单一事实源：各任务展示面订阅它，按任务 key 增量刷新。 */
     taskStore: TaskStore = new TaskStore();
     apiClient: DidaApiClient;
@@ -180,7 +182,7 @@ export default class DidaSyncPlugin extends Plugin {
     noteSyncManager: NoteSyncManager;
     repeatTaskManager: RepeatTaskManager;
     taskNoteSyncManager: TaskNoteSyncManager;
-    settingTab: DidaSyncSettingTab;
+    settingTab: DidaFocusSettingTab;
     currentTaskActionMenu: TaskActionMenu | null = null;
     isTaskActionInProgress: boolean = false;
     /** 是否已完成 OAuth 授权。由 accessToken 实时推导，避免运行时重新授权 / 清空令牌后标志过期导致入口静默无响应。 */
@@ -210,6 +212,7 @@ export default class DidaSyncPlugin extends Plugin {
     dateChangeDebounceTimer: number | null = null;
     isReverseUpdating: boolean = false;
     _deletionReviewOpen: boolean = false;
+    private legacyCheckStarted = false;
     _taskStoreBatchDepth: number = 0;
     _taskStoreDirtyDuringBatch: boolean = false;
     private didaLinkIdToPaths: Map<string, Set<string>> = new Map();
@@ -315,10 +318,10 @@ export default class DidaSyncPlugin extends Plugin {
             return this.syncTaskToDidaList(editor, cursor, line);
         }));
 
-        this.settingTab = new DidaSyncSettingTab(this.app, this);
+        this.settingTab = new DidaFocusSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
 
-        // 笔记正文里的 ```didasync 块：渲染成可交互任务列表（阅读视图与实时预览共用）。
+        // 笔记正文里的 ```didafocus 块：渲染成可交互任务列表（阅读视图与实时预览共用）。
         this.registerMarkdownCodeBlockProcessor(INLINE_TASK_BLOCK_LANGUAGE, (source, el, ctx) => {
             ctx.addChild(new InlineTaskBlockChild(el, source, this));
         });
@@ -326,7 +329,7 @@ export default class DidaSyncPlugin extends Plugin {
         this.registerView(TASK_VIEW_TYPE, (leaf) => new TaskView(leaf, this));
         this.registerView(TIME_BLOCK_VIEW_TYPE, (leaf) => new DidaTimeBlockView(leaf, this));
 
-        this.addRibbonIcon('check-square', 'Didasync', () => {
+        this.addRibbonIcon('check-square', 'Dida Focus', () => {
             this.openTaskViewWithCache();
         });
         this.timelineRibbonIconEl = this.addRibbonIcon("calendar-check", this.t("cmd.ribbonTimeline"), () => {
@@ -435,6 +438,7 @@ export default class DidaSyncPlugin extends Plugin {
 
         this.registerTaskNoteSyncMenuEntrypoints();
         this.initializePluginFeatures();
+        this.app.workspace.onLayoutReady(() => { void this.checkLegacyInstallation(); });
         if (this.mcpServerManager) {
             this.mcpServerManager.start().catch((e: any) => this.mcpServerManager?.notifyStartupError(e));
         }
@@ -636,7 +640,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (!this.settings.mcpSkillNotePath) this.settings.mcpSkillNotePath = DEFAULT_SETTINGS.mcpSkillNotePath;
         this.syncTaskStore();
         if (this._settingsWritesBlocked) {
-            console.warn("[DidaSync] data.json could not be loaded while an existing file is present; settings writes are disabled for this session to avoid overwriting data.");
+            console.warn("[DidaFocus] data.json could not be loaded while an existing file is present; settings writes are disabled for this session to avoid overwriting data.");
             new Notice(this.t("notice.settingsDataUnreadable"), 10000);
             return;
         }
@@ -670,7 +674,7 @@ export default class DidaSyncPlugin extends Plugin {
             const tasks = Array.isArray(this.settings?.tasks) ? this.settings.tasks : [];
             this.taskStore.syncTasks(tasks);
         } catch (error) {
-            console.error("[DidaSync] TaskStore sync failed", error);
+            console.error("[DidaFocus] TaskStore sync failed", error);
         }
     }
 
@@ -759,9 +763,9 @@ export default class DidaSyncPlugin extends Plugin {
 
         const existingFile = this.app.vault.getAbstractFileByPath(normalizedPath);
         if (existingFile instanceof TFile) {
-            await this.app.vault.modify(existingFile, DIDA_SKILL_DOC);
+            await this.app.vault.modify(existingFile, DIDAFOCUS_SKILL_DOC);
         } else {
-            await this.app.vault.create(normalizedPath, DIDA_SKILL_DOC);
+            await this.app.vault.create(normalizedPath, DIDAFOCUS_SKILL_DOC);
         }
 
         return normalizedPath;
@@ -2014,7 +2018,7 @@ export default class DidaSyncPlugin extends Plugin {
         // 远端恢复放在后台；失败会进入待同步队列，不阻塞本地界面刷新。
         if (this.settings.accessToken && restoredTask.didaId) {
             void this.updateTaskInDidaList(restoredTask).catch((e) => {
-                console.warn("[DidaSync] restore completed task failed", e);
+                console.warn("[DidaFocus] restore completed task failed", e);
             });
         }
         return restoredTask;
@@ -2291,12 +2295,12 @@ export default class DidaSyncPlugin extends Plugin {
     initializeChinaHolidays() {
         applyChinaHolidayCache(this.settings.chinaHolidayCache);
         void this.refreshChinaHolidays(false).catch((error) => {
-            console.warn("[DidaSync] failed to refresh China holiday data", error);
+            console.warn("[DidaFocus] failed to refresh China holiday data", error);
         });
         try {
             this.registerInterval(window.setInterval(() => {
                 void this.refreshChinaHolidays(false).catch((error) => {
-                    console.warn("[DidaSync] failed to refresh China holiday data", error);
+                    console.warn("[DidaFocus] failed to refresh China holiday data", error);
                 });
             }, 60 * 60 * 1000));
         } catch (e) { }
@@ -2315,7 +2319,7 @@ export default class DidaSyncPlugin extends Plugin {
             try {
                 listener();
             } catch (error) {
-                console.warn("[DidaSync] failed to refresh holiday calendar preview", error);
+                console.warn("[DidaFocus] failed to refresh holiday calendar preview", error);
             }
         });
     }
@@ -2350,7 +2354,7 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             await this.saveSettings();
         } catch (error) {
-            console.warn("[DidaSync] failed to save China holiday cache", error);
+            console.warn("[DidaFocus] failed to save China holiday cache", error);
         }
         return outcome;
     }
@@ -2467,6 +2471,114 @@ export default class DidaSyncPlugin extends Plugin {
                 } catch (e) { }
             }, 1000);
         } catch (e) { }
+    }
+
+    /** 启动时检测旧版 DidaSync 残留：插件目录、data.json、旧默认设置。 */
+    async checkLegacyInstallation() {
+        if (this.legacyCheckStarted) return;
+        this.legacyCheckStarted = true;
+        const info = await this.detectLegacyInstallation();
+        if (!info) return;
+        new LegacyInstallModal(this, info).open();
+    }
+
+    private async detectLegacyInstallation(): Promise<LegacyInstallInfo | null> {
+        try {
+            const adapter = this.app.vault.adapter;
+            if (!adapter || typeof adapter.list !== "function") return null;
+            const pluginsDir = `${this.app.vault.configDir}/plugins`;
+            const listing = await adapter.list(pluginsDir);
+            const folders: string[] = Array.isArray(listing?.folders) ? listing.folders : [];
+            const manager: any = (this.app as any).plugins;
+            // 只把“旧插件正在启用/加载”视为冲突；仅目录残留（已禁用）不再提示。
+            const legacyEnabled = !!(manager?.getPlugin?.("didasync") || manager?.enabledPlugins?.has?.("didasync"));
+            let currentFolder: string | null = null;
+            const legacyFolders: string[] = [];
+            for (const folder of folders) {
+                const manifestPath = `${folder}/manifest.json`;
+                if (!(await adapter.exists(manifestPath))) continue;
+                try {
+                    const manifest = JSON.parse(await adapter.read(manifestPath));
+                    const id = typeof manifest?.id === "string" ? manifest.id : "";
+                    if (id === "didafocus") currentFolder = folder;
+                    else if (legacyEnabled && (id === "didasync" || id === "DidaSync")) legacyFolders.push(folder);
+                } catch (e) { }
+            }
+            const legacyDataPaths: string[] = [];
+            for (const folder of legacyFolders) {
+                const dataPath = `${folder}/data.json`;
+                if (await adapter.exists(dataPath)) legacyDataPaths.push(dataPath);
+            }
+            const currentDataExists = !!(currentFolder && await adapter.exists(`${currentFolder}/data.json`));
+            const settingsIssues = findLegacySettingsIssues(this.settings as any);
+            if (!legacyEnabled && settingsIssues.length === 0) return null;
+            return { legacyEnabled, legacyFolders, legacyDataPaths, currentFolder, currentDataExists, settingsIssues };
+        } catch (error) {
+            console.warn("[DidaFocus] legacy installation check failed", error);
+            return null;
+        }
+    }
+
+    /** 用户确认后：迁移旧设置/旧 data.json，并把旧插件目录移出 plugins（等同改名禁用）。 */
+    async applyLegacyMigration(info: LegacyInstallInfo): Promise<boolean> {
+        const adapter = this.app.vault.adapter;
+        try {
+            let imported = false;
+            // 旧默认的“任务写入笔记”目录：跟设置一起把 Vault 里的文件夹改名（Obsidian 会更新链接）
+            const folderIssue = info.settingsIssues.find(issue => issue.key === "taskNoteSyncFolder");
+            if (folderIssue) {
+                const oldPath = normalizePath(folderIssue.from);
+                const newPath = normalizePath(folderIssue.to);
+                const oldFolder = this.app.vault.getAbstractFileByPath(oldPath);
+                if (oldFolder instanceof TFolder) {
+                    if (this.app.vault.getAbstractFileByPath(newPath)) {
+                        new Notice(this.t("modal.legacy.folderConflict", { old: oldPath, next: newPath }));
+                        return false;
+                    }
+                    await this.app.fileManager.renameFile(oldFolder, newPath);
+                }
+            }
+            const changed = applyLegacySettingsMigration(this.settings as any);
+            if (info.legacyDataPaths.length > 0 && !info.currentDataExists) {
+                if (!info.currentFolder) return false;
+                try {
+                    const raw = JSON.parse(await adapter.read(info.legacyDataPaths[0]));
+                    applyLegacySettingsMigration(raw);
+                    await adapter.write(`${info.currentFolder}/data.json`, JSON.stringify(raw, null, 2));
+                    imported = true;
+                } catch (error) {
+                    console.warn("[DidaFocus] failed to import legacy data.json", error);
+                    return false;
+                }
+            }
+            if (changed > 0 && !imported) await this.saveSettings();
+
+            if (info.legacyEnabled) {
+                // 先把正在运行的旧插件禁用（同时从 community-plugins.json 移除）
+                try { await (this.app as any).plugins?.disablePluginAndSave?.("didasync"); } catch (e) { }
+            }
+            if (info.legacyFolders.length > 0) {
+                const legacyRoot = `${this.app.vault.configDir}/legacy-plugins`;
+                try {
+                    if (!(await adapter.exists(legacyRoot))) await adapter.mkdir(legacyRoot);
+                } catch (e) { }
+                for (const folder of info.legacyFolders) {
+                    const base = folder.split("/").pop() || "dida-sync-legacy";
+                    try {
+                        await adapter.rename(folder, `${legacyRoot}/${base}-${Date.now()}`);
+                    } catch (error) {
+                        // 文件夹移动失败时退一步：重命名 manifest，让 Obsidian 不再加载旧插件
+                        try {
+                            await adapter.rename(`${folder}/manifest.json`, `${folder}/manifest.json.disabled`);
+                        } catch (e) { }
+                    }
+                }
+            }
+            return true;
+        } catch (error) {
+            console.warn("[DidaFocus] legacy migration failed", error);
+            return false;
+        }
     }
 
     initializePluginFeatures() {
@@ -3040,7 +3152,7 @@ export default class DidaSyncPlugin extends Plugin {
     }
 
     /**
-     * Generic broadcaster for the DidaSync integration contract.
+     * Generic broadcaster for the DidaFocus integration contract.
      *
      * Every event is emitted on the workspace (so companion plugins subscribe
      * with `workspace.on`) and carries a `version` for forward compatibility.
@@ -3050,7 +3162,7 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             this.app.workspace.trigger(eventName, payload);
         } catch (e) {
-            console.warn(`[DidaSync] failed to emit ${eventName}`, e);
+            console.warn(`[DidaFocus] failed to emit ${eventName}`, e);
         }
     }
 
@@ -3066,7 +3178,7 @@ export default class DidaSyncPlugin extends Plugin {
             completionTimeKnown: options.completionTimeKnown,
             task: buildCompletedTaskNode(task, this.settings.tasks)
         };
-        this.broadcastEvent(DIDASYNC_TASK_COMPLETED_EVENT, payload);
+        this.broadcastEvent(DIDAFOCUS_TASK_COMPLETED_EVENT, payload);
     }
 
     /** Broadcasts an un-completed task so integration plugins can remove it. */
@@ -3078,15 +3190,15 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             this.removeCompletedTaskCache(task);
         } catch (e) {
-            console.warn("[DidaSync] failed to remove a completed cache entry", e);
+            console.warn("[DidaFocus] failed to remove a completed cache entry", e);
         }
         const payload: DidaTaskUncompletedEvent = { version: 1, didaId };
-        this.broadcastEvent(DIDASYNC_TASK_UNCOMPLETED_EVENT, payload);
+        this.broadcastEvent(DIDAFOCUS_TASK_UNCOMPLETED_EVENT, payload);
     }
 
     /** Broadcasts the start of a focus session (resuming a pause is not a start). */
     emitPomodoroStartedEvent(minutes: number) {
-        this.broadcastEvent(DIDASYNC_POMODORO_STARTED_EVENT, buildPomodoroStartedEvent(minutes));
+        this.broadcastEvent(DIDAFOCUS_POMODORO_STARTED_EVENT, buildPomodoroStartedEvent(minutes));
     }
 
     /**
@@ -3099,7 +3211,7 @@ export default class DidaSyncPlugin extends Plugin {
         if (this.isNoteSyncTaskLike(task) || (task.kind || "").toUpperCase() === "NOTE") return;
         // 排查「远端完成后要等很久才同步」：对比完成时间与本地检测时间。
         // completedTime 很新但检测很晚 = 滴答接口/云端才把数据放出来；completedTime 本身就晚 = 手机端上传延迟。
-        console.info("[DidaSync] remote completion detected", {
+        console.info("[DidaFocus] remote completion detected", {
             didaId: task.didaId || task.id,
             completedTime: remoteCompletedTime,
             detectedAt: new Date().toISOString()
@@ -3111,16 +3223,16 @@ export default class DidaSyncPlugin extends Plugin {
         try {
             this.upsertCompletedTaskCache(task);
         } catch (e) {
-            console.warn("[DidaSync] failed to cache a remote completion", e);
+            console.warn("[DidaFocus] failed to cache a remote completion", e);
         }
         if (remoteCompletedTime) {
             const time = new Date(remoteCompletedTime).getTime();
             if (!Number.isFinite(time)) {
-                console.warn("[DidaSync] remote completion skipped: unparsable completedTime", remoteCompletedTime);
+                console.warn("[DidaFocus] remote completion skipped: unparsable completedTime", remoteCompletedTime);
                 return;
             }
             if (Date.now() - time > 24 * 60 * 60 * 1000) {
-                console.debug("[DidaSync] remote completion broadcast skipped (older than 24h)", task.didaId || task.id);
+                console.debug("[DidaFocus] remote completion broadcast skipped (older than 24h)", task.didaId || task.id);
                 return;
             }
             this.emitTaskCompletedEvent(task, {

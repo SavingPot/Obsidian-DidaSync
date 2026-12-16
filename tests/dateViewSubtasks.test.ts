@@ -12,6 +12,7 @@ class BaseView {
 const obsidianMock = {
     App: BaseView,
     ItemView: BaseView,
+    Component: BaseView,
     MarkdownRenderChild: BaseView,
     Modal: BaseView,
     SuggestModal: BaseView,
@@ -28,7 +29,7 @@ const obsidianMock = {
 async function run() {
     try {
         const { TimelineViewModal } = require("../src/modals/TimelineViewModal");
-        const { TaskView } = require("../src/views/TaskView");
+        const { TaskViewSurface } = require("../src/views/TaskView");
 
         const tasks = [
             {
@@ -111,7 +112,7 @@ async function run() {
         const timelineTasks = timeline.getTasksForDate(new Date("2026-06-26T00:00:00.000Z"));
         assert.deepEqual(timelineTasks.map((task: any) => task.id), ["parent", "child"]);
 
-        const taskView = new TaskView({} as any, plugin as any);
+        const taskView = new TaskViewSurface(plugin as any, {} as any, {} as any);
         taskView.searchQuery = "";
         taskView.dateFilter = null;
         assert.equal((taskView as any).hasActiveTaskFilter(), false);

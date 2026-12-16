@@ -1,5 +1,5 @@
 import { App } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { formatMonthDay, MessageKey } from "../i18n";
 import { resolveTaskIndex } from "../taskIndex";
 import { isTaskAbandoned } from "../taskStatus";
@@ -32,7 +32,7 @@ type QuadrantDefinition = {
  */
 export class QuadrantViewModal {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     windowElement: HTMLElement | null = null;
     overlayElement: HTMLElement | null = null;
     contentEl: HTMLElement | null = null;
@@ -56,7 +56,7 @@ export class QuadrantViewModal {
         { key: "q3", priority: 1, titleKey: "quadrant.q3", icon: "zap" }
     ];
 
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         this.app = app;
         this.plugin = plugin;
         this.handleKeydown = this.handleKeydown.bind(this);

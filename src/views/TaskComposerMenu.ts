@@ -1,4 +1,4 @@
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
@@ -9,7 +9,7 @@ export interface TaskComposerMenuProject {
 }
 
 export interface TaskComposerMenuOptions {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     /** 触发菜单的按钮；在它上面按下指针时不自动关闭，交给按钮自己的 click 做开关。 */
     anchor: HTMLElement;
     projects: TaskComposerMenuProject[];

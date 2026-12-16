@@ -11,7 +11,7 @@ import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
 import { shiftTaskScheduleDates, TaskScheduleValue } from "../taskSchedule";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import type { PomodoroController } from "./PomodoroController";
 
 type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "clear";
@@ -34,7 +34,7 @@ export interface TaskContextMenuSelection {
 
 export interface TaskContextMenuHost {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     containerEl: HTMLElement;
     pomodoro: PomodoroController;
     selection: TaskContextMenuSelection;

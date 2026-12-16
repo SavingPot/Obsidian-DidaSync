@@ -1,9 +1,9 @@
 import { App, Modal } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { formatMonthName, formatWeekdayLong, ResolvedLanguage, weekdayDate } from "../i18n";
 
 export class RepeatSettingsModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     onRepeatSet: (rrule: string) => void;
     repeatType: string = "none";
     interval: number = 1;
@@ -14,7 +14,7 @@ export class RepeatSettingsModal extends Modal {
     yearWeekNumber: number = 1;
     customRRule: HTMLTextAreaElement | null = null;
 
-    constructor(app: App, plugin: DidaSyncPlugin, onRepeatSet: (rrule: string) => void) {
+    constructor(app: App, plugin: DidaFocusPlugin, onRepeatSet: (rrule: string) => void) {
         super(app);
         this.plugin = plugin;
         this.onRepeatSet = onRepeatSet;

@@ -638,7 +638,7 @@
     flex-shrink: 0;
 }
 
-.dida-sync-status {
+.dida-focus-status {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -646,16 +646,16 @@
     margin-left: var(--dida-space-8);
 }
 
-.dida-sync-status svg {
+.dida-focus-status svg {
     width: 16px;
     height: 16px;
 }
 
-.dida-sync-status.synced svg {
+.dida-focus-status.synced svg {
     stroke: #0a7e01;
 }
 
-.dida-sync-status.unsynced svg {
+.dida-focus-status.unsynced svg {
     stroke: #da1b1b;
 }
 
@@ -759,7 +759,7 @@
 }
 
 /* 同步按钮样式 */
-.dida-sync-btn {
+.dida-focus-btn {
     background: transparent;
     border: none;
     padding: var(--dida-space-4);
@@ -772,30 +772,30 @@
     flex-shrink: 0;
 }
 
-.dida-sync-btn:hover {
+.dida-focus-btn:hover {
     background: var(--background-modifier-hover);
     transform: scale(1.05);
 }
 
-.dida-sync-btn svg {
+.dida-focus-btn svg {
     width: 20px;
     height: 20px;
     color: var(--text-muted);
     transition: color 0.2s ease;
 }
 
-.dida-sync-btn:hover svg {
+.dida-focus-btn:hover svg {
     color: var(--text-normal);
 }
 
-.dida-sync-btn.is-syncing {
+.dida-focus-btn.is-syncing {
     cursor: progress;
     opacity: 0.9;
 }
 
-.dida-sync-btn.is-syncing svg {
+.dida-focus-btn.is-syncing svg {
     color: var(--interactive-accent);
-    animation: dida-sync-spin 0.9s linear infinite;
+    animation: dida-focus-spin 0.9s linear infinite;
 }
 
 /* 收集箱项目特殊样式 */
@@ -1254,7 +1254,7 @@ color: var(--text-muted);
 }
 
 /* 任务列表：收窄同步状态图标的左边距，让日期与删除按钮一起稍微向右，右侧按钮组整体更平衡 */
-.dida-task-right-buttons .dida-sync-status {
+.dida-task-right-buttons .dida-focus-status {
     margin-left: 4px;
 }
 

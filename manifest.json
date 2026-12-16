@@ -1,6 +1,6 @@
 {
-	"id": "didasync",
-	"name": "Dida Sync",
+	"id": "didafocus",
+	"name": "Dida Focus",
 	"minAppVersion": "1.8.7",
 	"description": "Sync tasks between Dida365 or TickTick and your notes, with subtask support in the time block view.",
 	"author": "SavingPot",

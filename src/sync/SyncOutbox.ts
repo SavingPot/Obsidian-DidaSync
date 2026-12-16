@@ -1,7 +1,7 @@
-import { DidaSyncSettings, DidaTask, PendingSyncOperation, PendingSyncOperationType } from "../types";
+import { DidaFocusSettings, DidaTask, PendingSyncOperation, PendingSyncOperationType } from "../types";
 
 interface SyncOutboxHost {
-    settings: DidaSyncSettings;
+    settings: DidaFocusSettings;
     saveSettings(): Promise<void>;
 }
 

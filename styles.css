@@ -75,7 +75,7 @@
     background-color: var(--background-modifier-hover);
 }
 
-@keyframes dida-sync-spin {
+@keyframes dida-focus-spin {
     from {
         transform: rotate(0deg);
     }
@@ -144,7 +144,7 @@ body {
     --dida-popup-backdrop-color: rgba(0, 0, 0, 0.4);
 }
 
-/* ---- 浮层管理器（src/layerManager.ts）：有 DidaSync 自定义浮层打开时，
+/* ---- 浮层管理器（src/layerManager.ts）：有 DidaFocus 自定义浮层打开时，
 统一按栈顶 z-index（body 上的 --dida-layer-top-z）提权 Obsidian 宿主层，
 替代原先按 class 拆开的多条 body:has(...) 规则：
 - tooltip 永远在最高浮层之上（top + 1000 高于最高的重复设置层 10001）；
@@ -1199,7 +1199,7 @@ body:not(.is-mobile) .dida-task-selection-bar {
     flex-shrink: 0;
 }
 
-.dida-sync-status {
+.dida-focus-status {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1207,16 +1207,16 @@ body:not(.is-mobile) .dida-task-selection-bar {
     margin-left: var(--dida-space-8);
 }
 
-.dida-sync-status svg {
+.dida-focus-status svg {
     width: 16px;
     height: 16px;
 }
 
-.dida-sync-status.synced svg {
+.dida-focus-status.synced svg {
     stroke: #0a7e01;
 }
 
-.dida-sync-status.unsynced svg {
+.dida-focus-status.unsynced svg {
     stroke: #da1b1b;
 }
 
@@ -1320,7 +1320,7 @@ body:not(.is-mobile) .dida-task-selection-bar {
 }
 
 /* 同步按钮样式 */
-.dida-sync-btn {
+.dida-focus-btn {
     background: transparent;
     border: none;
     padding: var(--dida-space-4);
@@ -1333,30 +1333,30 @@ body:not(.is-mobile) .dida-task-selection-bar {
     flex-shrink: 0;
 }
 
-.dida-sync-btn:hover {
+.dida-focus-btn:hover {
     background: var(--background-modifier-hover);
     transform: scale(1.05);
 }
 
-.dida-sync-btn svg {
+.dida-focus-btn svg {
     width: 20px;
     height: 20px;
     color: var(--text-muted);
     transition: color 0.2s ease;
 }
 
-.dida-sync-btn:hover svg {
+.dida-focus-btn:hover svg {
     color: var(--text-normal);
 }
 
-.dida-sync-btn.is-syncing {
+.dida-focus-btn.is-syncing {
     cursor: progress;
     opacity: 0.9;
 }
 
-.dida-sync-btn.is-syncing svg {
+.dida-focus-btn.is-syncing svg {
     color: var(--interactive-accent);
-    animation: dida-sync-spin 0.9s linear infinite;
+    animation: dida-focus-spin 0.9s linear infinite;
 }
 
 /* 收集箱项目特殊样式 */
@@ -1815,7 +1815,7 @@ color: var(--text-muted);
 }
 
 /* 任务列表：收窄同步状态图标的左边距，让日期与删除按钮一起稍微向右，右侧按钮组整体更平衡 */
-.dida-task-right-buttons .dida-sync-status {
+.dida-task-right-buttons .dida-focus-status {
     margin-left: 4px;
 }
 
@@ -2563,7 +2563,7 @@ margin-right: auto 把图标组推到最右，现在改由取消按钮承担这�
 
 /* ===== inline-task-block.css ===== */
 
-/* ── 笔记内嵌任务块（```didasync） ─────────────────────────────────────────── */
+/* ── 笔记内嵌任务块（```didafocus） ─────────────────────────────────────────── */
 .dida-inline-task-block {
     display: flex;
     flex-direction: column;
@@ -2735,7 +2735,7 @@ margin-right: auto 把图标组推到最右，现在改由取消按钮承担这�
     background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
 }
 
-/* ── 空 didasync 块：挂载完整任务视图（与侧边栏同一个 TaskView） ────────────── */
+/* ── 空 didafocus 块：挂载完整任务视图（与侧边栏同一个 TaskView） ────────────── */
 .dida-inline-task-block.is-full {
     margin: 0;
     padding: 0;
@@ -2759,6 +2759,8 @@ margin-right: auto 把图标组推到最右，现在改由取消按钮承担这�
     cursor: default;
     -webkit-user-select: none;
     user-select: none;
+    display: flex;
+    flex-direction: column;
 }
 
 /* 完整视图里的输入框、搜索框、时间块标题仍要能选字和显示 I 形光标 */
@@ -2773,50 +2775,27 @@ margin-right: auto 把图标组推到最右，现在改由取消按钮承担这�
 /* Obsidian 自带的「编辑这个区块」按钮（.embed-actions）是一层绝对定位，会被
    完整视图盖住，只露出一个黑色小角；完整视图本身已有交互，这里直接隐藏，
    需要改源码时切换编辑器的源码模式即可。 */
-.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full) .embed-actions {
+.cm-embed-block.cm-lang-didafocus:has(.dida-inline-task-block.is-full) .embed-actions {
     display: none;
 }
 
-.dida-inline-full-task-view > .workspace-leaf-content {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-
-/* 笔记里不需要 leaf 自带的标签页头部（导航 / 更多菜单），TaskView 自己有顶栏 */
-.dida-inline-full-task-view .view-header {
-    display: none;
-}
-
-.dida-inline-full-task-view .view-content {
+/* TaskViewSurface 直接挂在这个容器上（同时带 .dida-task-view）：
+   内边距 / 高度 / overflow 全由插件自己的 .dida-task-view 规则负责，
+   不再依赖宿主的 .view-content / .workspace-leaf-content 结构。 */
+.dida-inline-full-task-view .dida-inline-task-view-embed {
     flex: 1 1 auto;
     min-height: 0;
-}
-
-/* 笔记本身是 .workspace-leaf-content[data-type="markdown"]，Obsidian 会给它所有
-   后代 .view-content 设 overflow:hidden 和 padding:0（(0,3,0)），会盖掉插件
-   .dida-task-view 的 overflow-y:auto 与 16px 内边距：
-   - overflow 变成 hidden → 整块被裁、滚不动；
-   - padding 变成 0 → 标题栏的 -16px 负外边距把顶 / 左 / 右伸出容器被裁掉，
-     列表底部也没有留白，看起来就是「上下左右都被裁剪」。
-   这里按 .dida-task-view 的原定义还原（padding 16px 见 task-list.css）。 */
-.dida-inline-full-task-view .workspace-leaf-content .view-content.dida-task-view {
-    padding: 16px;
+    width: 100%;
     height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-}
-
-.dida-inline-full-task-view .dida-task-view {
-    height: 100%;
+    box-sizing: border-box;
     /* 列表滚到底不要把整篇笔记一起滚走 */
     overscroll-behavior: contain;
 }
 
 /* 实时预览会给代码块套一层 1px box-shadow 外框（4px 圆角），完整视图自带 8px 圆角边框，
    两层叠在一起就是「双边框 / 圆角对不上」。完整视图挂载时去掉代码块自带外框。 */
-.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full),
-.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full):hover {
+.cm-embed-block.cm-lang-didafocus:has(.dida-inline-task-block.is-full),
+.cm-embed-block.cm-lang-didafocus:has(.dida-inline-task-block.is-full):hover {
     box-shadow: none;
 }
 
@@ -9957,21 +9936,21 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
 /* modals.css — 独立弹窗、四象限、番茄钟、任务写入笔记、笔记同步与确认框 */
 
 /* 滴答清单同步插件样式 */
-.dida-sync-modal {
+.dida-focus-modal {
     max-width: 500px;
 }
 
-.dida-sync-modal h2 {
+.dida-focus-modal h2 {
     margin-bottom: 20px;
     color: var(--text-accent);
 }
 
-.dida-sync-modal p {
+.dida-focus-modal p {
     margin-bottom: 15px;
     line-height: 1.5;
 }
 
-.dida-sync-modal a {
+.dida-focus-modal a {
     color: var(--text-accent);
     text-decoration: none;
     padding: var(--dida-space-8) var(--dida-space-16);
@@ -9981,11 +9960,11 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     margin-bottom: 15px;
 }
 
-.dida-sync-modal a:hover {
+.dida-focus-modal a:hover {
     background: var(--background-modifier-hover);
 }
 
-.dida-sync-modal input {
+.dida-focus-modal input {
     width: 100%;
     padding: var(--dida-space-8);
     border: 1px solid var(--background-modifier-border);
@@ -9995,7 +9974,7 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     margin-bottom: 15px;
 }
 
-.dida-sync-modal button {
+.dida-focus-modal button {
     padding: 8px 16px;
     background: var(--interactive-accent);
     color: var(--text-on-accent);
@@ -10004,7 +9983,7 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     cursor: pointer;
 }
 
-.dida-sync-modal button:hover {
+.dida-focus-modal button:hover {
     background: var(--interactive-accent-hover);
 }
 
@@ -11238,32 +11217,32 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     color: var(--text-error);
 }
 
-.dida-sync-failure-modal .dida-sync-failure-summary {
+.dida-focus-failure-modal .dida-focus-failure-summary {
     color: var(--text-muted);
     margin-bottom: 0.75em;
 }
 
-.dida-sync-failure-actions {
+.dida-focus-failure-actions {
     display: flex;
     gap: var(--dida-space-8);
     margin-top: var(--dida-space-12);
 }
 
-.dida-sync-failure-list {
+.dida-focus-failure-list {
     max-height: 55vh;
     overflow-y: auto;
     padding-right: 0.5em;
 }
 
-.dida-sync-failure-list li {
+.dida-focus-failure-list li {
     margin-bottom: 0.8em;
 }
 
-.dida-sync-failure-title {
+.dida-focus-failure-title {
     font-weight: 600;
 }
 
-.dida-sync-failure-meta, .dida-sync-failure-reason, .dida-sync-failure-empty {
+.dida-focus-failure-meta, .dida-focus-failure-reason, .dida-focus-failure-empty {
     color: var(--text-muted);
     font-size: var(--font-small);
     margin-top: 0.2em;
@@ -11577,7 +11556,7 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     cursor: grabbing;
 }
 
-/* 任务删除确认浮层：覆盖并居中于 DidaSync 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
+/* 任务删除确认浮层：覆盖并居中于 DidaFocus 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
 宿主容器作为绝对定位参照；本身非 static 的宿主（如 fixed 的时间线窗口）不需要补类。 */
 .dida-confirm-host {
     position: relative;
@@ -11938,4 +11917,77 @@ z-index 必须用 Obsidian 的层变量：--layer-menu(65) < --layer-tooltip(70)
     width: 14px;
     height: 14px;
     flex: 0 0 auto;
+}
+
+/* ── 设置页：折叠分组（每个 Tab 内减少一次性铺满） ───────────────────── */
+.dida-settings-section {
+    margin: 0 0 var(--dida-space-12);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-10);
+    background: var(--background-primary);
+    overflow: hidden;
+}
+
+.dida-settings-section-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+    padding: var(--dida-space-10) var(--dida-space-12);
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-normal);
+    list-style: none;
+    user-select: none;
+}
+
+.dida-settings-section-summary::-webkit-details-marker {
+    display: none;
+}
+
+.dida-settings-section-summary::before {
+    content: "▸";
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1;
+    transition: transform 0.15s ease;
+}
+
+.dida-settings-section[open] > .dida-settings-section-summary::before {
+    transform: rotate(90deg);
+}
+
+.dida-settings-section-summary:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-settings-section-desc {
+    font-size: var(--font-ui-smaller);
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-left: auto;
+    text-align: right;
+}
+
+.dida-settings-section-body {
+    padding: 0 var(--dida-space-12) var(--dida-space-4);
+}
+
+.dida-settings-section-body > .setting-item {
+    padding: var(--dida-space-10) 0;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-settings-section-body > .setting-item:first-child {
+    border-top: none;
+    padding-top: var(--dida-space-4);
+}
+
+/* 移动端：Tab 过多时横向滚动，避免换行后占两三行高度 */
+@media (max-width: 899px) {
+    .dida-settings-tabs-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        justify-content: flex-start;
+        max-width: 100%;
+    }
 }

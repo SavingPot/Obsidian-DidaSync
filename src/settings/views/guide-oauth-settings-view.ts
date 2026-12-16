@@ -1,5 +1,5 @@
 import { App } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { AbstractSettingsView } from "./abstract-settings-view";
 import { GuideSettingsView } from "./guide-settings-view";
 import { OAuthSettingsView } from "./oauth-settings-view";
@@ -9,7 +9,7 @@ import { OAuthSettingsView } from "./oauth-settings-view";
  * 新用户打开设置就会先看到指南，不会因为默认停在 OAuth 页而错过。
  */
 export class GuideOAuthSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 

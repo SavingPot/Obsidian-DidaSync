@@ -53,11 +53,11 @@ const originalLoad = (Module as any)._load;
     return originalLoad.call(this, request, parent, isMain);
 };
 
-const { default: DidaSyncPlugin } = require(outputFile);
+const { default: DidaFocusPlugin } = require(outputFile);
 
 function makePlugin(settings: Record<string, unknown>) {
     const events: Array<{ name: string; payload: any }> = [];
-    const plugin = Object.create(DidaSyncPlugin.prototype);
+    const plugin = Object.create(DidaFocusPlugin.prototype);
     plugin.app = { workspace: { trigger: (name: string, payload: any) => events.push({ name, payload }) } };
     plugin.settings = Object.assign(
         { tasks: [], completedTasks: [], completedTaskCacheSegments: [], completedTasksLastFetchedAt: null },
@@ -89,7 +89,7 @@ async function main() {
         const task = makeTask();
         const { plugin, events } = makePlugin({ tasks: [task] });
         plugin.notifyRemoteTaskCompleted(task, recentIso(5));
-        assert.deepEqual(events.map((e) => e.name), ["dida-sync:task-completed"]);
+        assert.deepEqual(events.map((e) => e.name), ["dida-focus:task-completed"]);
         const payload = events[0].payload;
         assert.equal(payload.version, 1);
         assert.equal(payload.didaId, task.didaId);
@@ -105,7 +105,7 @@ async function main() {
         const task = makeTask({ didaId: "dida-bad-cache" });
         const { plugin, events } = makePlugin({ tasks: [task], completedTasks: [null, { id: "keep", title: "旧任务" }] });
         plugin.notifyRemoteTaskCompleted(task, recentIso(5));
-        assert.deepEqual(events.map((e) => e.name), ["dida-sync:task-completed"]);
+        assert.deepEqual(events.map((e) => e.name), ["dida-focus:task-completed"]);
         const keys = plugin.settings.completedTasks.map((item: any) => item.didaId || item.id);
         assert.deepEqual(keys.sort(), ["dida-bad-cache", "keep"].sort());
     }
@@ -115,7 +115,7 @@ async function main() {
         const task = makeTask({ didaId: "dida-unknown-time" });
         const { plugin, events } = makePlugin({ tasks: [task] });
         plugin.notifyRemoteTaskCompleted(task, null);
-        assert.deepEqual(events.map((e) => e.name), ["dida-sync:task-completed"]);
+        assert.deepEqual(events.map((e) => e.name), ["dida-focus:task-completed"]);
         assert.equal(events[0].payload.completionTimeKnown, false);
     }
 
@@ -127,7 +127,7 @@ async function main() {
             completedTasks: [{ didaId: "dida-uncomplete", title: "测试任务", status: 2 }, null]
         });
         plugin.emitTaskUncompletedEvent(task);
-        assert.deepEqual(events.map((e) => e.name), ["dida-sync:task-uncompleted"]);
+        assert.deepEqual(events.map((e) => e.name), ["dida-focus:task-uncompleted"]);
         assert.deepEqual(plugin.settings.completedTasks, []);
     }
 

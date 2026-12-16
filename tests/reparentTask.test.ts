@@ -6,6 +6,7 @@ const originalLoad = (Module as any)._load;
     if (request === "obsidian") {
         return {
             ItemView: class ItemView { },
+            Component: class Component { },
             MarkdownRenderChild: class MarkdownRenderChild { },
             Modal: class Modal { },
             SuggestModal: class SuggestModal { },
@@ -26,11 +27,11 @@ const originalLoad = (Module as any)._load;
     return originalLoad.call(this, request, parent, isMain);
 };
 
-const DidaSyncPlugin = require("../src/main").default;
+const DidaFocusPlugin = require("../src/main").default;
 const { SyncManager } = require("../src/managers/SyncManager");
 
 function makePlugin() {
-    const plugin = new DidaSyncPlugin();
+    const plugin = new DidaFocusPlugin();
     const calls: string[] = [];
     const moveCalls: any[] = [];
     plugin.settings = {

@@ -1,5 +1,5 @@
 import { App, Notice } from 'obsidian';
-import DidaSyncPlugin from '../main';
+import DidaFocusPlugin from '../main';
 import { formatYearMonth, resolveUiLocale } from '../i18n';
 import { resolveTaskIndex } from '../taskIndex';
 import { getDidaTaskTreeKey } from '../taskTree';
@@ -21,7 +21,7 @@ import { updateTaskPriorityFromHost, updateTaskScheduleFromHost } from '../taskH
 
 export class TimelineViewModal {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     currentDate: Date;
     selectedDate: Date;
     isCalendarExpanded: boolean;
@@ -38,7 +38,7 @@ export class TimelineViewModal {
     private storeUnsubscribe: (() => void) | null = null;
     private applyingStoreDelta = false;
 
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         this.app = app;
         this.plugin = plugin;
         this.currentDate = new Date();

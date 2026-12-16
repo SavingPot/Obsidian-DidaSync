@@ -1,5 +1,5 @@
 import { App, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { MessageKey, MessageParams } from "../i18n";
 import { TaskScheduleInput } from "../types";
 import { ScopedPopup, TaskSchedulePicker } from "./TaskSchedulePicker";
@@ -10,7 +10,7 @@ export interface TaskCreateProject {
 }
 
 interface AddTaskModalOptions {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     projects: TaskCreateProject[];
     defaultProjectId?: string;
     /** 传入 null 表示以「未设置日期」打开（日期筛选为「不限」时）；未传则沿用默认今天。 */
