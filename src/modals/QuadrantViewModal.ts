@@ -14,6 +14,7 @@ import { createTaskCheckbox, renderTaskTitleElement } from "../taskPresenter";
 import { KeyedNodeEntry, reconcileKeyedChildren } from "../domReconciler";
 import { getDidaTaskTreeKey } from "../taskTree";
 import { getTaskDateSpan, getTaskRowDateState, getTaskPriorityBucket, sortTasksForQuadrant } from "../taskViewModel";
+import { updateTaskPriorityFromHost, updateTaskScheduleFromHost } from "../taskHostActions";
 
 type QuadrantDefinition = {
     key: "q1" | "q2" | "q3" | "q4";
@@ -430,16 +431,7 @@ export class QuadrantViewModal {
     }
 
     private async setTaskPriority(index: number, priority: number) {
-        const task = this.plugin.settings.tasks[index];
-        if (!task) return;
-        task.priority = priority;
-        task.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
-        if (this.plugin.settings.accessToken && task.didaId) {
-            setTimeout(async () => {
-                try { await this.plugin.updateTaskInDidaList(task); } catch (error) { }
-            }, 0);
-        }
+        await updateTaskPriorityFromHost(this.plugin, index, priority);
     }
 
     private syncDetailsAfterRender(): void {
@@ -547,34 +539,7 @@ export class QuadrantViewModal {
             await taskView.updateTaskSchedule(index, value);
             return;
         }
-        const task = this.plugin.settings.tasks[index];
-        if (!task) return;
-        if (!value || (!value.startDate && !value.dueDate)) {
-            task.startDate = null as any;
-            task.dueDate = null as any;
-            task.isAllDay = false;
-            task.repeatFlag = undefined;
-        } else {
-            const start = value.startDate ? new Date(value.startDate) : null;
-            const due = new Date(value.dueDate as Date);
-            if (value.isAllDay) {
-                if (start) start.setHours(0, 0, 0, 0);
-                due.setHours(0, 0, 0, 0);
-            } else if (start && due.getTime() <= start.getTime()) {
-                due.setTime(start.getTime() + 15 * 60 * 1000);
-            }
-            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
-            task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = value.isAllDay;
-            task.repeatFlag = value.repeatFlag || undefined;
-        }
-        task.updatedAt = new Date().toISOString();
-        await this.plugin.saveSettings();
-        if (this.plugin.settings.accessToken && task.didaId) {
-            setTimeout(async () => {
-                try { await this.plugin.updateTaskInDidaList(task); } catch (error) { }
-            }, 0);
-        }
+        await updateTaskScheduleFromHost(this.plugin, index, value);
     }
 }
 
