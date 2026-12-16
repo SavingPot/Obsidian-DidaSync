@@ -4139,15 +4139,21 @@ export default class DidaSyncPlugin extends Plugin {
         this.ensureDidaLinkIndexWithRefresh();
     }
 
+    /**
+     * 按 didaId 找回绑定它的 markdown 文件。
+     * 必须走常驻的 didaLink 索引：旧实现每次调用都会 `getMarkdownFiles()` + `vault.read()`
+     * 全库扫描一遍，手机上打开任务详情会卡半秒。索引在启动时构建，并随
+     * create/modify/delete/rename 增量更新；这里只等待索引就绪后查表。
+     */
     async findFilesWithDidaId(didaId: string): Promise<TFile[]> {
+        if (!didaId) return [];
+        await this.ensureDidaLinkIndex();
+        const paths = this.didaLinkIdToPaths.get(didaId);
+        if (!paths || paths.size === 0) return [];
         const files: TFile[] = [];
-        for (const file of this.app.vault.getMarkdownFiles()) {
-            try {
-                const content = await this.app.vault.read(file);
-                const escaped = didaId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                const regex = new RegExp(`\\[[^\\]]*\\]\\(obsidian://dida-task\\?didaId=${escaped}\\)`, "g");
-                if (regex.test(content)) files.push(file);
-            } catch (e) { }
+        for (const path of paths) {
+            const file = this.app.vault.getAbstractFileByPath(path);
+            if (file instanceof TFile && file.extension === "md") files.push(file);
         }
         return files;
     }

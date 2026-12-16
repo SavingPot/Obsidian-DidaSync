@@ -1,5 +1,6 @@
 # 变更记录
 
+- 2026-12-16：授权许可由 MIT 改为 GPL-3.0-only（`LICENSE` 换成 GPLv3 全文并补项目版权声明，`package.json` / `package-lock.json` 的 `license` 字段与中英文 README 同步）。
 - 2026-12-13：重写 §6 为分支 / 提交 / 合并 / PR 工作流（开工先建分支、相关 bug 同分支修、合并与 PR 的可执行步骤），并新增本节。
 - 2026-12-13：§5 增加汇报格式要求：验证与部署在回复末尾一两句带过，不单独成段。
 - 2026-12-13：§4 新增两条坑：禁止 `title` 原生 tooltip，改用 `setTooltip`/`aria-label`；自定义图标按钮需用复合选择器压过 `button:not(.clickable-icon)` 并防止 `svg` 被 flex 压扁。
