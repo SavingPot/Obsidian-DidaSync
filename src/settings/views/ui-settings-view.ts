@@ -31,10 +31,6 @@ export class UISettingsView extends AbstractSettingsView {
                 }));
         this.addReloadNote(languageSetting, t("settings.reloadNote.change"));
         const sidebarSection = this.addSection(containerEl, t("settings.views.sidebarHeading"), { open: true });
-        new Setting(sidebarSection).setName(t("settings.views.defaultViewMode.name")).setDesc(t("settings.views.defaultViewMode.desc")).addDropdown(d => d.addOption("task", t("settings.views.viewMode.task")).addOption("timeblock", t("settings.views.viewMode.timeblock")).setValue(this.plugin.settings.defaultViewMode || "task").onChange(async value => {
-            this.plugin.settings.defaultViewMode = value as any;
-            await this.plugin.saveSettings();
-        }));
         new Setting(sidebarSection).setName(t("settings.views.showTimeline.name")).setDesc(t("settings.views.showTimeline.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showTimelineEntry !== false).onChange(async value => {
             this.plugin.settings.showTimelineEntry = value;
             await this.plugin.saveSettings();
@@ -45,6 +41,16 @@ export class UISettingsView extends AbstractSettingsView {
             this.plugin.settings.showPomodoroEntry = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
+        }));
+        new Setting(sidebarSection).setName(t("settings.views.showTaskViewHeaderLogo.name")).setDesc(t("settings.views.showTaskViewHeaderLogo.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showTaskViewHeaderLogo !== false).onChange(async value => {
+            this.plugin.settings.showTaskViewHeaderLogo = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshTaskView();
+        }));
+        const noteBlockSection = this.addSection(containerEl, t("settings.views.noteBlockHeading"), { open: false });
+        new Setting(noteBlockSection).setName(t("settings.views.defaultViewMode.name")).setDesc(t("settings.views.defaultViewMode.desc")).addDropdown(d => d.addOption("task", t("settings.views.viewMode.task")).addOption("timeblock", t("settings.views.viewMode.timeblock")).setValue(this.plugin.settings.defaultViewMode || "task").onChange(async value => {
+            this.plugin.settings.defaultViewMode = value as any;
+            await this.plugin.saveSettings();
         }));
         const taskListSection = this.addSection(containerEl, t("settings.views.taskListHeading"), { open: false });
         new Setting(taskListSection).setName(t("settings.views.autoSelectTitle.name")).setDesc(t("settings.views.autoSelectTitle.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.autoSelectTaskTitleOnOpen === true).onChange(async value => {
@@ -207,14 +213,15 @@ export class UISettingsView extends AbstractSettingsView {
             });
         });
 
-        const pomodoroHeading = calendarSection.createDiv({ cls: "setting-item-heading" });
-        pomodoroHeading.createDiv({ text: t("settings.views.pomodoroHeading") });
-        pomodoroHeading.createDiv({
-            cls: "setting-item-description",
+        const pomodoroSection = this.addSection(containerEl, t("settings.views.pomodoroHeading"), {
+            open: false
+        });
+        pomodoroSection.createDiv({
+            cls: "dida-settings-section-intro",
             text: t("settings.views.pomodoroHeadingDesc")
         });
 
-        new Setting(calendarSection).setName(t("settings.views.shortBreak.name")).setDesc(t("settings.views.shortBreak.desc")).addSlider(slider =>
+        new Setting(pomodoroSection).setName(t("settings.views.shortBreak.name")).setDesc(t("settings.views.shortBreak.desc")).addSlider(slider =>
             slider.setLimits(1, 15, 1)
                 .setValue(this.plugin.settings.pomodoroSettings?.shortBreakMinutes || 5)
                 .setDynamicTooltip()
@@ -233,7 +240,7 @@ export class UISettingsView extends AbstractSettingsView {
                 })
         );
 
-        new Setting(calendarSection).setName(t("settings.views.longBreak.name")).setDesc(t("settings.views.longBreak.desc")).addSlider(slider =>
+        new Setting(pomodoroSection).setName(t("settings.views.longBreak.name")).setDesc(t("settings.views.longBreak.desc")).addSlider(slider =>
             slider.setLimits(15, 30, 1)
                 .setValue(this.plugin.settings.pomodoroSettings?.longBreakMinutes || 15)
                 .setDynamicTooltip()

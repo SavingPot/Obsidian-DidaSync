@@ -327,3 +327,11 @@
         max-width: 100%;
     }
 }
+
+/* 分组内的说明文字：长描述放正文顶部，不挤占 summary 标题行 */
+.dida-settings-section-intro {
+    padding: var(--dida-space-6) 0 var(--dida-space-2);
+    font-size: var(--font-ui-smaller);
+    line-height: 1.5;
+    color: var(--text-muted);
+}
