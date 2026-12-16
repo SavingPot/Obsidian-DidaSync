@@ -141,4 +141,4 @@
 
 ## 许可证
 
-[MIT License](LICENSE)
+[GPL-3.0-only 许可证](LICENSE)

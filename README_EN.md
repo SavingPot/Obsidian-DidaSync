@@ -236,4 +236,4 @@ This project started as a fork of [CYZice/Obsidian-DidaSync](https://github.com/
 
 ## License
 
-[MIT License](LICENSE)
+[GPL-3.0-only License](LICENSE)
