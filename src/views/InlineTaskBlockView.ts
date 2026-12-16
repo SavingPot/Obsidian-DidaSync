@@ -88,12 +88,24 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
         if (this.configError) {
             this.errorEl = root.createDiv("dida-inline-task-block-error");
             this.errorEl.textContent = this.plugin.t(
-                this.configError === "invalidRange" ? "inlineBlock.error.invalidRange" : "inlineBlock.error.invalidJson"
+                this.configError === "invalidRange"
+                    ? "inlineBlock.error.invalidRange"
+                    : this.configError === "invalidView"
+                        ? "inlineBlock.error.invalidView"
+                        : "inlineBlock.error.invalidJson"
             );
             return;
         }
 
+        // 带 view 的配置 = 完整视图；其余配置 = 紧凑筛选列表。
+        if (this.config.view) {
+            root.addClass("is-full");
+            void this.mountFullTaskView(root);
+            return;
+        }
+
         this.headerEl = root.createDiv("dida-inline-task-header");
+        if (this.config.hideTitle) this.headerEl.addClass("is-hidden");
         this.listEl = root.createDiv("dida-inline-task-list");
         this.emptyEl = root.createDiv("dida-inline-task-empty");
         this.emptyEl.textContent = this.plugin.t("inlineBlock.empty");
@@ -130,7 +142,12 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
         let surface: TaskViewSurface | null = null;
         try {
             const contentEl = mount.createDiv("dida-inline-task-view-embed");
-            surface = new TaskViewSurface(this.plugin, contentEl, contentEl);
+            surface = new TaskViewSurface(this.plugin, contentEl, contentEl, {
+                viewMode: this.config.view || null,
+                hideTitle: this.config.hideTitle === true,
+                // 只有笔记里的完整视图会使用「默认视图模式」；侧边栏用记忆恢复。
+                useDefaultViewMode: true
+            });
             this.mountedSurface = surface;
             await surface.open();
             if (this.disposed || this.mountedSurface !== surface) {

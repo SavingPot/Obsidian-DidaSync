@@ -35,6 +35,16 @@ Add a `didafocus` code block to render an interactive task list inside the note 
 - `range`: `today` / `tomorrow` / `next3days` / `next7days` / `overdue` / `all`, a single day (`2026-01-31`) or a span (`2026-01-01 ~ 2026-01-31`). Defaults to `today`.
 - `projects`: optional list of project names, project ids, or `id:<projectId>`.
 - `title`: optional custom heading. When omitted, the heading follows `range` automatically (Today's tasks / Tomorrow's tasks / …); use the `{range}` placeholder to mix in the range text, e.g. `"{range} tasks"`.
+- `view`: optional, `task` (task list) / `timeblock` (calendar/time blocks) / `note`; setting `view` renders the full task view (same implementation as the sidebar) instead of the compact list.
+- `hideTitle`: optional; `true` hides the title (the header title in the full view, the block heading in the compact list).
+
+The full view can also start in a specific mode, for example calendar:
+
+```md
+```didafocus
+{"view":"timeblock","hideTitle":true}
+```
+```
 
 **Empty block = full view**: leaving the `didafocus` block empty mounts the *same implementation* as the sidebar (create bar, date filter, search, list / calendar / time block / note views, drag, multi-select, context menu), embedded in the note at 60% of the viewport height. A non-empty block renders the compact filtered list instead.
 

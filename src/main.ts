@@ -32,6 +32,7 @@ import { buildCompletedTaskCacheSegment, fetchCompletedTasksByRange, filterCompl
 import { CompletedTaskCacheSegment, CompletedTasksQuery, DEFAULT_SETTINGS, DidaNoteSyncRunSource, DidaProject, DidaFocusSettings, DidaTask, INBOX_PROJECT_NAME, LOCAL_PROJECT_NAME, ProjectCatalogEntry, SyncResult, TagCatalogEntry, TaskScheduleInput } from './types';
 import { applyParsedLineToTask, formatTaskLine, formatTaskLineFromTask, makeLocalDateTime, parseTaskLine, TaskLineMetadata } from './taskLineFormat';
 import { normalizeDidaTaskCollapsedStates } from './taskTree';
+import { TASK_DATE_FILTER_TAB_VALUES } from './taskDateFilter';
 import { archiveDeletedTaskInto, DIDA_TASK_STATUS_ABANDONED, isTaskAbandoned } from './taskStatus';
 import { buildCompletedTaskNode, buildPomodoroStartedEvent, DIDAFOCUS_POMODORO_STARTED_EVENT, DIDAFOCUS_TASK_COMPLETED_EVENT, DIDAFOCUS_TASK_UNCOMPLETED_EVENT, DidaTaskCompletedEvent, DidaTaskUncompletedEvent } from './eventOut';
 import { COMPLETION_SOUND_DATA_URI } from "./completion-sound";
@@ -198,6 +199,12 @@ export default class DidaFocusPlugin extends Plugin {
     timelineRibbonIconEl: HTMLElement | null = null;
     isManualSyncing: boolean = false;
     _cachedTaskLeaf: any = null;
+    private taskViewDockPersistTimer: number | null = null;
+    private taskViewDockAppReloading = false;
+    private taskViewDockPluginUnloading = false;
+    private taskViewDockReady = false;
+    private taskViewDockBeforeUnload = () => { this.taskViewDockAppReloading = true; };
+
     _handleOnlineForAutoSync: (() => void) | null = null;
     _handleOfflineForAutoSync: (() => void) | null = null;
     _handleVisibilityChangeForAutoSync: (() => void) | null = null;
@@ -438,13 +445,28 @@ export default class DidaFocusPlugin extends Plugin {
 
         this.registerTaskNoteSyncMenuEntrypoints();
         this.initializePluginFeatures();
-        this.app.workspace.onLayoutReady(() => { void this.checkLegacyInstallation(); });
+        this.app.workspace.onLayoutReady(() => {
+            void this.checkLegacyInstallation();
+            void this.restoreTaskViewDockState();
+        });
+        this.registerEvent(this.app.workspace.on("layout-change", () => this.scheduleTaskViewDockPersist()));
+        if (typeof window !== "undefined") {
+            window.addEventListener("beforeunload", this.taskViewDockBeforeUnload);
+        }
         if (this.mcpServerManager) {
             this.mcpServerManager.start().catch((e: any) => this.mcpServerManager?.notifyStartupError(e));
         }
     }
 
     async onunload() {
+        this.taskViewDockPluginUnloading = true;
+        if (this.taskViewDockPersistTimer !== null) {
+            window.clearTimeout(this.taskViewDockPersistTimer);
+            this.taskViewDockPersistTimer = null;
+        }
+        if (typeof window !== "undefined") {
+            window.removeEventListener("beforeunload", this.taskViewDockBeforeUnload);
+        }
         if (this.mcpServerManager) {
             await this.mcpServerManager.stop();
         }
@@ -2880,6 +2902,115 @@ export default class DidaFocusPlugin extends Plugin {
     }
 
     // View Management
+    /** 任务视图所在侧边栏变化时记录，供「Reload without saving」后恢复。 */
+    onTaskViewOpened(view: TaskView) {
+        if (view?.getViewType?.() !== TASK_VIEW_TYPE) return;
+        this.scheduleTaskViewDockPersist();
+    }
+
+    onTaskViewClosed(view: TaskView) {
+        if (this.taskViewDockPluginUnloading || this.taskViewDockAppReloading) return;
+        if (view?.getViewType?.() !== TASK_VIEW_TYPE) return;
+        this.scheduleTaskViewDockPersist();
+    }
+
+    /** 记住侧边栏任务视图最近一次的模式、日历粒度与列表日期筛选（主编辑区视图不参与记忆）。 */
+    rememberTaskViewState(viewMode: string, calendarMode: string, dateFilter: string | null) {
+        const mode = viewMode === "timeblock" || viewMode === "note" ? viewMode : "task";
+        const granularity: "day" | "week" | "month" | "year" =
+            calendarMode === "week" || calendarMode === "month" || calendarMode === "year"
+                ? calendarMode
+                : "day";
+        const filter = typeof dateFilter === "string" && dateFilter && (TASK_DATE_FILTER_TAB_VALUES as string[]).includes(dateFilter)
+            ? dateFilter
+            : null;
+        if (this.settings.taskViewLastMode === mode
+            && this.settings.taskViewLastCalendarMode === granularity
+            && this.settings.taskViewLastDateFilter === filter) return;
+        this.settings.taskViewLastMode = mode;
+        this.settings.taskViewLastCalendarMode = granularity;
+        this.settings.taskViewLastDateFilter = filter;
+        void this.saveSettings();
+    }
+
+    private scheduleTaskViewDockPersist() {
+        if (this.taskViewDockPersistTimer !== null) window.clearTimeout(this.taskViewDockPersistTimer);
+        this.taskViewDockPersistTimer = window.setTimeout(() => {
+            this.taskViewDockPersistTimer = null;
+            void this.persistTaskViewDockState();
+        }, 250);
+    }
+
+    private resolveTaskViewDockSide(leaf: any): "left" | "right" | null {
+        try {
+            const root = leaf?.getRoot?.();
+            const workspace: any = this.app.workspace;
+            if (root && root === workspace.leftSplit) return "left";
+            if (root && root === workspace.rightSplit) return "right";
+        } catch (e) { }
+        return null;
+    }
+
+    private async persistTaskViewDockState() {
+        if (!this.taskViewDockReady || this.taskViewDockAppReloading || this.taskViewDockPluginUnloading) return;
+        const leaves = this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE);
+        let side: "left" | "right" | null = null;
+        for (const leaf of leaves) {
+            side = this.resolveTaskViewDockSide(leaf);
+            if (side) break;
+        }
+        let changed = false;
+        if (side) {
+            if (this.settings.taskViewDockSide !== side) {
+                this.settings.taskViewDockSide = side;
+                changed = true;
+            }
+            if (this.settings.taskViewRememberOpen !== true) {
+                this.settings.taskViewRememberOpen = true;
+                changed = true;
+            }
+        } else if (leaves.length === 0) {
+            if (this.settings.taskViewRememberOpen) {
+                this.settings.taskViewRememberOpen = false;
+                changed = true;
+            }
+        } else {
+            // 视图在主区域（不是侧边栏）时不参与恢复
+            if (this.settings.taskViewDockSide) {
+                this.settings.taskViewDockSide = null;
+                changed = true;
+            }
+            if (this.settings.taskViewRememberOpen) {
+                this.settings.taskViewRememberOpen = false;
+                changed = true;
+            }
+        }
+        if (changed) {
+            try { await this.saveSettings(); } catch (e) { }
+        }
+    }
+
+    private async restoreTaskViewDockState() {
+        const side = this.settings.taskViewDockSide;
+        const workspace = this.app.workspace;
+        try {
+            if (!this.settings.taskViewRememberOpen || !side) return;
+            if (workspace.getLeavesOfType(TASK_VIEW_TYPE).length > 0) return;
+            let leaf = side === "left" ? workspace.getLeftLeaf(false) : workspace.getRightLeaf(false);
+            if (!leaf) leaf = side === "left" ? workspace.getLeftLeaf(true) : workspace.getRightLeaf(true);
+            if (!leaf) return;
+            await leaf.setViewState({ type: TASK_VIEW_TYPE, active: false });
+            try {
+                (side === "left" ? (workspace as any).leftSplit : (workspace as any).rightSplit)?.expand?.();
+            } catch (e) { }
+            this._cachedTaskLeaf = leaf;
+            workspace.revealLeaf(leaf);
+        } finally {
+            // 恢复完成前不要让 layout-change 把“还没有视图”误判成用户关闭
+            this.taskViewDockReady = true;
+        }
+    }
+
     async openTaskViewWithCache() {
         const workspace = this.app.workspace;
         const cachedLeafAvailable = this._cachedTaskLeaf && workspace.getLeavesOfType(TASK_VIEW_TYPE).includes(this._cachedTaskLeaf);
@@ -2891,7 +3022,9 @@ export default class DidaFocusPlugin extends Plugin {
             if (leaves.length > 0) {
                 leaf = leaves[0];
             } else {
-                leaf = workspace.getRightLeaf(false);
+                const preferredSide = this.settings.taskViewDockSide;
+                leaf = preferredSide === "left" ? workspace.getLeftLeaf(false) : workspace.getRightLeaf(false);
+                if (!leaf) leaf = workspace.getRightLeaf(false);
                 if (leaf) {
                     await leaf.setViewState({ type: TASK_VIEW_TYPE, active: true });
                 }

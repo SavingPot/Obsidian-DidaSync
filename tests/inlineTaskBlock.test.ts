@@ -66,6 +66,16 @@ assert.deepEqual(parseInlineTaskBlockRange("2026-02-10 ~ 2026-02-01"), {
 assert.equal(parseInlineTaskBlockRange("2026-02-30"), null, "非法日期");
 assert.equal(parseInlineTaskBlockRange("fortnight"), null);
 
+
+const fullView = parseInlineTaskBlockConfig(JSON.stringify({ view: "calendar", hideTitle: true }));
+assert.equal(fullView.error, undefined);
+assert.equal(fullView.config.view, "timeblock");
+assert.equal(fullView.config.hideTitle, true);
+assert.equal(parseInlineTaskBlockConfig(JSON.stringify({ view: "list" })).config.view, "task");
+assert.equal(parseInlineTaskBlockConfig(JSON.stringify({ view: "note" })).config.view, "note");
+assert.equal(parseInlineTaskBlockConfig(JSON.stringify({ view: "month" })).error, "invalidView");
+assert.equal(parseInlineTaskBlockConfig(JSON.stringify({ range: "today", hideTitle: true })).config.hideTitle, true);
+
 assert.equal(parseInlineTaskBlockConfig("{oops").error, "invalidJson");
 assert.equal(parseInlineTaskBlockConfig("[]").error, "invalidJson");
 assert.equal(parseInlineTaskBlockConfig(JSON.stringify({ range: "next2weeks" })).error, "invalidRange");
