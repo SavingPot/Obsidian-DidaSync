@@ -9,6 +9,7 @@ const notices: string[] = [];
         return {
             App: class App { },
             ItemView: class ItemView { },
+            MarkdownRenderChild: class MarkdownRenderChild { },
             MarkdownView: class MarkdownView { },
             Menu: class Menu { },
             Modal: class Modal { },

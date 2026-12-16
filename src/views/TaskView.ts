@@ -2,11 +2,12 @@ import { ItemView, Notice, WorkspaceLeaf } from 'obsidian';
 import DidaSyncPlugin from '../main';
 import { Menu, Platform, setTooltip } from 'obsidian';
 import { DatePickerModal } from '../modals/DatePickerModal';
-import { AddTaskModal } from '../modals/AddTaskModal';
 import { DeleteConfirmModal } from '../modals/DeleteConfirmModal';
 import { CompactRepeatSettings } from '../modals/CompactRepeatSettings';
 import { TaskScheduleValue, createAllDayScheduleValueFromTimedTask } from '../taskSchedule';
 import { TaskContextMenu } from './TaskContextMenu';
+import { duplicateTaskFromHost } from './taskDuplicate';
+import { openAddTaskModal } from '../modals/addTaskModalHost';
 import { TaskComposerMenu } from './TaskComposerMenu';
 import { TaskTagMenu, collectExistingTags } from './TaskTagMenu';
 import { TaskDetailsPanel, TaskDetailsPopup } from './TaskDetailsPanel';
@@ -35,6 +36,7 @@ import { applyTaskPriorityClass, clearElement, renderTaskCheckItemsProgress, ren
 import { formatTaskCalendarDateLabel as formatSharedTaskCalendarDateLabel, formatTaskRowScheduleLabel as formatSharedTaskRowScheduleLabel, getTaskCheckItemsProgress, getTaskChildSummary, getTaskDateSpan as getSharedTaskDateSpan, getTaskParentLabel as getSharedTaskParentLabel, getTaskPathLabel as getSharedTaskPathLabel, getTaskRowDateState as getSharedTaskRowDateState, getTaskRowTimeLabel, isTaskAllDay } from '../taskViewModel';
 import { KeyedNodeEntry, reconcileKeyedChildren } from '../domReconciler';
 import { applyTaskChipContent, createTaskCheckbox, createTaskChipElement, renderTaskTitleElement } from '../taskPresenter';
+import { applyTaskScheduleValueToTask } from '../taskHostActions';
 
 export const TASK_VIEW_TYPE = "dida-task-view";
 
@@ -5781,32 +5783,19 @@ export class TaskView extends ItemView {
         defaultDate?: Date,
         options: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> } = {}
     ) {
-        const projects = this.plugin.getAvailableProjectConfigs().map(project => ({ id: project.id, name: project.name }));
-        new AddTaskModal(this.app, (title, project, schedule) => {
-            const pending = this.plugin.addTask(title, project.name, project.id, true, null, schedule);
-            this.renderTaskList();
-            if (!options.onCreated) {
-                // 普通新建：任务已同步加入列表，先关窗，保存与远端创建继续后台执行
-                void pending.catch((error: any) => {
-                    new Notice(error?.message || this.t("taskView.addTaskFailed"));
-                });
-                return;
-            }
-            return pending.then(async (created) => {
-                await options.onCreated?.(created);
-                await this.renderTaskList();
-            }).catch((error: any) => {
-                new Notice(error?.message || this.t("taskView.addTaskFailed"));
-            });
-        }, {
+        openAddTaskModal({
+            app: this.app,
             plugin: this.plugin,
-            projects: projects.length > 0 ? projects : [{ id: projectId, name: projectName }],
-            defaultProjectId: projectId,
+            containerEl: this.containerEl,
+            t: (key, params) => this.t(key, params),
+            refresh: () => this.renderTaskList(),
+            projectName,
+            projectId,
+            target,
             defaultDate: defaultDate || this.getDefaultTaskCreationDate(),
-            triggerElement: target,
-            scopeElement: this.containerEl,
-            heading: options.heading
-        }).open();
+            heading: options.heading,
+            onCreated: options.onCreated
+        });
     }
 
     openTaskContextMenu(task: DidaTask, taskItem: HTMLElement, event: MouseEvent) {
@@ -6038,32 +6027,7 @@ export class TaskView extends ItemView {
 
     /** 只把日期选择结果写进任务对象（内存），返回原日期；单个与批量更新共用。 */
     private applyTaskScheduleValue(task: DidaTask, value: TaskScheduleValue | null): string | null {
-        const oldDate = task.dueDate || task.startDate || null;
-        if (!value || (!value.startDate && !value.dueDate)) {
-            task.startDate = null as any;
-            task.dueDate = null as any;
-            task.isAllDay = false;
-            task.repeatFlag = undefined;
-        } else {
-            const start = value.startDate ? new Date(value.startDate) : null;
-            const due = new Date(value.dueDate as Date);
-            if (value.isAllDay) {
-                if (start) start.setHours(0, 0, 0, 0);
-                due.setHours(0, 0, 0, 0);
-            } else if (!start || due.getTime() <= start.getTime()) {
-                // 单一日期只带一个时间点时，保留它；否则保证结束晚于开始。
-                if (!start) due.setHours(due.getHours(), due.getMinutes(), 0, 0);
-                else due.setTime(start.getTime() + 15 * 60 * 1000);
-            }
-            // 单一日期只写截止日期（startDate 留空），时间段写开始与结束。
-            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
-            task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = value.isAllDay;
-            task.repeatFlag = value.repeatFlag || undefined;
-        }
-
-        task.updatedAt = new Date().toISOString();
-        return oldDate;
+        return applyTaskScheduleValueToTask(this.plugin, task, value);
     }
 
     async updateTaskSchedule(index: number, value: TaskScheduleValue | null) {
@@ -6260,44 +6224,7 @@ export class TaskView extends ItemView {
     }
 
     async duplicateTaskFromMenu(index: number) {
-        const source = this.plugin.settings.tasks[index];
-        if (!source) return;
-        const now = new Date().toISOString();
-        const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const copy: DidaTask = {
-            ...source,
-            id: suffix(),
-            didaId: null,
-            status: 0,
-            completed: false,
-            completedTime: null,
-            createdAt: now,
-            updatedAt: now,
-            etag: null,
-            hasLink: false,
-            linkPath: undefined,
-            remoteDeleted: false,
-            syncPlacementPending: false,
-            syncPlacementError: undefined,
-            abandoned: false,
-            tags: Array.isArray(source.tags) ? [...source.tags] : [],
-            items: Array.isArray(source.items)
-                ? source.items.map((item) => ({ ...item, id: suffix() }))
-                : []
-        };
-        this.plugin.settings.tasks.push(copy);
-        // 副本立即出现在列表，不等本地保存与远端创建
-        this.renderTaskList();
-        await this.plugin.saveSettings();
-
-        if (this.plugin.settings.accessToken) {
-            try {
-                await this.plugin.createTaskInDidaList(copy);
-                await this.renderTaskList();
-            } catch (error: any) {
-                new Notice(error?.message || this.plugin.t("taskContextMenu.failed", { message: String(error) }));
-            }
-        }
+        await duplicateTaskFromHost(this.plugin, index, () => this.renderTaskList());
     }
 
     async updateNativeTaskDueDate(task: DidaTask, oldDueDate: string | null | undefined, newDueDate: string | null | undefined) {

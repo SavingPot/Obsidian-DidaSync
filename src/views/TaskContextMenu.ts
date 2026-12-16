@@ -1,4 +1,4 @@
-import { Notice, Platform } from "obsidian";
+import { App, Notice, Platform } from "obsidian";
 import { nextMonday, startOfDay } from "../dateUtils";
 import type { DidaTask } from "../types";
 import { INBOX_PROJECT_NAME } from "../types";
@@ -8,12 +8,51 @@ import { DatePickerModal } from "../modals/DatePickerModal";
 import { hasExplicitSchedule } from "../modals/datePickerSchedule";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { TaskParentPickerModal } from "../modals/TaskParentPickerModal";
-import { shiftTaskScheduleDates } from "../taskSchedule";
+import { shiftTaskScheduleDates, TaskScheduleValue } from "../taskSchedule";
 import { TaskTagMenu, collectExistingTags } from "./TaskTagMenu";
 import { TaskMenuBase, addProjectMenuItems } from "./TaskMenuBase";
-import type { TaskView } from "./TaskView";
+import type DidaSyncPlugin from "../main";
+import type { PomodoroController } from "./PomodoroController";
 
 type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "clear";
+
+/**
+ * 右键菜单的宿主能力：任务列表（TaskView）和笔记内嵌任务块（InlineTaskBlockChild）
+ * 都通过这个接口满足菜单需求，菜单本身不直接依赖 TaskView。
+ */
+export interface TaskContextMenuSelection {
+    isTaskSelectionActive(): boolean;
+    getSelectedTasksInRowOrder(): DidaTask[];
+    applyScheduleToSelectedTasks(resolveValue: (task: DidaTask) => TaskScheduleValue | null | undefined): Promise<void> | void;
+    applyPriorityToSelectedTasks(priority: number): Promise<void> | void;
+    moveSelectedTasksToProject(project: { id: string; name: string }): Promise<void> | void;
+    setSelectedTasksSchedule(anchor: HTMLElement): void;
+    deleteSelectedTasks(anchorRect?: DOMRect | null): DeleteConfirmModal | null;
+    toggleSelectedTasksCompletion(): Promise<void> | void;
+    exitTaskSelection(): void;
+}
+
+export interface TaskContextMenuHost {
+    app: App;
+    plugin: DidaSyncPlugin;
+    containerEl: HTMLElement;
+    pomodoro: PomodoroController;
+    selection: TaskContextMenuSelection;
+    renderTaskList(): void;
+    resolveTaskOriginalIndex(task: { id?: string; didaId?: string | null; originalIndex?: number }): number;
+    findTaskRowElement(task: DidaTask): HTMLElement | null;
+    updateTaskSchedule(index: number, value: TaskScheduleValue | null): Promise<void>;
+    setTaskPriority(index: number, priority: number): Promise<void>;
+    showAddTaskModal(
+        projectName?: string,
+        projectId?: string,
+        target?: HTMLElement | null,
+        defaultDate?: Date,
+        options?: { heading?: string; onCreated?: (task: DidaTask) => void | Promise<void> }
+    ): void;
+    duplicateTaskFromMenu(index: number): Promise<void>;
+    deleteTask(index: number): Promise<void>;
+}
 
 /**
  * 任务列表右键浮层菜单。
@@ -23,7 +62,7 @@ type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "c
  */
 export class TaskContextMenu extends TaskMenuBase {
     constructor(
-        private view: TaskView,
+        private view: TaskContextMenuHost,
         private task: DidaTask,
         private taskItem: HTMLElement,
         private onClosed?: () => void

@@ -17,6 +17,7 @@ import { applyTaskPriorityClass, renderTaskTitleContent } from '../taskCardRende
 import { createTaskCheckbox, renderTaskTitleElement } from '../taskPresenter';
 import { KeyedNodeEntry, reconcileKeyedChildren } from '../domReconciler';
 import { formatTaskCalendarDateLabel, getTaskCheckItemsProgress, getTaskParentLabel, getTaskPathLabel, getTaskRowDateState, isTaskAllDay } from '../taskViewModel';
+import { updateTaskPriorityFromHost, updateTaskScheduleFromHost } from '../taskHostActions';
 
 export class TimelineViewModal {
     app: App;
@@ -810,16 +811,7 @@ export class TimelineViewModal {
     private async setTimelineTaskPriority(task: DidaTask, priority: number) {
         const index = this.plugin.settings.tasks.findIndex(t => t.didaId === task.didaId || t.id === task.id);
         if (index === -1) return;
-        const target = this.plugin.settings.tasks[index];
-        target.priority = priority;
-        target.updatedAt = new Date().toISOString();
-        // saveSettings 同步 TaskStore 并通知各展示面按 key 增量刷新，保存/远端同步在后台继续
-        await this.plugin.saveSettings();
-        if (this.plugin.settings.accessToken && target.didaId) {
-            setTimeout(async () => {
-                try { await this.plugin.updateTaskInDidaList(target); } catch (e) { }
-            }, 0);
-        }
+        await updateTaskPriorityFromHost(this.plugin, index, priority);
     }
 
     async updateTimelineTaskSchedule(index: number, value: TaskScheduleValue | null) {
@@ -828,34 +820,6 @@ export class TimelineViewModal {
             await taskView.updateTaskSchedule(index, value);
             return;
         }
-        const task = this.plugin.settings.tasks[index];
-        if (!task) return;
-        if (!value || (!value.startDate && !value.dueDate)) {
-            task.startDate = null as any;
-            task.dueDate = null as any;
-            task.isAllDay = false;
-            task.repeatFlag = undefined;
-        } else {
-            const start = value.startDate ? new Date(value.startDate) : null;
-            const due = new Date(value.dueDate as Date);
-            if (value.isAllDay) {
-                if (start) start.setHours(0, 0, 0, 0);
-                due.setHours(0, 0, 0, 0);
-            } else if (start && due.getTime() <= start.getTime()) {
-                due.setTime(start.getTime() + 15 * 60 * 1000);
-            }
-            task.startDate = start ? this.plugin.formatDidaDateTime(start) : null as any;
-            task.dueDate = this.plugin.formatDidaDateTime(due);
-            task.isAllDay = value.isAllDay;
-            task.repeatFlag = value.repeatFlag || undefined;
-        }
-        task.updatedAt = new Date().toISOString();
-        // saveSettings 同步 TaskStore 并通知各展示面按 key 增量刷新，保存/远端同步在后台继续
-        await this.plugin.saveSettings();
-        if (this.plugin.settings.accessToken && task.didaId) {
-            setTimeout(async () => {
-                try { await this.plugin.updateTaskInDidaList(task); } catch (e) { }
-            }, 0);
-        }
+        await updateTaskScheduleFromHost(this.plugin, index, value);
     }
 }

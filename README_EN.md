@@ -63,7 +63,7 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 | 🧭 **Four-quadrant View** | Split tasks by priority into important / urgent quadrants, with the same quick date filter as the task list; drag a task to another quadrant to change its priority. |
 | 🌲 **Task Structure Management** | Organize tasks with nested subtasks, drag reordering, drag-to-parent nesting, and cross-project moves. |
 | ✅ **Completed Task Review** | View completed tasks by time range to support reviews, reporting, and summaries. |
-| 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, and jump back from note links to the related task. |
+| 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, embed a live task list with a `didasync` code block, and jump back from note links to the related task. |
 | 🤖 **MCP / AI Integration** | Optionally expose a local MCP service so AI tools can read, create, update, and schedule tasks. |
 
 > **About tag colors**: The Dida365 / TickTick open API now returns tag colors (`GET /open/v1/tag`). DidaSync caches them by tag name during sync and prefers the real colors; tags without a color (stale cache or created locally) fall back to a stable color derived from the tag name for visual distinction. Nothing is written back to your account.

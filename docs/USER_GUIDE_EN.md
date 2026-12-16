@@ -22,6 +22,25 @@ When **Create subtasks from indentation** is enabled, indented checkboxes become
 
 Run **Sync tasks to note** and choose a day, week, month, year, or custom range. Select the project scope and destination folder. DidaSync writes a Markdown summary using the configured block and path patterns.
 
+### Embed a live task list in a note
+
+Add a `didasync` code block to render an interactive task list inside the note itself:
+
+````md
+```didasync
+{"range":"today","projects":["Work"]}
+```
+````
+
+- `range`: `today` / `tomorrow` / `next3days` / `next7days` / `overdue` / `all`, a single day (`2026-01-31`) or a span (`2026-01-01 ~ 2026-01-31`). Defaults to `today`.
+- `projects`: optional list of project names, project ids, or `id:<projectId>`.
+- `title`: optional custom heading. When omitted, the heading follows `range` automatically (Today's tasks / Tomorrow's tasks / …); use the `{range}` placeholder to mix in the range text, e.g. `"{range} tasks"`.
+
+**Empty block = full view**: leaving the `didasync` block empty mounts the *same implementation* as the sidebar (create bar, date filter, search, list / calendar / time block / note views, drag, multi-select, context menu), embedded in the note at 60% of the viewport height. A non-empty block renders the compact filtered list instead.
+
+Checkboxes complete tasks in place, and clicking a title opens the task details panel (title, description, check items, priority, dates, project). Right-click a row (long-press on mobile) to open the same menu as the task list: quick dates, priority, move to project, add subtask, link parent, tags, duplicate, abandon, delete, and start focus. Reading view renders it directly; in Live Preview the block renders when the cursor is outside it. The **Insert inline DidaSync task block** command inserts the template.
+
+
 ## Sync Dida notes
 
 Enable **Dida note sync**, select projects, and choose a destination folder. Run **Sync Dida notes to Obsidian**. Each remote NOTE is stored as a Markdown file that can be edited locally and synchronized again.

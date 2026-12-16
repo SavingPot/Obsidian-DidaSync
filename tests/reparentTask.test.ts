@@ -6,6 +6,7 @@ const originalLoad = (Module as any)._load;
     if (request === "obsidian") {
         return {
             ItemView: class ItemView { },
+            MarkdownRenderChild: class MarkdownRenderChild { },
             Modal: class Modal { },
             SuggestModal: class SuggestModal { },
             Notice: class Notice { constructor(_message: string) { } },

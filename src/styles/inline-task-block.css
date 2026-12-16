@@ -1,0 +1,256 @@
+/* ── 笔记内嵌任务块（```didasync） ─────────────────────────────────────────── */
+.dida-inline-task-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dida-space-4);
+    margin: var(--dida-space-8) 0;
+    padding: var(--dida-space-8) var(--dida-space-8);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    background: var(--background-secondary);
+}
+
+.dida-inline-task-header {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-6);
+    padding: 0 var(--dida-space-4);
+    font-size: var(--font-ui-small);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.dida-inline-task-header-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dida-space-4);
+    min-width: 0;
+}
+
+.dida-inline-task-header-title svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+}
+
+.dida-inline-task-count {
+    font-weight: 500;
+    color: var(--text-faint);
+}
+
+.dida-inline-task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.dida-inline-task-list.is-empty {
+    display: none;
+}
+
+.dida-inline-task-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dida-space-8);
+    padding: var(--dida-space-4) var(--dida-space-6);
+    padding-left: calc(var(--dida-space-6) + var(--dida-inline-task-depth, 0) * 16px);
+    border-radius: var(--dida-radius-md);
+    /* 内嵌块的行没有 HTML5 拖动（侧边栏靠 draggable 天然压住选字），
+       所以显式禁止选字：拖动/长按只用来点按或打开菜单，不会把标题选中变蓝。 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dida-inline-task-item:hover {
+    background: var(--background-modifier-hover);
+}
+
+/* 标题节点单独再声明一次，个别 WebView 不看父级的 user-select。 */
+.dida-inline-task-item .dida-inline-task-title {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.dida-inline-task-block .dida-inline-task-item input[type="checkbox"] {
+    margin: 3px 0 0;
+    flex: 0 0 auto;
+    width: var(--checkbox-size);
+    height: var(--checkbox-size);
+    border-radius: var(--dida-radius-round);
+    transform: scale(0.8);
+    border-width: 2px;
+    border-style: solid;
+}
+
+/* 与任务列表同口径：2px 边框下勾盒按内盒居中，否则勾整体右下偏 1px（AGENTS.md §4 第 27 条）。 */
+.dida-inline-task-item input[type="checkbox"]:checked::after {
+    top: calc((100% - var(--checkbox-size)) / 2);
+    inset-inline-start: calc((100% - var(--checkbox-size)) / 2);
+}
+
+.dida-inline-task-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.dida-inline-task-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--dida-space-6);
+    min-width: 0;
+}
+
+.dida-inline-task-title {
+    color: var(--text-normal);
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.dida-inline-task-project,
+.dida-inline-task-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.dida-inline-task-date.is-overdue {
+    color: var(--text-error);
+}
+
+.dida-inline-task-date.is-today {
+    color: var(--text-accent);
+}
+
+.dida-inline-task-date-icon svg {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+}
+
+.dida-inline-task-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dida-space-4);
+}
+
+.dida-inline-task-empty {
+    display: none;
+    padding: 0 var(--dida-space-4);
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+}
+
+.dida-inline-task-empty.is-visible {
+    display: block;
+}
+
+.dida-inline-task-block-error {
+    font-size: var(--font-ui-small);
+    color: var(--text-error);
+    line-height: 1.5;
+}
+
+/* 标题节点复用共享的 .dida-task-title-clickable（自带 6px 内边距 / 14px 字号），
+   内嵌块里收紧成正文行高，避免每行过高。 */
+.dida-inline-task-title.dida-task-title-clickable {
+    padding: 0;
+    font-size: var(--font-ui-small);
+}
+
+/* 右键菜单 / 详情浮层指向的行：与任务列表的 is-task-active 同口径加深底色 */
+.dida-inline-task-item.is-task-active {
+    background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+}
+
+/* ── 空 didasync 块：挂载完整任务视图（与侧边栏同一个 TaskView） ────────────── */
+.dida-inline-task-block.is-full {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: 0;
+}
+
+.dida-inline-full-task-view {
+    height: 60vh;
+    min-height: 260px;
+    margin: var(--dida-space-8) 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-lg);
+    overflow: hidden;
+    background: var(--background-secondary);
+    /* 背景不要画到 1px 描边下面，否则圆角处会出现深浅不一的灰边 */
+    background-clip: padding-box;
+    /* 笔记的 .cm-content 是文本光标，嵌进来的视图会继承成 I 形；
+       这里恢复默认箭头，输入框 / 可编辑标题仍按各自 UA 规则显示文本光标。 */
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* 完整视图里的输入框、搜索框、时间块标题仍要能选字和显示 I 形光标 */
+.dida-inline-full-task-view input,
+.dida-inline-full-task-view textarea,
+.dida-inline-full-task-view [contenteditable="true"] {
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* Obsidian 自带的「编辑这个区块」按钮（.embed-actions）是一层绝对定位，会被
+   完整视图盖住，只露出一个黑色小角；完整视图本身已有交互，这里直接隐藏，
+   需要改源码时切换编辑器的源码模式即可。 */
+.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full) .embed-actions {
+    display: none;
+}
+
+.dida-inline-full-task-view > .workspace-leaf-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+/* 笔记里不需要 leaf 自带的标签页头部（导航 / 更多菜单），TaskView 自己有顶栏 */
+.dida-inline-full-task-view .view-header {
+    display: none;
+}
+
+.dida-inline-full-task-view .view-content {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* 笔记本身是 .workspace-leaf-content[data-type="markdown"]，Obsidian 会给它所有
+   后代 .view-content 设 overflow:hidden 和 padding:0（(0,3,0)），会盖掉插件
+   .dida-task-view 的 overflow-y:auto 与 16px 内边距：
+   - overflow 变成 hidden → 整块被裁、滚不动；
+   - padding 变成 0 → 标题栏的 -16px 负外边距把顶 / 左 / 右伸出容器被裁掉，
+     列表底部也没有留白，看起来就是「上下左右都被裁剪」。
+   这里按 .dida-task-view 的原定义还原（padding 16px 见 task-list.css）。 */
+.dida-inline-full-task-view .workspace-leaf-content .view-content.dida-task-view {
+    padding: 16px;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.dida-inline-full-task-view .dida-task-view {
+    height: 100%;
+    /* 列表滚到底不要把整篇笔记一起滚走 */
+    overscroll-behavior: contain;
+}
+
+/* 实时预览会给代码块套一层 1px box-shadow 外框（4px 圆角），完整视图自带 8px 圆角边框，
+   两层叠在一起就是「双边框 / 圆角对不上」。完整视图挂载时去掉代码块自带外框。 */
+.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full),
+.cm-embed-block.cm-lang-didasync:has(.dida-inline-task-block.is-full):hover {
+    box-shadow: none;
+}

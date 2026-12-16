@@ -4,6 +4,7 @@ export const STYLE_SOURCES = [
     "base.css",
     "task-common.css",
     "task-list.css",
+    "inline-task-block.css",
     "task-details.css",
     "calendar.css",
     "recent-tasks.css",
