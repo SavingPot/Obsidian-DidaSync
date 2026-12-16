@@ -264,6 +264,8 @@ export interface ColorFetchFailure {
     target: "projects" | "tags";
     endpoint: string;
     reason: string;
+    /** 清单颜色获取失败时，本地已知、颜色可能未能更新的清单名称。 */
+    projects?: string[];
 }
 
 export interface SyncResult {
@@ -414,6 +416,18 @@ export interface DidaFocusSettings {
     childTaskCollapsedStates: { [key: string]: boolean };
     projectOrder: string[]; // Array of project names/ids to store order
     defaultViewMode: "task" | "timeblock";
+    /** 上次任务视图所在的侧边栏（left/right）；仅用于「Reload without saving」后恢复。 */
+    taskViewDockSide?: "left" | "right" | null;
+    /** 上次关闭时任务视图是否仍在侧边栏打开。 */
+    taskViewRememberOpen?: boolean;
+    /** 侧边栏任务视图上次使用的视图模式（恢复用，独立于 defaultViewMode）。 */
+    taskViewLastMode?: "task" | "timeblock" | "note" | null;
+    /** 侧边栏任务视图上次使用的日历粒度（恢复用）。 */
+    taskViewLastCalendarMode?: "day" | "week" | "month" | "year" | null;
+    /** 侧边栏任务列表上次使用的日期筛选（null = 不限）。 */
+    taskViewLastDateFilter?: string | null;
+    /** 任务视图标题前是否显示滴答图标。 */
+    showTaskViewHeaderLogo?: boolean;
     defaultCalendarMode?: "day" | "week" | "month" | "year";
     defaultShowCompletedInCalendar?: boolean;
     /** 日历视图任务颜色显示方式：按重要度 / 按清单颜色 / 按标签颜色 */
@@ -522,6 +536,12 @@ export const DEFAULT_SETTINGS: DidaFocusSettings = {
     childTaskCollapsedStates: {},
     projectOrder: [],
     defaultViewMode: "task",
+    taskViewDockSide: null,
+    taskViewRememberOpen: false,
+    taskViewLastMode: null,
+    taskViewLastCalendarMode: null,
+    taskViewLastDateFilter: null,
+    showTaskViewHeaderLogo: true,
     defaultCalendarMode: "day",
     defaultShowCompletedInCalendar: false,
     calendarColorMode: "priority",

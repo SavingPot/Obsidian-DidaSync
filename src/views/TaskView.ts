@@ -69,6 +69,10 @@ export class TaskViewSurface extends Component {
     containerEl: HTMLElement;
     scrollHost: HTMLElement;
     private initialViewMode: string | null;
+    private rememberedViewMode: string | null;
+    private hideTitle: boolean;
+    private useDefaultViewMode: boolean;
+    private onViewStateChanged: ((viewMode: string, calendarMode: CalendarMode, dateFilter: string | null) => void) | null;
     private surfaceClosed = false;
     searchQuery: string;
     taskStatusFilter: "active" | "completed";
@@ -141,7 +145,18 @@ export class TaskViewSurface extends Component {
         plugin: DidaFocusPlugin,
         containerEl: HTMLElement,
         scrollHost: HTMLElement = containerEl,
-        options: { viewMode?: string | null } = {}
+        options: {
+            viewMode?: string | null;
+            hideTitle?: boolean;
+            /** 侧边栏恢复用：上次的视图模式、日历粒度和列表日期筛选（不传则用插件默认设置）。 */
+            rememberedViewMode?: string | null;
+            rememberedCalendarMode?: CalendarMode | null;
+            /** undefined = 没有记忆；null = 记忆为「不限」。 */
+            rememberedDateFilter?: string | null;
+            /** 只有笔记代码块等「新视图」才使用插件里的默认视图模式。 */
+            useDefaultViewMode?: boolean;
+            onViewStateChanged?: (viewMode: string, calendarMode: CalendarMode, dateFilter: string | null) => void;
+        } = {}
     ) {
         super();
         this.app = plugin.app;
@@ -149,6 +164,10 @@ export class TaskViewSurface extends Component {
         this.containerEl = containerEl;
         this.scrollHost = scrollHost;
         this.initialViewMode = options.viewMode ?? null;
+        this.rememberedViewMode = options.rememberedViewMode ?? null;
+        this.hideTitle = options.hideTitle === true;
+        this.useDefaultViewMode = options.useDefaultViewMode === true;
+        this.onViewStateChanged = options.onViewStateChanged ?? null;
         this.searchQuery = "";
         this.taskStatusFilter = "active";
         this.completedDateFilter = "last7";
@@ -188,17 +207,24 @@ export class TaskViewSurface extends Component {
             t: (key, params) => view.t(key, params),
             renderTaskList: () => view.renderTaskList()
         });
-        this.dateFilter = plugin.settings.defaultDateFilter
-            && (TASK_DATE_FILTER_TAB_VALUES as string[]).includes(plugin.settings.defaultDateFilter)
-            ? plugin.settings.defaultDateFilter
-            : null;
+        const isAllowedDateFilter = (value: string | null | undefined): value is string =>
+            typeof value === "string" && !!value && (TASK_DATE_FILTER_TAB_VALUES as string[]).includes(value);
+        this.dateFilter = options.rememberedDateFilter !== undefined
+            ? (isAllowedDateFilter(options.rememberedDateFilter) ? options.rememberedDateFilter : null)
+            : (isAllowedDateFilter(plugin.settings.defaultDateFilter) ? plugin.settings.defaultDateFilter : null);
         this.eventCleanupHandlers = [];
         this.selectedDate = null;
-        this.calendarMode = plugin.settings.defaultCalendarMode === "week"
-            || plugin.settings.defaultCalendarMode === "month"
-            || plugin.settings.defaultCalendarMode === "year"
-            ? plugin.settings.defaultCalendarMode
-            : "day";
+        const rememberedCalendarMode = options.rememberedCalendarMode;
+        this.calendarMode = rememberedCalendarMode === "week"
+            || rememberedCalendarMode === "month"
+            || rememberedCalendarMode === "year"
+            || rememberedCalendarMode === "day"
+            ? rememberedCalendarMode
+            : plugin.settings.defaultCalendarMode === "week"
+                || plugin.settings.defaultCalendarMode === "month"
+                || plugin.settings.defaultCalendarMode === "year"
+                ? plugin.settings.defaultCalendarMode
+                : "day";
         this.showCompletedInCalendar = plugin.settings.defaultShowCompletedInCalendar === true;
         this.calendarDisplayDate = new Date();
         this.calendarCompletedLoading = false;
@@ -464,7 +490,11 @@ export class TaskViewSurface extends Component {
         const container = this.scrollHost;
         container.empty();
         container.addClass("dida-task-view");
-        this.viewMode = this.initialViewMode || this.plugin.settings.defaultViewMode || "task";
+        if (this.hideTitle) container.addClass("dida-task-title-hidden");
+        this.viewMode = this.initialViewMode
+            || this.rememberedViewMode
+            || (this.useDefaultViewMode ? this.plugin.settings.defaultViewMode : null)
+            || "task";
         const handleVisibilityChange = () => this.pomodoro.handleVisibilityChange();
         document.addEventListener("visibilitychange", handleVisibilityChange);
         this.eventCleanupHandlers.push(() => document.removeEventListener("visibilitychange", handleVisibilityChange));
@@ -1565,8 +1595,11 @@ export class TaskViewSurface extends Component {
 
     private renderTaskHeader(container: HTMLElement): void {
         const header = container.createDiv("dida-task-header");
-        const headerTitle = header.createEl("h3");
-        setTextWithIcon(headerTitle, this.t("taskView.headerTitle"), "circle-check-big");
+        // 关闭后连同图标与「滴答清单 / TickTick」标题一起隐藏，只保留右侧按钮。
+        if (this.plugin.settings.showTaskViewHeaderLogo !== false) {
+            const headerTitle = header.createEl("h3");
+            setTextWithIcon(headerTitle, this.t("taskView.headerTitle"), "circle-check-big");
+        }
 
         const headerControls = header.createDiv("dida-task-header-controls");
 
@@ -1665,6 +1698,7 @@ export class TaskViewSurface extends Component {
             settings.showQuickDateFilters !== false,
             settings.showTimelineEntry !== false,
             settings.showPomodoroEntry !== false,
+            settings.showTaskViewHeaderLogo !== false,
             settings.taskComposerStyleDesktop || "",
             settings.taskComposerStyleMobile || "",
             this.getLanguage()
@@ -1728,6 +1762,8 @@ export class TaskViewSurface extends Component {
         this.selection.pruneTaskSelection();
         this.closeOrphanedTaskContextMenu();
         this.syncTaskActiveHighlight();
+        // 侧边栏视图据此记住当前模式、日历粒度与列表日期筛选（主编辑区不传回调）。
+        this.onViewStateChanged?.(this.viewMode, this.calendarMode, this.dateFilter);
     }
 
     /** 日历/时间块结构签名：只包含会影响外壳结构的视图状态，不含任务数据。 */
@@ -6577,18 +6613,42 @@ export class TaskView extends ItemView {
         return null;
     }
 
+    /** 侧边栏中的标准任务视图才参与模式记忆（独立时间块视图与主编辑区视图不参与）。 */
+    private isDockedInSidebar(): boolean {
+        try {
+            const root: any = (this.leaf as any)?.getRoot?.() ?? (this as any).getRoot?.();
+            const workspace: any = this.app.workspace;
+            return !!root && (root === workspace.leftSplit || root === workspace.rightSplit);
+        } catch (e) {
+            return false;
+        }
+    }
+
     async onOpen() {
         const scrollHost = this.containerEl.children[1] as HTMLElement;
+        const isStandardTaskView = this.getViewType() === TASK_VIEW_TYPE;
+        const rememberState = isStandardTaskView && this.isDockedInSidebar();
         this.surface = new TaskViewSurface(this.plugin, scrollHost, scrollHost, {
-            viewMode: this.getInitialViewMode()
+            viewMode: this.getInitialViewMode(),
+            rememberedViewMode: rememberState ? this.plugin.settings.taskViewLastMode ?? null : null,
+            rememberedCalendarMode: rememberState ? this.plugin.settings.taskViewLastCalendarMode ?? null : null,
+            rememberedDateFilter: rememberState ? this.plugin.settings.taskViewLastDateFilter : undefined,
+            // 动态判断侧边栏归属：视图从侧边栏拖到主编辑区后不再写入记忆。
+            onViewStateChanged: isStandardTaskView
+                ? (viewMode, calendarMode, dateFilter) => {
+                    if (this.isDockedInSidebar()) this.plugin.rememberTaskViewState(viewMode, calendarMode, dateFilter);
+                }
+                : undefined
         });
         await this.surface.open();
+        this.plugin.onTaskViewOpened(this);
     }
 
     async onClose() {
         const surface = this.surface;
         this.surface = null;
         await surface?.close();
+        this.plugin.onTaskViewClosed(this);
     }
 
     get pomodoro(): PomodoroController {

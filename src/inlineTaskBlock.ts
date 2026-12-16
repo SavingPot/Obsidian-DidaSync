@@ -19,15 +19,22 @@ export type InlineTaskBlockRange =
     | { kind: "filter"; filter: TaskDateFilterValue }
     | { kind: "span"; startDate: string; endDate: string };
 
+/** 内嵌完整视图可指定的初始视图（与 TaskView 的 viewMode 对齐）。 */
+export type InlineTaskBlockViewMode = "task" | "timeblock" | "note";
+
 export interface InlineTaskBlockConfig {
     range: InlineTaskBlockRange;
     /** 清单名、清单 id，或 `name:` / `id:` 前缀写法；空数组表示不限清单。 */
     projects: string[];
     /** 自定义标题；为空时用范围标签。 */
     title: string;
+    /** 指定完整视图的初始模式；null 表示未指定（空块使用插件默认视图）。 */
+    view?: InlineTaskBlockViewMode | null;
+    /** 隐藏标题（完整视图隐藏 TaskView 顶栏标题；紧凑视图隐藏块标题行）。 */
+    hideTitle?: boolean;
 }
 
-export type InlineTaskBlockError = "invalidJson" | "invalidRange";
+export type InlineTaskBlockError = "invalidJson" | "invalidRange" | "invalidView";
 
 export interface InlineTaskBlockParseResult {
     config: InlineTaskBlockConfig;
@@ -98,12 +105,34 @@ export function parseInlineTaskBlockConfig(source: string | null | undefined): I
             .filter(Boolean)
         : [];
     const title = typeof raw.title === "string" ? raw.title.trim() : "";
+    const view = parseInlineTaskBlockView(raw.view);
+    if (raw.view !== undefined && view === undefined) {
+        return { config: fallback, error: "invalidView" };
+    }
+    const hideTitle = raw.hideTitle === true;
 
-    return { config: { range, projects, title } };
+    return { config: { range, projects, title, view: view ?? null, hideTitle } };
 }
 
 export function createDefaultInlineTaskBlockConfig(): InlineTaskBlockConfig {
-    return { range: { kind: "filter", filter: DEFAULT_INLINE_TASK_BLOCK_RANGE }, projects: [], title: "" };
+    return {
+        range: { kind: "filter", filter: DEFAULT_INLINE_TASK_BLOCK_RANGE },
+        projects: [],
+        title: "",
+        view: null,
+        hideTitle: false
+    };
+}
+
+/** 允许 list/calendar 这类口语化别名；返回 undefined 表示非法。 */
+function parseInlineTaskBlockView(value: unknown): InlineTaskBlockViewMode | null | undefined {
+    if (value === undefined || value === null || value === "") return null;
+    if (typeof value !== "string") return undefined;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "task" || normalized === "list") return "task";
+    if (normalized === "timeblock" || normalized === "calendar" || normalized === "day") return "timeblock";
+    if (normalized === "note") return "note";
+    return undefined;
 }
 
 export function parseInlineTaskBlockRange(value: string | null | undefined): InlineTaskBlockRange | null {

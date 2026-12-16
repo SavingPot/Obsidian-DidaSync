@@ -616,17 +616,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--dida-space-6);
+    gap: var(--dida-space-8);
     width: 100%;
-    min-height: 36px;
-    padding-right: var(--dida-space-4);
+    min-height: 32px;
+    padding-right: var(--dida-space-2);
 }
 
 /* 左侧内容容器（复选框 + 标题） */
 .dida-task-left-content {
     display: flex;
     align-items: center;
-    gap: var(--dida-space-2);
+    gap: var(--dida-space-8);
     flex-grow: 1;
     min-width: 0;
 }
@@ -647,27 +647,34 @@
 }
 
 .dida-focus-status svg {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
+    opacity: 0.55;
 }
 
 .dida-focus-status.synced svg {
-    stroke: #0a7e01;
+    stroke: var(--text-faint);
 }
 
 .dida-focus-status.unsynced svg {
-    stroke: #da1b1b;
+    stroke: var(--text-error);
+    opacity: 0.85;
 }
 
 /* 添加项目分组样式 */
 .dida-project-header {
-    margin: 0;
-    padding: var(--dida-space-4) 0;
+    margin: var(--dida-space-4) 0 var(--dida-space-2);
+    padding: var(--dida-space-6) var(--dida-space-8);
     display: flex;
     align-items: center;
     justify-content: space-between;
     position: relative;
-    transition: background-color 0.2s ease;
+    border-radius: var(--dida-radius-md);
+    transition: background-color 0.15s ease;
+}
+
+.dida-project-header:hover {
+    background: var(--background-modifier-hover);
 }
 
 .dida-project-header:hover::before {
@@ -679,10 +686,10 @@
     align-items: center;
     gap: 5px;
     margin: 0;
-    padding-left: var(--dida-space-10);
-    color: var(--text-muted);
-    font-size: 14px;
-    font-weight: 500;
+    padding-left: var(--dida-space-12);
+    color: var(--text-normal);
+    font-size: 13px;
+    font-weight: 600;
     position: relative;
     transition: color 0.2s ease;
     flex-grow: 1;
@@ -706,10 +713,10 @@
     left: -7px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 10px;
-    transition: transform 0.2s ease;
-    color: var(--text-muted);
-    opacity: 0.5;
+    font-size: 8px;
+    transition: transform 0.15s ease;
+    color: var(--text-faint);
+    opacity: 0.85;
 }
 
 .dida-project-header.collapsed .dida-project-title::before {
@@ -1258,42 +1265,56 @@ color: var(--text-muted);
     margin-left: 4px;
 }
 
-/* 任务列表：项目清单上方的按时间快捷筛选标签 */
+/* 任务列表：按时间快捷筛选（分段控件，贴近 Dida / Obsidian 的原生观感） */
 .dida-quick-date-filter-tabs {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--dida-space-6);
-    padding: 0 0 var(--dida-space-8);
-    margin-bottom: var(--dida-space-4);
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 2px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px;
+    margin: 0 0 var(--dida-space-8);
+    border-radius: var(--dida-radius-lg);
+    background: color-mix(in srgb, var(--text-normal) 7%, transparent);
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 
-.dida-quick-date-filter-tab {
+.dida-quick-date-filter-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.dida-quick-date-filter-tabs .dida-quick-date-filter-tab {
     flex: 0 0 auto;
-    height: 24px;
+    height: 26px;
     padding: 0 var(--dida-space-10);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--dida-radius-pill);
-    background: var(--background-primary);
+    border: none;
+    border-radius: var(--dida-radius-md);
+    background: transparent;
+    box-shadow: none;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--font-ui-smaller);
+    font-weight: 500;
     line-height: 1;
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.dida-quick-date-filter-tab:hover {
+.dida-quick-date-filter-tabs .dida-quick-date-filter-tab:hover {
     color: var(--text-normal);
-    background: var(--background-modifier-hover);
+    background: color-mix(in srgb, var(--text-normal) 6%, transparent);
 }
 
-.dida-quick-date-filter-tab.is-active {
-    border-color: var(--dida-color-accent-blue);
-    background: var(--dida-color-accent-blue);
-    color: #fff;
+.dida-quick-date-filter-tabs .dida-quick-date-filter-tab.is-active {
+    color: var(--text-normal);
+    background: var(--background-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.10);
 }
 
 .dida-quick-date-filter-all {
-    margin-right: 6px;
+    margin-right: 0;
 }
 
 /* 任务视图：搜索框与“查看已完成任务”按钮同一行，放在按日期筛选标签下方 */
@@ -1842,6 +1863,7 @@ color: var(--text-muted);
     background: transparent;
     border-radius: var(--dida-radius-lg);
     transition: background-color 0.15s ease;
+    padding: 2px 6px;
 
     position: relative;
 
@@ -2000,4 +2022,16 @@ margin-right: auto 把图标组推到最右，现在改由取消按钮承担这�
         font-size: 11px;
     }
 
+}
+
+
+/* 任务列表行：重复/时间提示与标题、标签左对齐 */
+.dida-task-view .dida-task-list .dida-task-repeat-rule {
+    margin-left: 32px;
+    margin-bottom: 2px;
+}
+
+/* 完整视图隐藏顶栏标题（仍保留右侧操作按钮） */
+.dida-task-view.dida-task-title-hidden .dida-task-header h3 {
+    display: none;
 }

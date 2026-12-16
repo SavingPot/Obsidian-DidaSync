@@ -241,3 +241,8 @@
 .dida-inline-full-task-view .dida-inline-task-view-embed.dida-task-view {
     --dida-task-surface: var(--background-secondary);
 }
+
+/* 紧凑块 / 完整视图的标题隐藏选项 */
+.dida-inline-task-header.is-hidden {
+    display: none;
+}
