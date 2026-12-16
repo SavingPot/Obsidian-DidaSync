@@ -233,3 +233,11 @@
 .cm-embed-block.cm-lang-didafocus:has(.dida-inline-task-block.is-full):hover {
     box-shadow: none;
 }
+
+/* 内嵌的 TaskViewSurface 不在侧边栏，但 .workspace-split.mod-root 会把
+   --dida-task-surface 覆写成主区域白色；而内嵌卡片本身是 background-secondary。
+   创建任务条的 6px 遮挡阴影、标题栏都用这个变量，于是会在灰色卡片上露出白条。
+   让 surface 跟内嵌卡片保持一致，遮罩自然消失（输入框本身仍是白底）。 */
+.dida-inline-full-task-view .dida-inline-task-view-embed.dida-task-view {
+    --dida-task-surface: var(--background-secondary);
+}
