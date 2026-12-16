@@ -1,5 +1,7 @@
 # 变更记录
 
+- 2026-12-16：发布 **2.2.0**。项目全量更名为 DidaFocus（插件 id `didafocus`、代码块/`> [!didafocus]`/frontmatter、事件 `dida-focus:*`、MCP 名均改变，属 breaking change）；新增笔记内嵌 `didafocus` 任务视图（空块挂载完整 TaskView）、旧版 DidaSync 残留检测/迁移与重载弹窗、设置页分组折叠；任务写入笔记改为「标题 + 隐藏 config 注释」新格式，旧的内联 JSON 块不再支持；抽出 TaskViewSurface 供侧栏与笔记共用。
+- 2026-12-16：修复内嵌视图 `--dida-task-surface` 与卡片背景不一致导致创建任务条下方遮挡阴影变白；创建任务条分隔线略加深后再调淡。
 - 2026-12-16：授权许可由 MIT 改为 GPL-3.0-only（`LICENSE` 换成 GPLv3 全文并补项目版权声明，`package.json` / `package-lock.json` 的 `license` 字段与中英文 README 同步）。
 - 2026-12-13：重写 §6 为分支 / 提交 / 合并 / PR 工作流（开工先建分支、相关 bug 同分支修、合并与 PR 的可执行步骤），并新增本节。
 - 2026-12-13：§5 增加汇报格式要求：验证与部署在回复末尾一两句带过，不单独成段。
