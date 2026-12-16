@@ -85,6 +85,23 @@ export class SyncFailureModal extends Modal {
             ? this.plugin.t("modal.colorFetchFailure.projects")
             : this.plugin.t("modal.colorFetchFailure.tags");
         item.createEl("div", { text: label, cls: "dida-focus-failure-title" });
+        if (failure.target === "projects") {
+            const projects = (failure.projects || []).map(name => (name || "").trim()).filter(Boolean);
+            const separator = this.plugin.getUiLanguage() === "zh" ? "、" : ", ";
+            const maxShown = 8;
+            const shown = projects.slice(0, maxShown).join(separator);
+            const more = projects.length > maxShown
+                ? this.plugin.t("modal.colorFetchFailure.moreProjects", { count: projects.length - maxShown })
+                : "";
+            item.createEl("div", {
+                text: this.plugin.t("modal.colorFetchFailure.affectedProjects", {
+                    projects: projects.length > 0
+                        ? `${shown}${more}`
+                        : this.plugin.t("modal.colorFetchFailure.allProjects")
+                }),
+                cls: "dida-focus-failure-meta"
+            });
+        }
         item.createEl("div", {
             text: this.plugin.t("modal.colorFetchFailure.endpoint", { endpoint: failure.endpoint }),
             cls: "dida-focus-failure-meta"

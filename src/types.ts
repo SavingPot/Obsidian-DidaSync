@@ -264,6 +264,8 @@ export interface ColorFetchFailure {
     target: "projects" | "tags";
     endpoint: string;
     reason: string;
+    /** 清单颜色获取失败时，本地已知、颜色可能未能更新的清单名称。 */
+    projects?: string[];
 }
 
 export interface SyncResult {

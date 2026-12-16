@@ -214,6 +214,24 @@ export class TaskSyncService {
         });
     }
 
+    /** 颜色接口失败时用于展示「受影响清单」：取本地已知的远端任务清单名称。 */
+    private collectKnownProjectNames(projectMap: Map<string, any>): string[] {
+        const names: string[] = [];
+        const seen = new Set<string>();
+        projectMap.forEach((project, projectId) => {
+            if (!project) return;
+            if (this.isInboxProjectId(projectId)) return;
+            if (typeof this.plugin.isNoteProjectLike === "function" && this.plugin.isNoteProjectLike(project)) return;
+            const name = typeof project.name === "string" ? project.name.trim() : "";
+            if (!name) return;
+            const key = name.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            names.push(name);
+        });
+        return names;
+    }
+
     private clearPendingOperationsForNoteItems() {
         if (!Array.isArray(this.plugin.settings.pendingSyncOperations)) return 0;
         const before = this.plugin.settings.pendingSyncOperations.length;
@@ -717,9 +735,23 @@ export class TaskSyncService {
         }
     }
 
-    private addColorFetchFailure(result: SyncResult, target: ColorFetchFailure["target"], endpoint: string, reason: string): void {
+    private addColorFetchFailure(
+        result: SyncResult,
+        target: ColorFetchFailure["target"],
+        endpoint: string,
+        reason: string,
+        projects?: string[]
+    ): void {
         const normalizedReason = (reason || "").trim() || this.plugin.t("error.snapshotFetchFailed");
-        result.colorFetchFailures = [...(result.colorFetchFailures || []), { target, endpoint, reason: normalizedReason }];
+        const affectedProjects = Array.from(new Set(
+            (projects || []).map(name => (name || "").trim()).filter(Boolean)
+        ));
+        result.colorFetchFailures = [...(result.colorFetchFailures || []), {
+            target,
+            endpoint,
+            reason: normalizedReason,
+            ...(affectedProjects.length > 0 ? { projects: affectedProjects } : {})
+        }];
     }
 
     /** 读取清单 / 标签列表接口；非 2xx 或非法 JSON 都把具体状态与响应内容作为原因返回。 */
@@ -847,7 +879,13 @@ export class TaskSyncService {
             // 后面的收集箱颜色补抓只会向这个 map 里追加或更新，不会触发全量目录重建丢数据。
             this.seedProjectMapFromCachedProjects(projectMap);
             result.failedScopes.push("projects");
-            this.addColorFetchFailure(result, "projects", "/project", projectFailureReason);
+            this.addColorFetchFailure(
+                result,
+                "projects",
+                "/project",
+                projectFailureReason,
+                this.collectKnownProjectNames(projectMap)
+            );
         }
         state.projectListSucceeded = projectListSucceeded;
         return projectListSucceeded;
