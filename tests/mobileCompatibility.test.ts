@@ -21,6 +21,7 @@ const obsidianMock = {
     App: BaseView,
     Editor: BaseView,
     ItemView: BaseView,
+    MarkdownRenderChild: BaseView,
     Menu: BaseView,
     Modal: BaseView,
     Notice: BaseView,

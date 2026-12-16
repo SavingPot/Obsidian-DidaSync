@@ -40,6 +40,8 @@ import { findTagHueInCatalog } from './tagColor';
 import { DidaTimeBlockView, TIME_BLOCK_VIEW_TYPE } from './views/DidaTimeBlockView';
 import { TaskActionMenu } from './views/TaskActionMenu';
 import { TASK_VIEW_TYPE, TaskView } from './views/TaskView';
+import { InlineTaskBlockChild } from './views/InlineTaskBlockView';
+import { buildInlineTaskBlockSnippet, INLINE_TASK_BLOCK_LANGUAGE } from './inlineTaskBlock';
 import { TaskStore } from './taskStore';
 import { LAYER_Z, layerManager } from './layerManager';
 
@@ -316,6 +318,11 @@ export default class DidaSyncPlugin extends Plugin {
         this.settingTab = new DidaSyncSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
 
+        // 笔记正文里的 ```didasync 块：渲染成可交互任务列表（阅读视图与实时预览共用）。
+        this.registerMarkdownCodeBlockProcessor(INLINE_TASK_BLOCK_LANGUAGE, (source, el, ctx) => {
+            ctx.addChild(new InlineTaskBlockChild(el, source, this));
+        });
+
         this.registerView(TASK_VIEW_TYPE, (leaf) => new TaskView(leaf, this));
         this.registerView(TIME_BLOCK_VIEW_TYPE, (leaf) => new DidaTimeBlockView(leaf, this));
 
@@ -395,6 +402,18 @@ export default class DidaSyncPlugin extends Plugin {
             editorCallback: (editor: Editor) => {
                 const cursor = editor.getCursor();
                 this.showTaskSuggestions(editor, cursor);
+            }
+        });
+
+        this.addCommand({
+            id: 'insert-inline-task-block',
+            name: this.t('cmd.insertInlineTaskBlock'),
+            editorCallback: (editor: Editor) => {
+                const cursor = editor.getCursor();
+                const snippet = buildInlineTaskBlockSnippet();
+                editor.replaceRange(snippet, cursor);
+                const lines = snippet.split("\n");
+                editor.setCursor({ line: cursor.line + lines.length - 1, ch: lines[lines.length - 1].length });
             }
         });
 

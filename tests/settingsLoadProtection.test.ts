@@ -23,6 +23,7 @@ const originalLoad = (Module as any)._load;
         class Modal { }
         class SuggestModal { }
         class ItemView { }
+        class MarkdownRenderChild { }
         class PluginSettingTab { }
         class Setting {
             setName() { return this; }
@@ -45,6 +46,7 @@ const originalLoad = (Module as any)._load;
             Modal,
             SuggestModal,
             ItemView,
+            MarkdownRenderChild,
             PluginSettingTab,
             Setting,
             TFile,
