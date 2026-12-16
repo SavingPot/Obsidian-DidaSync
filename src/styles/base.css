@@ -27,7 +27,7 @@
     background-color: var(--background-modifier-hover);
 }
 
-@keyframes dida-sync-spin {
+@keyframes dida-focus-spin {
     from {
         transform: rotate(0deg);
     }
@@ -96,7 +96,7 @@ body {
     --dida-popup-backdrop-color: rgba(0, 0, 0, 0.4);
 }
 
-/* ---- 浮层管理器（src/layerManager.ts）：有 DidaSync 自定义浮层打开时，
+/* ---- 浮层管理器（src/layerManager.ts）：有 DidaFocus 自定义浮层打开时，
 统一按栈顶 z-index（body 上的 --dida-layer-top-z）提权 Obsidian 宿主层，
 替代原先按 class 拆开的多条 body:has(...) 规则：
 - tooltip 永远在最高浮层之上（top + 1000 高于最高的重复设置层 10001）；

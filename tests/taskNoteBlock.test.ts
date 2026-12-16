@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import {
-    DIDASYNC_BLOCK_END_MARKER,
-    DIDASYNC_BLOCK_START_MARKER,
-    insertDidaSyncBlock,
-    parseDidaSyncBlocks,
-    parseDidaSyncBlockConfig,
-    replaceDidaSyncBlockContent,
-    replaceDidaSyncBlockDeclaration,
-    serializeDidaSyncBlockConfig
+    DIDAFOCUS_BLOCK_END_MARKER,
+    DIDAFOCUS_BLOCK_START_MARKER,
+    insertDidaFocusBlock,
+    parseDidaFocusBlocks,
+    parseDidaFocusBlockConfig,
+    replaceDidaFocusBlockContent,
+    replaceDidaFocusBlockDeclaration,
+    serializeDidaFocusBlockConfig
 } from "../src/taskNoteBlock";
 
 {
-    const parsed = parseDidaSyncBlockConfig('{"range":"2026-01-01~2026-12-31","projects":["project1","id:abc"]}');
+    const parsed = parseDidaFocusBlockConfig('{"range":"2026-01-01~2026-12-31","projects":["project1","id:abc"]}');
     assert.equal(parsed.error, undefined);
     assert.deepEqual(parsed.range, {
         type: "custom",
@@ -23,7 +23,7 @@ import {
 }
 
 {
-    const parsed = parseDidaSyncBlockConfig('{"range":"2026-06-17"}');
+    const parsed = parseDidaFocusBlockConfig('{"range":"2026-06-17"}');
     assert.equal(parsed.error, undefined);
     assert.deepEqual(parsed.range, {
         type: "day",
@@ -33,7 +33,7 @@ import {
 }
 
 {
-    const parsed = parseDidaSyncBlockConfig('{"range":"2026-12-31~2026-01-01"}');
+    const parsed = parseDidaFocusBlockConfig('{"range":"2026-12-31~2026-01-01"}');
     assert.equal(parsed.error, undefined);
     assert.deepEqual(parsed.range, {
         type: "custom",
@@ -43,22 +43,22 @@ import {
 }
 
 {
-    const parsed = parseDidaSyncBlockConfig("{bad json");
-    assert.equal(parsed.error, "Invalid didasync JSON");
+    const parsed = parseDidaFocusBlockConfig("{bad json");
+    assert.equal(parsed.error, "Invalid didafocus JSON");
 }
 
 {
-    const parsed = parseDidaSyncBlockConfig('{"range":"2026-99-99"}');
-    assert.equal(parsed.error, "Invalid didasync range");
+    const parsed = parseDidaFocusBlockConfig('{"range":"2026-99-99"}');
+    assert.equal(parsed.error, "Invalid didafocus range");
 }
 
 {
     assert.equal(
-        serializeDidaSyncBlockConfig({ range: "2026-06-17", projects: [] }),
+        serializeDidaFocusBlockConfig({ range: "2026-06-17", projects: [] }),
         '{"range":"2026-06-17"}'
     );
     assert.equal(
-        serializeDidaSyncBlockConfig({ range: "2026-01-01~2026-12-31", projects: ["project1", "id:abc"] }),
+        serializeDidaFocusBlockConfig({ range: "2026-01-01~2026-12-31", projects: ["project1", "id:abc"] }),
         '{"range":"2026-01-01~2026-12-31","projects":["project1","id:abc"]}'
     );
 }
@@ -66,160 +66,177 @@ import {
 {
     const lines = [
         "# Project",
-        '> [!didasync] {"range":"2026-01-01~2026-12-31","projects":["project1"]}',
-        "> old handwritten line",
-        "",
-        '> [!didasync] {"range":"2026-06-17"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+        "> [!didafocus] 本周任务",
+        '> <!-- didafocus:config {"range":"2026-06-17","projects":["project1"]} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] old task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`,
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`,
         "> trailing line"
     ];
 
-    const blocks = parseDidaSyncBlocks(lines);
-    assert.equal(blocks.length, 2);
-    assert.equal(blocks[0].lineIndex, 1);
-    assert.equal(blocks[0].isCallout, true);
-    assert.equal(blocks[0].insertIndex, 2);
-    assert.equal(blocks[1].lineIndex, 4);
-    assert.equal(blocks[1].startMarkerIndex, 5);
-    assert.equal(blocks[1].endMarkerIndex, 7);
+    const blocks = parseDidaFocusBlocks(lines);
+    assert.equal(blocks.length, 1);
+    const [block] = blocks;
+    assert.equal(block.lineIndex, 1);
+    assert.equal(block.configLineIndex, 2);
+    assert.equal(block.title, "本周任务");
+    assert.equal(block.isCallout, true);
+    assert.equal(block.startMarkerIndex, 3);
+    assert.equal(block.endMarkerIndex, 5);
+    assert.equal(block.insertIndex, 3);
 
-    const replaced = replaceDidaSyncBlockContent(lines, blocks[1], ["> - [ ] new task"]);
-    assert.deepEqual(replaced.slice(4, 9), [
-        '> [!didasync] {"range":"2026-06-17"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+    const replaced = replaceDidaFocusBlockContent(lines, block, ["> - [ ] new task"]);
+    assert.deepEqual(replaced.slice(1, 7), [
+        "> [!didafocus] 本周任务",
+        '> <!-- didafocus:config {"range":"2026-06-17","projects":["project1"]} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] new task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`,
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`,
         "> trailing line"
     ]);
 }
 
 {
     const lines = [
-        "> [!todo]",
-        '> [!todo] {"range":"2026-06-17"}',
-        "> old task",
-        '> [!didasync] {"range":"2026-06-18"}'
+        "> [!todo] 2026-06-17",
+        '> <!-- didafocus:config {"range":"2026-06-17"} -->',
+        "> trailing line",
+        "> [!didafocus] 2026-06-18",
+        '> <!-- didafocus:config {"range":"2026-06-18"} -->'
     ];
-    const blocks = parseDidaSyncBlocks(lines, "> [!todo]");
+    const blocks = parseDidaFocusBlocks(lines, "> [!todo]");
     assert.equal(blocks.length, 2);
-    assert.equal(blocks[0].lineIndex, 1);
-    assert.equal(blocks[0].isCallout, true);
     assert.equal(blocks[0].range.startDate, "2026-06-17");
-    assert.equal(blocks[1].lineIndex, 3);
     assert.equal(blocks[1].range.startDate, "2026-06-18");
 }
 
 {
     const lines = [
-        '## Tasks {"range":"2026-06-17"}',
-        "<!-- didasync:start -->",
+        "## Tasks 本周",
+        '<!-- didafocus:config {"range":"2026-06-17"} -->',
+        DIDAFOCUS_BLOCK_START_MARKER,
         "- [ ] old task",
-        "<!-- didasync:end -->",
+        DIDAFOCUS_BLOCK_END_MARKER,
         "## Next"
     ];
-    const blocks = parseDidaSyncBlocks(lines, "## Tasks");
+    const blocks = parseDidaFocusBlocks(lines, "## Tasks");
     assert.equal(blocks.length, 1);
     assert.equal(blocks[0].isCallout, false);
-    assert.equal(blocks[0].startMarkerIndex, 1);
-    assert.equal(blocks[0].endMarkerIndex, 3);
+    assert.equal(blocks[0].title, "本周");
+    assert.equal(blocks[0].startMarkerIndex, 2);
+    assert.equal(blocks[0].endMarkerIndex, 4);
 
-    const replaced = replaceDidaSyncBlockContent(lines, blocks[0], ["- [ ] new task"]);
-    assert.deepEqual(replaced.slice(0, 5), [
-        '## Tasks {"range":"2026-06-17"}',
-        DIDASYNC_BLOCK_START_MARKER,
+    const replaced = replaceDidaFocusBlockContent(lines, blocks[0], ["- [ ] new task"]);
+    assert.deepEqual(replaced.slice(0, 6), [
+        "## Tasks 本周",
+        '<!-- didafocus:config {"range":"2026-06-17"} -->',
+        DIDAFOCUS_BLOCK_START_MARKER,
         "- [ ] new task",
-        DIDASYNC_BLOCK_END_MARKER,
+        DIDAFOCUS_BLOCK_END_MARKER,
         "## Next"
     ]);
 }
 
 {
     const lines = [
-        '> [!didasync] {"range":"2026-06-17"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+        "> [!didafocus] 本周任务",
+        '> <!-- didafocus:config {"range":"2026-06-17"} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] existing task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`
     ];
-    const [block] = parseDidaSyncBlocks(lines);
-    const replaced = replaceDidaSyncBlockDeclaration(lines, block, "> [!todo]", {
+    const [block] = parseDidaFocusBlocks(lines);
+    const replaced = replaceDidaFocusBlockDeclaration(lines, block, "> [!todo]", {
         range: "2026-06-18",
         projects: ["project1"]
     });
     assert.deepEqual(replaced, [
-        '> [!todo] {"range":"2026-06-18","projects":["project1"]}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+        "> [!todo] 本周任务",
+        '> <!-- didafocus:config {"range":"2026-06-18","projects":["project1"]} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] existing task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`
     ]);
 }
 
 {
     const lines = [
-        '> [!didasync] {"range":"2026-06-17"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+        "> [!didafocus] 2026-06-17",
+        '> <!-- didafocus:config {"range":"2026-06-17"} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] existing task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`
     ];
-    const [block] = parseDidaSyncBlocks(lines);
-    const replaced = replaceDidaSyncBlockDeclaration(lines, block, "## Tasks", {
+    const [block] = parseDidaFocusBlocks(lines);
+    const replaced = replaceDidaFocusBlockDeclaration(lines, block, "## Tasks", {
         range: "2026-06-18",
         projects: []
     });
     assert.deepEqual(replaced, [
-        '## Tasks {"range":"2026-06-18"}',
-        DIDASYNC_BLOCK_START_MARKER,
+        "## Tasks 2026-06-17",
+        '<!-- didafocus:config {"range":"2026-06-18"} -->',
+        DIDAFOCUS_BLOCK_START_MARKER,
         "- [ ] existing task",
-        DIDASYNC_BLOCK_END_MARKER
+        DIDAFOCUS_BLOCK_END_MARKER
     ]);
 }
 
 {
     const lines = [
-        '## Tasks {"range":"2026-06-17"}',
-        DIDASYNC_BLOCK_START_MARKER,
+        "## Tasks 2026-06-17",
+        '<!-- didafocus:config {"range":"2026-06-17"} -->',
+        DIDAFOCUS_BLOCK_START_MARKER,
         "- [ ] existing task",
-        DIDASYNC_BLOCK_END_MARKER
+        DIDAFOCUS_BLOCK_END_MARKER
     ];
-    const [block] = parseDidaSyncBlocks(lines, "## Tasks");
-    const replaced = replaceDidaSyncBlockDeclaration(lines, block, "> [!todo]", {
+    const [block] = parseDidaFocusBlocks(lines, "## Tasks");
+    const replaced = replaceDidaFocusBlockDeclaration(lines, block, "> [!todo]", {
         range: "2026-06-18",
         projects: []
     });
     assert.deepEqual(replaced, [
-        '> [!todo] {"range":"2026-06-18"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
+        "> [!todo] 2026-06-17",
+        '> <!-- didafocus:config {"range":"2026-06-18"} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
         "> - [ ] existing task",
-        `> ${DIDASYNC_BLOCK_END_MARKER}`
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`
     ]);
 }
 
 {
-    const inserted = insertDidaSyncBlock(["# Note"], 1, {
+    const inserted = insertDidaFocusBlock(["# Note"], 1, {
         header: "> [!todo]",
         config: { range: "2026-06-17", projects: [] }
     });
     assert.deepEqual(inserted, [
         "# Note",
-        '> [!todo] {"range":"2026-06-17"}',
-        `> ${DIDASYNC_BLOCK_START_MARKER}`,
-        `> ${DIDASYNC_BLOCK_END_MARKER}`
+        "> [!todo] 2026-06-17",
+        '> <!-- didafocus:config {"range":"2026-06-17"} -->',
+        `> ${DIDAFOCUS_BLOCK_START_MARKER}`,
+        `> ${DIDAFOCUS_BLOCK_END_MARKER}`
     ]);
 }
 
 {
-    const inserted = insertDidaSyncBlock(["# Note", "body"], 1, {
+    const inserted = insertDidaFocusBlock(["# Note", "body"], 1, {
         header: "## Tasks",
+        title: "本周任务",
         config: { range: "2026-06-17", projects: ["project1"] }
     });
     assert.deepEqual(inserted, [
         "# Note",
-        '## Tasks {"range":"2026-06-17","projects":["project1"]}',
-        DIDASYNC_BLOCK_START_MARKER,
-        DIDASYNC_BLOCK_END_MARKER,
+        "## Tasks 本周任务",
+        '<!-- didafocus:config {"range":"2026-06-17","projects":["project1"]} -->',
+        DIDAFOCUS_BLOCK_START_MARKER,
+        DIDAFOCUS_BLOCK_END_MARKER,
         "body"
     ]);
+}
+
+{
+    // 旧格式（标题里带 JSON）不再识别
+    const lines = ['> [!didafocus] {"range":"2026-06-17"}'];
+    assert.deepEqual(parseDidaFocusBlocks(lines), []);
 }
 
 console.log("taskNoteBlock tests passed");

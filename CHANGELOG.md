@@ -14,9 +14,9 @@
 - 2026-12-13：新增 `src/taskDateFilter.ts`，把任务列表的按日期筛选抽成纯函数（`taskMatchesDateFilter` / `getTaskDateFilterTabOptions`），四象限复用同一套逻辑与标签；补 `tests/taskDateFilter.test.ts`。
 - 2026-12-13：新增 `src/views/TaskMenuBase.ts`，右键菜单与创建任务菜单共用同一套浮层骨架和 `addProjectMenuItems`（每行用清单自己的图标、当前清单勾选并禁用），修掉创建任务分类菜单用通用文件夹图标、当前项出现两个勾的问题；详细输入框的清单按钮也改用同一清单菜单。
 - 2026-12-13：修复标题栏按钮悬停忽大忽小（`scale` 与 `transform` 同时过渡），标题栏图标按钮改为只用 `scale` 做悬停；新增 `--dida-task-surface`，让吸顶标题栏 / 创建任务输入框在侧边栏跟随 `--background-secondary`，不再露白底。
-- 2026-12-13：§2 把「本地安装」换成必须执行的部署流程（vault 路径读仓库根 `.didasync-dev-config` 第一行，插件目录按 `manifest.json` 的 `id: didasync` 查找，别写死文件夹名）；§5 同步要求改完 JS/CSS 必须部署到 vault 并在回复里给出路径。
-- 2026-12-13：§2/§5 明确要求：部署时若缺少 `.didasync-dev-config`（或第一行为空、按 id 找不到插件目录），必须在回复里写出「部署失败：原因」，不得静默跳过。
-- 2026-12-13：`.didasync-dev-config` 改为 TOML（`vault-path = "<绝对路径>"`），§2 部署命令改为解析该键，失败判定改为「缺少 `vault-path` 或值为空」。
+- 2026-12-13：§2 把「本地安装」换成必须执行的部署流程（vault 路径读仓库根 `.didafocus-dev-config` 第一行，插件目录按 `manifest.json` 的 `id: didafocus` 查找，别写死文件夹名）；§5 同步要求改完 JS/CSS 必须部署到 vault 并在回复里给出路径。
+- 2026-12-13：§2/§5 明确要求：部署时若缺少 `.didafocus-dev-config`（或第一行为空、按 id 找不到插件目录），必须在回复里写出「部署失败：原因」，不得静默跳过。
+- 2026-12-13：`.didafocus-dev-config` 改为 TOML（`vault-path = "<绝对路径>"`），§2 部署命令改为解析该键，失败判定改为「缺少 `vault-path` 或值为空」。
 - 2026-12-13：日期 / 时间浮层（z-index 1000/1001）会盖住 Obsidian tooltip（70），新增 `body:has(...) .tooltip { z-index: 10050 }` 提权；§4 新增第 16 条记录该坑。
 - 2026-12-13：§4 新增第 17 条：法定工作日 / 法定节假日（TT_SKIP 规则）必须随任务发 `repeatFrom: "2"`，否则滴答显示成「每天 + 自定义」；新增 `utils.isStatutoryRepeatFlag` 并在 `TaskSyncService` create/update 载荷中补该字段。
 - 2026-12-13：新增 §8「逆向资料（apk-res/，不入库）」：先查网络资料（TickTick→Stack Overflow，滴答清单→CSDN），再分析 Android APK / 官方 web bundle / OpenAPI；写明 apk-res/ 制作步骤与实测耗时，且制作前必须经用户同意；原「变更记录」顺延为 §9；`.gitignore` 新增 `apk-res/`。
@@ -121,9 +121,9 @@
 - 2026-12-14：修复时间段视图拖动新建任务时间段草稿块边界不跟手：草稿块复用 `.dida-time-block-task` 的 `transition: height 0.2s ease`，拖动时每次 mousemove 更新 top/height，底边会滞后于光标；`styles.css` 末尾追加 `.dida-time-block-task.dida-time-block-temp { transition: none; }`。
 - 2026-12-14：修复时间段视图「点击/拖拽空白创建草稿后，输入标题前点击草稿块导致草稿直接消失，且草稿不可拖动」：原逻辑把 `titleInput.blur` 当作提交/取消时机（空标题走 `cleanup()` 删除），而草稿块未绑定拖拽（`renderTimeGrid` 的 mousedown 遇到 `.dida-time-block-task` 直接 return）。改为：① `renderTimeGrid` 草稿生命周期改用 document 捕获阶段 `mousedown` 判断落点，只有点击草稿外部才按「有标题创建 / 无标题取消」收尾，点击草稿内部（标题、时间、勾选框、空白）不再取消或提前提交，Enter/Escape 保留，不再依赖 blur；② 草稿块（点/时间段）在创建后通过 `attachBlockDrag` 绑定整块拖动（复用 15 分钟吸附、滚动宿主 scroll-aware、`beginBlockGesture` 暂停重建），拖动只平移起止时间并即时更新 `draftStartMins`/`draftEndMins`、`top`、时间标签和落点辅助线（单点保持单点与居中，时间段保持时长），松手后草稿保留并聚焦标题可继续命名；桌面端未命名草稿标题区也可拖（松手聚焦标题），已有标题时标题区留给选字、从非标题区域拖动；③ `styles.css` 末尾追加未命名草稿空标题 `cursor: move`；④ `createTask` 在 `await saveSettings()` 前先 `cleanup()`，避免保存期间重复回车创建或旧草稿残留。
 - 2026-12-14：修复日期快捷操作四个问题：① 日期选择器快捷行「后天」图标从 `moon` 改为 `sunset`（`ScheduleCalendar` 与右键菜单共用同一图标）；② 任务右键菜单日期快捷行补上「后天」按钮（`QuickDateKind` 增加 `dayAfterTomorrow`，单选与多选批量设置都支持 +2 天，新增成对 i18n `taskContextMenu.dayAfterTomorrow`）；③ 右键菜单单任务无 `startDate`/`dueDate` 时不显示清除按钮，多选时仅当选中任务中至少一个存在日期安排才显示（复用 `hasExplicitSchedule`）；④ 清除按钮 tooltip 文案 `taskContextMenu.clearDate` 中英文改为「清除时间安排」/“Clear schedule”。
-- 2026-12-14：「后天」快捷按钮图标改为自定义双箭头日出图标：`utils.ts` 新增 `registerDidaSyncIcons()`（`addIcon` 注册 `dida-icon-day-after-tomorrow`，以 Lucide `sunrise` 为底、中央单箭头换成两个并排向上箭头），`main.ts` 的 `onload` 最先调用注册；`ScheduleCalendar` 与任务右键菜单的「后天」按钮统一改用该图标（替换效果不直观的 `sunset`）。
+- 2026-12-14：「后天」快捷按钮图标改为自定义双箭头日出图标：`utils.ts` 新增 `registerDidaFocusIcons()`（`addIcon` 注册 `dida-icon-day-after-tomorrow`，以 Lucide `sunrise` 为底、中央单箭头换成两个并排向上箭头），`main.ts` 的 `onload` 最先调用注册；`ScheduleCalendar` 与任务右键菜单的「后天」按钮统一改用该图标（替换效果不直观的 `sunset`）。
 - 2026-12-14：修复自定义「后天」图标显示过小：Obsidian `addIcon` 会包在 `viewBox="0 0 100 100"` 的 svg 里并填充传入内容，直接传 24×24 的完整 `<svg>` 会嵌套缩放成约 1/4；改为只传内部 `<g>` 片段并用 `scale(4.1666667)` 把 24 坐标系映射到 100，显示尺寸与其他快捷图标一致。
-- 2026-12-14：移除自绘「后天」图标及注册代码（`utils.ts` 的 `DIDASYNC_ICON_DAY_AFTER_TOMORROW` / SVG 片段 / `registerDidaSyncIcons()`，`main.ts` 的导入与 `onload` 调用），日期选择器快捷行与任务右键菜单的「后天」按钮统一改用内置 `calendar` 图标。
+- 2026-12-14：移除自绘「后天」图标及注册代码（`utils.ts` 的 `DIDAFOCUS_ICON_DAY_AFTER_TOMORROW` / SVG 片段 / `registerDidaFocusIcons()`，`main.ts` 的导入与 `onload` 调用），日期选择器快捷行与任务右键菜单的「后天」按钮统一改用内置 `calendar` 图标。
 - 2026-12-14：「后天」快捷按钮改用内置 `fast-forward` 图标（双箭头前移，与「今天」sun、「明天」sunrise、「下一周」calendar-plus 区分开）。
 - 2026-12-14：修复时间段视图无法右键任务：时间网格任务块（`renderTimeTaskBlock`）与全天任务块（`renderAllDayBlocks`）此前未绑定 `contextmenu`，新增 `bindTimeBlockContextMenu` 在桌面端忽略 input/textarea/button 后阻止默认事件并调用 `openTaskContextMenu`（与任务列表行右键共用菜单与锚点重定位）。
 - 2026-12-14：修复任务列表单任务右键改标签后页面跳回顶部：`TaskContextMenu.editTags` 的 `onClose` 重建列表改为 `renderTaskList({ preserveSearch: true, preserveScroll: true })`（与多选批量改标签一致）。

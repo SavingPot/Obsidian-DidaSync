@@ -1,5 +1,5 @@
 import { App, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DidaTask } from "../types";
 import { TaskScheduleValue } from "../taskSchedule";
 import { MessageKey, MessageParams } from "../i18n";
@@ -9,7 +9,7 @@ import { DatePickerModal } from "../modals/DatePickerModal";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 
 export interface TaskSelectionHost {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     app: App;
     getContainerEl(): HTMLElement;
     t(key: MessageKey, params?: MessageParams): string;
@@ -32,7 +32,7 @@ export class TaskSelectionController {
 
     constructor(private host: TaskSelectionHost) {}
 
-    private get plugin(): DidaSyncPlugin { return this.host.plugin; }
+    private get plugin(): DidaFocusPlugin { return this.host.plugin; }
     private get app(): App { return this.host.app; }
     private get containerEl(): HTMLElement { return this.host.getContainerEl(); }
 

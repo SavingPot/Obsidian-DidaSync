@@ -1,5 +1,5 @@
 import { App, Platform, PluginSettingTab } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { AbstractSettingsView } from "./views/abstract-settings-view";
 import { SyncSettingsView } from "./views/sync-settings-view";
 import { UISettingsView } from "./views/ui-settings-view";
@@ -16,11 +16,11 @@ class LazyMcpSettingsView extends AbstractSettingsView {
     }
 }
 
-export class DidaSyncSettingTab extends PluginSettingTab {
-    plugin: DidaSyncPlugin;
+export class DidaFocusSettingTab extends PluginSettingTab {
+    plugin: DidaFocusPlugin;
     private activeTab = "oauth";
 
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
         this.plugin = plugin;
     }
@@ -29,12 +29,13 @@ export class DidaSyncSettingTab extends PluginSettingTab {
         const { containerEl } = this;
         containerEl.empty();
         containerEl.addClass("dida-settings-container");
+        containerEl.addClass("dida-settings-shell");
 
         // 左侧 Tab 菜单
-        const tabsContainer = containerEl.createDiv({ cls: "dida-settings-tabs" });
+        const tabsContainer = containerEl.createDiv({ cls: "dida-settings-tabs dida-settings-tabs-nav" });
         
         // 右侧内容区域
-        const contentContainer = containerEl.createDiv({ cls: "dida-settings-content" });
+        const contentContainer = containerEl.createDiv({ cls: "dida-settings-content dida-settings-content-panel" });
 
         const tabs = [
             // 指南与授权放在同一个 Tab：指南在前，新装用户一进设置就能看到。

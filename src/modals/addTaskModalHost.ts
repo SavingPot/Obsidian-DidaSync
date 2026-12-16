@@ -1,5 +1,5 @@
 import { App, Notice } from "obsidian";
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { AddTaskModal } from "./AddTaskModal";
@@ -10,7 +10,7 @@ import { AddTaskModal } from "./AddTaskModal";
  */
 export interface OpenAddTaskModalOptions {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     containerEl: HTMLElement;
     t(key: MessageKey, params?: MessageParams): string;
     refresh(): void;

@@ -1,7 +1,7 @@
 import { App, Editor, EditorPosition, Platform } from "obsidian";
 import { RRuleParser } from "../core/RRuleParser";
 import { nextMonday, startOfDay } from "../dateUtils";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { shiftTaskScheduleDates } from "../taskSchedule";
 import { parseTaskLine, tasksRepeatToRRule } from "../taskLineFormat";
@@ -11,7 +11,7 @@ type QuickDateKind = "today" | "tomorrow" | "dayAfterTomorrow" | "nextWeek" | "c
 
 export class TaskActionMenu extends TaskMenuBase {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     editor: Editor | null;
     cursor: EditorPosition | null;
     onAction: (action: string, data?: any) => void;
@@ -20,7 +20,7 @@ export class TaskActionMenu extends TaskMenuBase {
     initialTaskInfo: any;
     private suppressCloseSync = false;
 
-    constructor(app: App, plugin: DidaSyncPlugin, editor: Editor, cursor: EditorPosition, onAction: (action: string, data?: any) => void) {
+    constructor(app: App, plugin: DidaFocusPlugin, editor: Editor, cursor: EditorPosition, onAction: (action: string, data?: any) => void) {
         super();
         this.app = app;
         this.plugin = plugin;

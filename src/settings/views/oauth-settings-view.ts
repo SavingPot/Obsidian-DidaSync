@@ -1,11 +1,11 @@
 import { App, Notice, Platform, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { DidaServiceRegion, OAuthCallbackMode } from "../../types";
 import { debounce } from "../../utils";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class OAuthSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 

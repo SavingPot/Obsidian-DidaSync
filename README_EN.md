@@ -1,4 +1,4 @@
-<h1 align="center">DidaSync</h1>
+<h1 align="center">DidaFocus</h1>
 
 <p align="center"><b>Sync tasks between Obsidian and Dida365 or TickTick.</b></p>
 
@@ -9,27 +9,27 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 </p>
 
 
-<p align="center"><a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers">
+<p align="center"><a href="https://github.com/SavingPot/Obsidian-DidaFocus/stargazers">
 
-<img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars">
-
-</a>
-
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest">
-
-<img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release">
+<img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaFocus?style=flat-square&color=6c5ce7" alt="GitHub Stars">
 
 </a>
 
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases">
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/releases/latest">
 
-<img src="https://img.shields.io/github/downloads/SavingPot/Obsidian-DidaSync/total?style=flat-square&color=0984e3" alt="Downloads">
+<img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaFocus?style=flat-square&color=00b894" alt="Latest Release">
 
 </a>
 
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE">
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/releases">
 
-<img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License">
+<img src="https://img.shields.io/github/downloads/SavingPot/Obsidian-DidaFocus/total?style=flat-square&color=0984e3" alt="Downloads">
+
+</a>
+
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/blob/main/LICENSE">
+
+<img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaFocus?style=flat-square&color=636e72" alt="License">
 
 </a>
 
@@ -41,7 +41,7 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 
 </p>
 
-## Why DidaSync
+## Why DidaFocus
 
 - Faster sync: keep tasks synchronized between Obsidian and Dida365 / TickTick.
 - More native visualization: manage work with sidebar, time block, and recent tasks views, plus a standalone Pomodoro timer window.
@@ -63,12 +63,12 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 | 🧭 **Four-quadrant View** | Split tasks by priority into important / urgent quadrants, with the same quick date filter as the task list; drag a task to another quadrant to change its priority. |
 | 🌲 **Task Structure Management** | Organize tasks with nested subtasks, drag reordering, drag-to-parent nesting, and cross-project moves. |
 | ✅ **Completed Task Review** | View completed tasks by time range to support reviews, reporting, and summaries. |
-| 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, embed a live task list with a `didasync` code block, and jump back from note links to the related task. |
+| 📝 **Note Integration** | Drag tasks into Markdown, sync tasks into notes, embed a live task list with a `didafocus` code block, and jump back from note links to the related task. |
 | 🤖 **MCP / AI Integration** | Optionally expose a local MCP service so AI tools can read, create, update, and schedule tasks. |
 
-> **About tag colors**: The Dida365 / TickTick open API now returns tag colors (`GET /open/v1/tag`). DidaSync caches them by tag name during sync and prefers the real colors; tags without a color (stale cache or created locally) fall back to a stable color derived from the tag name for visual distinction. Nothing is written back to your account.
+> **About tag colors**: The Dida365 / TickTick open API now returns tag colors (`GET /open/v1/tag`). DidaFocus caches them by tag name during sync and prefers the real colors; tags without a color (stale cache or created locally) fall back to a stable color derived from the tag name for visual distinction. Nothing is written back to your account.
 
-> **About the inbox color**: The Dida365 / TickTick open API does not provide the inbox color (the inbox entry has no `color` field, and `POST /open/v1/preference` only returns the time zone), so **the inbox color cannot be synced and must be set manually**. To enable it: `Settings -> DidaSync -> Interface -> Show inbox color`. Once enabled, "Inbox color" uses `#7BCAD3` by default and can be changed to match Dida365 / TickTick. The color is stored locally only and is never written back to your account. Turn the toggle off to hide the marker, or press the reset button to restore the default color.
+> **About the inbox color**: The Dida365 / TickTick open API does not provide the inbox color (the inbox entry has no `color` field, and `POST /open/v1/preference` only returns the time zone), so **the inbox color cannot be synced and must be set manually**. To enable it: `Settings -> DidaFocus -> Interface -> Show inbox color`. Once enabled, "Inbox color" uses `#7BCAD3` by default and can be changed to match Dida365 / TickTick. The color is stored locally only and is never written back to your account. Turn the toggle off to hide the marker, or press the reset button to restore the default color.
 
 ## Quick Start
 
@@ -81,9 +81,9 @@ A task sync plugin for Obsidian that brings your Dida365 or TickTick tasks into 
 
 ### 1. Use Native Obsidian Task Syntax `- [ ]`
 
-1. Enable **Settings -> DidaSync -> Sync Settings -> Enable Native Task Sync**.
+1. Enable **Settings -> DidaFocus -> Sync Settings -> Enable Native Task Sync**.
 2. Type native Obsidian task syntax such as `- [ ] ` in a Markdown document.
-3. DidaSync opens an action menu for creating, linking, or enriching the task with dates and details.
+3. DidaFocus opens an action menu for creating, linking, or enriching the task with dates and details.
 4. After sync, the line gets a Dida link appended, and later checking `- [x]` can also update the remote task status.
 
 ### 2. Organize Nested Subtasks And Drag Structure
@@ -97,22 +97,24 @@ Organize complex task structures more naturally inside Obsidian and sync the res
 
 ### 3. Sync Tasks To Notes
 
-1. Open **Settings -> DidaSync -> Sync Settings -> Task Note Sync Settings**.
+1. Open **Settings -> DidaFocus -> Sync Settings -> Task Note Sync Settings**.
 2. Set the target block, note folder, week start day, and whether to query remote tasks before writing.
 3. Open the command palette and run `Sync tasks to note`.
 4. Choose a day, week, month, year, or custom date range.
-5. DidaSync writes the matching tasks into the range note, or creates a fresh note when "Always create a new note" is enabled.
+5. DidaFocus writes the matching tasks into the range note, or creates a fresh note when "Always create a new note" is enabled.
 
 ![Settings for writing tasks to notes](./assets/readme/en/note-settings.png)
 
-You can also define a block-based sync view inside any working note. The default block header can be `> [!didasync]`, or the custom header configured in sync settings:
+You can also define a block-based sync view inside any working note. The default block header can be `> [!didafocus]`, or the custom header configured in sync settings:
 
 ```md
-> [!didasync] {"range":"2026-01-01~2026-12-31","projects":["project1","id:abc123"]}
-> [!todo] {"range":"2026-01-01~2026-12-31","projects":["project1"]}
+> [!todo] 2026-01-01 ~ 2026-12-31
+> <!-- didafocus:config {"range":"2026-01-01~2026-12-31","projects":["project1","id:abc123"]} -->
+> <!-- didafocus:start -->
+> <!-- didafocus:end -->
 ```
 
-When you open the `Sync tasks to note` modal, it automatically switches to "sync current file block" mode if the current file already contains a didasync block. In that mode, you can insert a new sync block or update an existing one with the date picker and project selector instead of editing JSON manually. The file block remains the source of truth during execution. The current version supports `range` and `projects`; `range` accepts `YYYY-MM-DD` or `YYYY-MM-DD~YYYY-MM-DD`, and `projects` accepts either a project name or `id:<projectId>`. Tag and title matching are not supported yet.
+When you open the `Sync tasks to note` modal, it automatically switches to "sync current file block" mode if the current file already contains a didafocus block. In that mode, you can insert a new sync block or update an existing one with the date picker and project selector instead of editing JSON manually. The file block remains the source of truth during execution. The current version supports `range` and `projects`; `range` accepts `YYYY-MM-DD` or `YYYY-MM-DD~YYYY-MM-DD`, and `projects` accepts either a project name or `id:<projectId>`. Tag and title matching are not supported yet.
 
 ### Browse The Monthly And Yearly Calendars
 
@@ -128,7 +130,7 @@ You can drag tasks from the sidebar task list directly into any Obsidian editor:
 
 1. Find the target task in the sidebar.
 2. Drag it into a Markdown document.
-3. DidaSync inserts a native Obsidian task line with a Dida link, for example:
+3. DidaFocus inserts a native Obsidian task line with a Dida link, for example:
 
 ```md
 - [ ] Digital logic notes [🔗Dida](obsidian://dida-task?didaId=xxxx) 📅 2026-05-25
@@ -154,18 +156,18 @@ OAuth authorization is supported out of the box. If authorization fails, check t
 5. By default, keep using `http://localhost:<port>/callback` so existing app registrations continue to work.
 6. If Windows redirects back to a blank or unresponsive callback page, switch the plugin's callback mode to `127.0.0.1`, then update the Dida developer console to `http://127.0.0.1:<port>/callback`.
 
-If port `8080` is occupied, the local OAuth callback server usually cannot start. In that case, change **Settings -> DidaSync -> OAuth Settings -> Server Port** to another available port, keep the redirect URL in sync with the mode shown in plugin settings, and retry authorization.
+If port `8080` is occupied, the local OAuth callback server usually cannot start. In that case, change **Settings -> DidaFocus -> OAuth Settings -> Server Port** to another available port, keep the redirect URL in sync with the mode shown in plugin settings, and retry authorization.
 
 ## MCP / AI Plugin Usage
 
-Enable **Settings -> DidaSync -> Advanced/Reset -> MCP Service**, then add this configuration to an MCP-compatible AI plugin:
+Enable **Settings -> DidaFocus -> Advanced/Reset -> MCP Service**, then add this configuration to an MCP-compatible AI plugin:
 
 ```json
 {
   "transport": "http",
   "url": "http://127.0.0.1:35829/mcp",
   "headers": {
-    "Authorization": "Bearer <DIDASYNC_MCP_TOKEN>"
+    "Authorization": "Bearer <DIDAFOCUS_MCP_TOKEN>"
   }
 }
 ```
@@ -176,7 +178,7 @@ The MCP service mainly covers three groups of operations:
 - Write: create, update, schedule, complete, delete, and move tasks
 - Sync: trigger a manual sync
 
-If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and only enable it when you want AI tools to operate on your tasks directly.
+If you use DidaFocus mainly as a personal plugin, you can ignore MCP at first and only enable it when you want AI tools to operate on your tasks directly.
 
 ## Installation
 
@@ -184,15 +186,15 @@ If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and
 
 1. Open `Settings -> Community plugins` in Obsidian.
 2. Turn off `Restricted mode` if needed, then click `Browse`.
-3. Search for `DidaSync`.
+3. Search for `DidaFocus`.
 4. Click `Install`, then enable the plugin.
 
-![DidaSync listing in Obsidian Community plugins](./assets/readme/en/market.png)
+![DidaFocus listing in Obsidian Community plugins](./assets/readme/en/market.png)
 
 ### Manual Installation
 
-1. Download the latest `main.js`, `manifest.json`, and `styles.css` from [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases).
-2. Create the folder `<vault>/.obsidian/plugins/didasync/`.
+1. Download the latest `main.js`, `manifest.json`, and `styles.css` from [Releases](https://github.com/SavingPot/Obsidian-DidaFocus/releases).
+2. Create the folder `<vault>/.obsidian/plugins/didafocus/`.
 3. Copy the files into that folder and enable the plugin in Obsidian settings.
 
 ## Release And Privacy Notes
@@ -205,7 +207,7 @@ If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and
 
 ### Do Not Sync `data.json` Between Devices
 
-`.obsidian/plugins/didasync/data.json` is **local, device-specific state** — not something to sync. It holds your OAuth / MCP tokens (secrets), the local task cache, and the in-flight sync queue, and the plugin rewrites it continuously while Obsidian is open. Syncing it with Syncthing, Dropbox, or any live file sync causes concrete problems:
+`.obsidian/plugins/didafocus/data.json` is **local, device-specific state** — not something to sync. It holds your OAuth / MCP tokens (secrets), the local task cache, and the in-flight sync queue, and the plugin rewrites it continuously while Obsidian is open. Syncing it with Syncthing, Dropbox, or any live file sync causes concrete problems:
 
 - Two devices writing at once produce constant conflicts (`data.sync-conflict-*.json`), stale task caches, and can lose or replay pending operations — for example duplicate tasks on the Dida server.
 - The queue and per-device placement state are device-local; merging them across devices is not meaningful.
@@ -213,18 +215,18 @@ If you use DidaSync mainly as a personal plugin, you can ignore MCP at first and
 
 Exclude `data.json` from your sync set:
 
-- **Syncthing**: add `<vault>/.obsidian/plugins/didasync/data.json` to an ignore pattern (`.stignore`), or exclude the plugin's data file some other way.
-- Other sync tools: exclude the same file (or the whole `.obsidian/plugins/didasync/` folder) if they let you pick paths.
+- **Syncthing**: add `<vault>/.obsidian/plugins/didafocus/data.json` to an ignore pattern (`.stignore`), or exclude the plugin's data file some other way.
+- Other sync tools: exclude the same file (or the whole `.obsidian/plugins/didafocus/` folder) if they let you pick paths.
 
 Nothing is lost by excluding it: each device rebuilds the task cache from the server on its next sync, and reconnects with its own token.
 
 ## Support
 
-If DidaSync is helpful, consider starring the repository or opening an issue to help improve it.
+If DidaFocus is helpful, consider starring the repository or opening an issue to help improve it.
 
 <p align="center">
 
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/issues" target="_blank">
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/issues" target="_blank">
 <img src="https://img.shields.io/badge/Report-Issues-red?style=for-the-badge" alt="Issues">
 </a>
 

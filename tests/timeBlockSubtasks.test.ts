@@ -12,6 +12,7 @@ class BaseView {
 const obsidianMock = {
     App: BaseView,
     ItemView: BaseView,
+    Component: BaseView,
     MarkdownRenderChild: BaseView,
     Modal: BaseView,
     SuggestModal: BaseView,
@@ -59,7 +60,7 @@ function buildPlugin(tasks: any[]) {
 
 async function run() {
     try {
-        const { TaskView } = require("../src/views/TaskView");
+        const { TaskViewSurface } = require("../src/views/TaskView");
         const { taskBelongsToTimeGridDate } = require("../src/timeGrid");
 
         const parent = {
@@ -123,7 +124,7 @@ async function run() {
 
         // 子任务在数组里排在父任务之前，且中间夹着无关任务，用来验证分组顺序
         const plugin = buildPlugin([child, otherTopLevel, parent, orphanChild, nextDay]);
-        const view = new TaskView({} as any, plugin as any);
+        const view = new TaskViewSurface(plugin as any, {} as any, {} as any);
         const day = new Date("2026-12-11T00:00:00.000+08:00");
 
         // 子任务不再被时间网格上下文直接排除

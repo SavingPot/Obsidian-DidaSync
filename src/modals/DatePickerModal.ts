@@ -1,5 +1,5 @@
 import { App } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { translateDefault } from "../i18n";
 import { ScopedPopup, TaskSchedulePicker } from "./TaskSchedulePicker";
 import { TaskScheduleValue } from "../taskSchedule";
@@ -10,7 +10,7 @@ export class DatePickerModal {
     currentDate: string | Date | null;
     onDateSelect: (value: TaskScheduleValue) => void | Promise<void>;
     triggerElement: HTMLElement | null;
-    plugin: DidaSyncPlugin | null;
+    plugin: DidaFocusPlugin | null;
     taskIndex: number | null;
     dateOnly: boolean;
     popup: ScopedPopup;
@@ -21,7 +21,7 @@ export class DatePickerModal {
         currentDate: string | Date | null,
         onDateSelect: (value: TaskScheduleValue) => void | Promise<void>,
         triggerElement: HTMLElement | null,
-        plugin: DidaSyncPlugin | null = null,
+        plugin: DidaFocusPlugin | null = null,
         taskIndex: number | null = null,
         options: { dateOnly?: boolean; scopeElement?: HTMLElement | null; initialSchedule?: DatePickerModalInitialSchedule | null; popupClass?: string; withOverlay?: boolean; onClose?: () => void } = {}
     ) {

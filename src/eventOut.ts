@@ -2,16 +2,16 @@ import { DidaTask } from "./types";
 
 /**
  * Integration event names. They are broadcast on the workspace (see
- * `DidaSyncPlugin.broadcastEvent`) and consumed by companion plugins such as
+ * `DidaFocusPlugin.broadcastEvent`) and consumed by companion plugins such as
  * To-Do to Done Mover (Indent). Every payload carries a `version` so receivers
  * can validate it before use.
  */
-export const DIDASYNC_TASK_COMPLETED_EVENT = "dida-sync:task-completed";
-export const DIDASYNC_TASK_UNCOMPLETED_EVENT = "dida-sync:task-uncompleted";
-export const DIDASYNC_POMODORO_STARTED_EVENT = "dida-sync:pomodoro-started";
+export const DIDAFOCUS_TASK_COMPLETED_EVENT = "dida-focus:task-completed";
+export const DIDAFOCUS_TASK_UNCOMPLETED_EVENT = "dida-focus:task-uncompleted";
+export const DIDAFOCUS_POMODORO_STARTED_EVENT = "dida-focus:pomodoro-started";
 
-/** Shared envelope for every event DidaSync broadcasts. */
-export interface DidaSyncEvent {
+/** Shared envelope for every event DidaFocus broadcasts. */
+export interface DidaFocusEvent {
     version: 1;
 }
 

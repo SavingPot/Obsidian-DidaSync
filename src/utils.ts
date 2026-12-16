@@ -188,7 +188,7 @@ function keepMenuOffAnchor(menu: Menu, anchorRect: DOMRect): void {
 }
 
 /**
- * 把插件打开的原生菜单（桌面浮层 / 手机底部选择框）提到最高 DidaSync 自定义浮层之上。
+ * 把插件打开的原生菜单（桌面浮层 / 手机底部选择框）提到最高 DidaFocus 自定义浮层之上。
  * 需在 menu.showAt* 之后调用（此时 Obsidian 已把 .menu 挂到 body 上）。
  */
 export function elevateMenuAboveLayers(menu: Menu): void {

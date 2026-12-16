@@ -1,8 +1,8 @@
 import { App, normalizePath, TFile } from "obsidian";
-import { DidaSyncSettings, SyncDeletionCandidate } from "../types";
+import { DidaFocusSettings, SyncDeletionCandidate } from "../types";
 
 interface LocalDeletionHost {
-    settings: DidaSyncSettings;
+    settings: DidaFocusSettings;
     saveSettings(): Promise<void>;
 }
 
@@ -19,7 +19,7 @@ export class LocalDeletionTracker {
         const detached = new Set(Array.isArray(this.host.settings.detachedSyncEntities) ? this.host.settings.detachedSyncEntities : []);
         const existing = new Map(this.list().map(candidate => [candidate.id, candidate]));
         const previousLinkIndex = this.host.settings.nativeTaskLinkIndex || {};
-        const currentLinkIndex: DidaSyncSettings["nativeTaskLinkIndex"] = {};
+        const currentLinkIndex: DidaFocusSettings["nativeTaskLinkIndex"] = {};
 
         for (const file of this.app.vault.getMarkdownFiles()) {
             const content = await this.app.vault.cachedRead(file);

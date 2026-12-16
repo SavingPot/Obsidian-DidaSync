@@ -1,7 +1,7 @@
 import * as crypto from "crypto";
 import * as http from "http";
 import { Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { isTaskAbandoned } from "../taskStatus";
 import { DidaProject, DidaTask, INBOX_PROJECT_NAME } from "../types";
 
@@ -21,11 +21,11 @@ type ToolDefinition = {
 };
 
 export class McpServerManager {
-    private plugin: DidaSyncPlugin;
+    private plugin: DidaFocusPlugin;
     private server: http.Server | null = null;
     private recentCreateRequests = new Map<string, DidaTask>();
 
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         this.plugin = plugin;
     }
 
@@ -145,7 +145,7 @@ export class McpServerManager {
                     return this.successResponse(id, {
                         protocolVersion: request.params?.protocolVersion || "2025-06-18",
                         capabilities: { tools: {} },
-                        serverInfo: { name: "obsidian-didasync", version: "1.0.0" }
+                        serverInfo: { name: "obsidian-didafocus", version: "1.0.0" }
                     });
                 case "ping":
                     return this.successResponse(id, {});
@@ -165,7 +165,7 @@ export class McpServerManager {
         const tool = this.getTools().find(t => t.name === name);
         if (!tool) return this.toolResult(false, null, "TOOL_NOT_FOUND", `Unknown tool: ${name}`);
         if (!tool.readOnly && this.plugin.settings.mcpReadOnly) {
-            return this.toolResult(false, null, "READ_ONLY", "DidaSync MCP server is in read-only mode");
+            return this.toolResult(false, null, "READ_ONLY", "Dida Focus MCP server is in read-only mode");
         }
 
         try {
@@ -828,7 +828,7 @@ export class McpServerManager {
         if (!token) return false;
         const authorization = String(req.headers.authorization || "");
         if (authorization === `Bearer ${token}`) return true;
-        if (String(req.headers["x-didasync-mcp-token"] || "") === token) return true;
+        if (String(req.headers["x-didafocus-mcp-token"] || "") === token) return true;
         try {
             return new URL(req.url || "", "http://127.0.0.1").searchParams.get("token") === token;
         } catch (e) {
@@ -867,7 +867,7 @@ export class McpServerManager {
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no"
         });
-        res.write(": DidaSync MCP stream connected\n\n");
+        res.write(": DidaFocus MCP stream connected\n\n");
         const keepAlive = setInterval(() => {
             if (!res.destroyed) res.write(": keep-alive\n\n");
         }, 30000);
@@ -883,7 +883,7 @@ export class McpServerManager {
             "Accept",
             "Content-Type",
             "Authorization",
-            "X-DidaSync-MCP-Token",
+            "X-DidaFocus-MCP-Token",
             "Mcp-Protocol-Version",
             "mcp-protocol-version",
             "Mcp-Session-Id",

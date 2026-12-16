@@ -1,12 +1,12 @@
 import { App, Platform, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
-const USER_GUIDE_URL_ZH = "https://github.com/SavingPot/Obsidian-DidaSync/blob/main/docs/USER_GUIDE_ZH.md";
-const USER_GUIDE_URL_EN = "https://github.com/SavingPot/Obsidian-DidaSync/blob/main/docs/USER_GUIDE_EN.md";
+const USER_GUIDE_URL_ZH = "https://github.com/SavingPot/Obsidian-DidaFocus/blob/main/docs/USER_GUIDE_ZH.md";
+const USER_GUIDE_URL_EN = "https://github.com/SavingPot/Obsidian-DidaFocus/blob/main/docs/USER_GUIDE_EN.md";
 
 export class GuideSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 

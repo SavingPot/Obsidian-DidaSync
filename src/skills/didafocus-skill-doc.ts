@@ -1,12 +1,12 @@
-export const DIDA_SKILL_DOC = `---
-id: dida
-name: Dida清单
-description: 使用 DidaSync MCP 管理 TickTick/Dida365 任务与项目。涉及查任务、建任务、改任务、排期、完成、删除、移动项目、同步时优先使用这些工具。
+export const DIDAFOCUS_SKILL_DOC = `---
+id: didafocus
+name: DidaFocus
+description: 使用 DidaFocus MCP 管理 TickTick/Dida365 任务与项目。涉及查任务、建任务、改任务、排期、完成、删除、移动项目、同步时优先使用这些工具。
 ---
 
-# Dida清单
+# DidaFocus
 
-使用 DidaSync MCP 工具管理 TickTick/Dida365。先判断用户是在查询、规划还是修改，再选择最小必要工具；不要通过编辑本地文件代替 Dida 工具修改任务。
+使用 DidaFocus MCP 工具管理 TickTick/Dida365。先判断用户是在查询、规划还是修改，再选择最小必要工具；不要通过编辑本地文件代替 Dida 工具修改任务。
 
 ## 通用规则
 

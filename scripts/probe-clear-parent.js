@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 
-const DEFAULT_DATA_PATH = "/home/yunzechen/Obsidian_Backup/ABCDE/.obsidian/plugins/didasync/data.json";
+const DEFAULT_DATA_PATH = "/home/yunzechen/Obsidian_Backup/ABCDE/.obsidian/plugins/didafocus/data.json";
 const API_BASE = "https://api.dida365.com/open/v1";
 
 function parseArgs(argv) {

@@ -1,4 +1,4 @@
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { TaskSyncService } from "../sync/TaskSyncService";
 
 /**
@@ -6,7 +6,7 @@ import { TaskSyncService } from "../sync/TaskSyncService";
  * in TaskSyncService and is orchestrated by UnifiedSyncEngine.
  */
 export class SyncManager extends TaskSyncService {
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         super(plugin);
     }
 }

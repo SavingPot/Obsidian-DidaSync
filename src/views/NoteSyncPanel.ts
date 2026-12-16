@@ -1,11 +1,11 @@
 import { Menu, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DidaNoteSyncRecord, DidaNoteSyncRunState, DUPLICATE_LOCAL_FILE_MARKER } from "../types";
 import { MessageKey, MessageParams } from "../i18n";
 import { elevateMenuAboveLayers, setIconElement } from "../utils";
 
 export interface NoteSyncPanelHost {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     t(key: MessageKey, params?: MessageParams): string;
     renderTaskList(): void | Promise<any>;
 }
@@ -14,7 +14,7 @@ export interface NoteSyncPanelHost {
 export class NoteSyncPanel {
     constructor(private host: NoteSyncPanelHost) {}
 
-    private get plugin(): DidaSyncPlugin {
+    private get plugin(): DidaFocusPlugin {
         return this.host.plugin;
     }
 
@@ -156,7 +156,7 @@ export class NoteSyncPanel {
                     await this.handleNoteRecordDelete(record);
                 };
 
-                const syncStatusSpan = rightButtons.createEl("span", { cls: `dida-sync-status ${status}` });
+                const syncStatusSpan = rightButtons.createEl("span", { cls: `dida-focus-status ${status}` });
                 syncStatusSpan.setAttribute("aria-label", fileMissing
                     ? this.t("taskView.status.localMdMissing")
                     : record.status === "missing" || record.remoteMissing

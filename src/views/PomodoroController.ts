@@ -1,5 +1,5 @@
 import { App, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { PomodoroViewModal } from "../modals/PomodoroViewModal";
 import { DEFAULT_SETTINGS } from "../types";
 import { getCalendarDateKey } from "../calendarMonth";
@@ -14,7 +14,7 @@ import {
 
 export interface PomodoroControllerHost {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     t(key: MessageKey, params?: MessageParams): string;
     getLanguage(): ResolvedLanguage;
 }
@@ -41,7 +41,7 @@ export class PomodoroController {
         this.initializePomodoroState();
     }
 
-    private get plugin(): DidaSyncPlugin {
+    private get plugin(): DidaFocusPlugin {
         return this.host.plugin;
     }
 

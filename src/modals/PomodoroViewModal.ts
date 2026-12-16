@@ -1,5 +1,5 @@
 import { App } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { setIconElement, setTextWithIcon } from "../utils";
 
 export type PomodoroViewHost = {
@@ -20,7 +20,7 @@ export type PomodoroViewHost = {
  */
 export class PomodoroViewModal {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     private host: PomodoroViewHost;
     windowElement: HTMLElement | null = null;
     contentEl: HTMLElement | null = null;
@@ -28,7 +28,7 @@ export class PomodoroViewModal {
     private dragOffset = { x: 0, y: 0 };
     private dragState: { startX: number; startY: number; originX: number; originY: number } | null = null;
 
-    constructor(app: App, plugin: DidaSyncPlugin, host: PomodoroViewHost) {
+    constructor(app: App, plugin: DidaFocusPlugin, host: PomodoroViewHost) {
         this.app = app;
         this.plugin = plugin;
         this.host = host;

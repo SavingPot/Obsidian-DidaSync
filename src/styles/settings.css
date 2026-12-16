@@ -254,3 +254,76 @@
     height: 14px;
     flex: 0 0 auto;
 }
+
+/* ── 设置页：折叠分组（每个 Tab 内减少一次性铺满） ───────────────────── */
+.dida-settings-section {
+    margin: 0 0 var(--dida-space-12);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--dida-radius-10);
+    background: var(--background-primary);
+    overflow: hidden;
+}
+
+.dida-settings-section-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--dida-space-8);
+    padding: var(--dida-space-10) var(--dida-space-12);
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-normal);
+    list-style: none;
+    user-select: none;
+}
+
+.dida-settings-section-summary::-webkit-details-marker {
+    display: none;
+}
+
+.dida-settings-section-summary::before {
+    content: "▸";
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1;
+    transition: transform 0.15s ease;
+}
+
+.dida-settings-section[open] > .dida-settings-section-summary::before {
+    transform: rotate(90deg);
+}
+
+.dida-settings-section-summary:hover {
+    background: var(--background-modifier-hover);
+}
+
+.dida-settings-section-desc {
+    font-size: var(--font-ui-smaller);
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-left: auto;
+    text-align: right;
+}
+
+.dida-settings-section-body {
+    padding: 0 var(--dida-space-12) var(--dida-space-4);
+}
+
+.dida-settings-section-body > .setting-item {
+    padding: var(--dida-space-10) 0;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.dida-settings-section-body > .setting-item:first-child {
+    border-top: none;
+    padding-top: var(--dida-space-4);
+}
+
+/* 移动端：Tab 过多时横向滚动，避免换行后占两三行高度 */
+@media (max-width: 899px) {
+    .dida-settings-tabs-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        justify-content: flex-start;
+        max-width: 100%;
+    }
+}

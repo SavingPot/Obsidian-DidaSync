@@ -10,6 +10,7 @@ const originalLoad = (Module as any)._load;
             Notice: class Notice { constructor(_message?: string) { } },
             Platform: { isMobile: false },
             ItemView: class ItemView { },
+            Component: class Component { },
             Modal: class Modal { },
             SuggestModal: class SuggestModal { },
             Plugin: class Plugin { },

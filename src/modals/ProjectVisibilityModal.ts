@@ -1,12 +1,12 @@
 import { App, Modal, Notice, Setting } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { ProjectCatalogEntry } from "../types";
 
 export class ProjectVisibilityModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     onChange: () => void;
 
-    constructor(app: App, plugin: DidaSyncPlugin, onChange: () => void) {
+    constructor(app: App, plugin: DidaFocusPlugin, onChange: () => void) {
         super(app);
         this.plugin = plugin;
         this.onChange = onChange;

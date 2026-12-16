@@ -29,7 +29,7 @@ main_formatted.js
 .agents
 
 # Local dev config (vault path, machine specific)
-.didasync-dev-config
+.didafocus-dev-config
 
 # APK unpack/decompile artifacts (large, local only; see AGENTS.md §8)
 apk-res/

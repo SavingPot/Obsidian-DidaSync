@@ -1,5 +1,5 @@
 import { App, Notice, SuggestModal } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { isTaskAbandoned } from "../taskStatus";
 import { DidaTask } from "../types";
 
@@ -8,10 +8,10 @@ import { DidaTask } from "../types";
  * 支持一次传入多个任务（多选批量关联）。
  */
 export class TaskParentPickerModal extends SuggestModal<DidaTask> {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     currentTasks: DidaTask[];
 
-    constructor(app: App, plugin: DidaSyncPlugin, currentTask: DidaTask | DidaTask[]) {
+    constructor(app: App, plugin: DidaFocusPlugin, currentTask: DidaTask | DidaTask[]) {
         super(app);
         this.plugin = plugin;
         this.currentTasks = (Array.isArray(currentTask) ? currentTask : [currentTask]).filter(Boolean);

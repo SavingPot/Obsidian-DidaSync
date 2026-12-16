@@ -1,5 +1,5 @@
 import { App, Modal, Notice, Setting } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { ProjectCatalogEntry } from "../types";
 
 export interface TaskNoteProjectPickerOptions {
@@ -13,7 +13,7 @@ export interface TaskNoteProjectPickerOptions {
 }
 
 export class TaskNoteProjectPickerModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     selectedProjectKeys: string[];
     onSelectionChange: (keys: string[]) => void;
     options: Required<Omit<TaskNoteProjectPickerOptions, "saveSelection" | "getProjectKey" | "getProjects">> & {
@@ -24,7 +24,7 @@ export class TaskNoteProjectPickerModal extends Modal {
 
     constructor(
         app: App,
-        plugin: DidaSyncPlugin,
+        plugin: DidaFocusPlugin,
         selectedProjectKeys: string[],
         onSelectionChange: (keys: string[]) => void,
         options: TaskNoteProjectPickerOptions = {}

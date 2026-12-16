@@ -1,5 +1,5 @@
 import { App, Platform, setTooltip } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { setIconElement, translateRepeatFlag, attachBackdropDismiss } from "../utils";
 import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
 import { formatMonthDay, formatWeekdayShort, MessageKey, MessageParams, ResolvedLanguage, translateDefault, weekdayDate } from "../i18n";
@@ -25,7 +25,7 @@ import { CompactRepeatSettings } from "./CompactRepeatSettings";
 
 export interface TaskSchedulePickerOptions extends TaskScheduleStateOptions {
     dateOnly?: boolean;
-    plugin?: DidaSyncPlugin | null;
+    plugin?: DidaFocusPlugin | null;
     /** 允许以「未设置日期」状态打开（目前用于日期筛选为「不限」时的新建任务弹窗）。 */
     allowUnscheduled?: boolean;
 }
@@ -159,7 +159,7 @@ export class ScopedPopup {
 
 export class TaskSchedulePicker {
     app: App;
-    plugin: DidaSyncPlugin | null;
+    plugin: DidaFocusPlugin | null;
     state: TaskScheduleState;
     dateOnly: boolean;
     root: HTMLElement | null = null;

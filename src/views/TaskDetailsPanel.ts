@@ -1,5 +1,5 @@
 import { App, Menu, Notice, Platform } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DatePickerModal } from "../modals/DatePickerModal";
 import { TaskScheduleValue } from "../taskSchedule";
 import { resolveTaskIndex } from "../taskIndex";
@@ -142,7 +142,7 @@ export class TaskDetailsPopup {
 
 export type TaskDetailsPanelOptions = {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     task: DidaTask;
     /** 浮层里放内容的容器（通常是 TaskDetailsPopup.el）。 */
     container: HTMLElement;
@@ -168,7 +168,7 @@ export type TaskDetailsPanelOptions = {
     onMoreActions?: (event: MouseEvent) => void;
 };
 
-function priorityLabel(plugin: DidaSyncPlugin, priority: number): string {
+function priorityLabel(plugin: DidaFocusPlugin, priority: number): string {
     if (priority === 5) return plugin.t("taskView.priorityHigh");
     if (priority === 3) return plugin.t("taskView.priorityMedium");
     if (priority === 1) return plugin.t("taskView.priorityLow");
@@ -192,7 +192,7 @@ function buildPriorityMenuTitle(label: string, kind: string): DocumentFragment {
     return fragment;
 }
 
-function applyPriorityButtonState(plugin: DidaSyncPlugin, button: HTMLElement, priority: number) {
+function applyPriorityButtonState(plugin: DidaFocusPlugin, button: HTMLElement, priority: number) {
     button.classList.remove("dida-priority-high", "dida-priority-medium", "dida-priority-low");
     if (priority === 5) button.classList.add("dida-priority-high");
     else if (priority === 3) button.classList.add("dida-priority-medium");
@@ -227,7 +227,7 @@ export class TaskDetailsPanel {
         void this.flushDetails();
     }
 
-    private get plugin(): DidaSyncPlugin {
+    private get plugin(): DidaFocusPlugin {
         return this.options.plugin;
     }
 

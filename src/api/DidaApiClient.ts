@@ -1,7 +1,7 @@
 import { Notice, Platform, requestUrl } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { AuthUrlModal } from "../modals/AuthUrlModal";
-import { DIDA_SERVICE_CONFIGS, DidaServiceConfig, DidaServiceRegion, DidaSyncSettings, OAuthCallbackMode } from "../types";
+import { DIDA_SERVICE_CONFIGS, DidaServiceConfig, DidaServiceRegion, DidaFocusSettings, OAuthCallbackMode } from "../types";
 import { formatCompletedTime } from "../utils";
 
 type ResponseLike = {
@@ -12,7 +12,7 @@ type ResponseLike = {
 };
 
 export class DidaApiClient {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     oauthServers: any[] = [];
     desktopOAuthServer: { close(): Promise<void> } | null = null;
     oauthTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -21,7 +21,7 @@ export class DidaApiClient {
     requestTimeoutMs: number = 20000;
     private disposed: boolean = false;
 
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         this.plugin = plugin;
     }
 
@@ -34,7 +34,7 @@ export class DidaApiClient {
         await this.stopOAuthServers();
     }
 
-    get settings(): DidaSyncSettings {
+    get settings(): DidaFocusSettings {
         return this.plugin.settings;
     }
 
@@ -410,7 +410,7 @@ export class DidaApiClient {
             headers: {
                 Authorization: "Bearer " + this.settings.accessToken,
                 "Content-Type": "application/json",
-                "User-Agent": "Didasync-Plugin/1.0",
+                "User-Agent": "DidaFocus-Plugin/1.0",
                 ...options.headers
             }
         };

@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
     autoCleanInterval: 1,
     enableNativeTaskSync: true,
     taskNoteSyncTargetBlockHeader: "> [!todo]",
-    taskNoteSyncFolder: "DidaSync",
+    taskNoteSyncFolder: "DidaFocus",
     taskNoteSyncPathPatterns: {
         day: "",
         week: "",

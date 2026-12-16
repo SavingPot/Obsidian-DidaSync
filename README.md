@@ -1,16 +1,16 @@
-<h1 align="center">DidaSync</h1>
+<h1 align="center">DidaFocus</h1>
 
 <p align="center"><b>让滴答清单 / TickTick 的任务，自然进入 Obsidian。</b></p>
 
 <p align="center">
-在手机上快速记录，在 Obsidian 中安排、书写和回顾。DidaSync 将行动系统与笔记系统连接为一个连续的工作流。
+在手机上快速记录，在 Obsidian 中安排、书写和回顾。DidaFocus 将行动系统与笔记系统连接为一个连续的工作流。
 </p>
 
 
 <p align="center">
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/stargazers"><img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaSync?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/releases/latest"><img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaSync?style=flat-square&color=00b894" alt="Latest Release"></a>
-<a href="https://github.com/SavingPot/Obsidian-DidaSync/blob/main/LICENSE"><img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaSync?style=flat-square&color=636e72" alt="License"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/stargazers"><img src="https://img.shields.io/github/stars/SavingPot/Obsidian-DidaFocus?style=flat-square&color=6c5ce7" alt="GitHub Stars"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/releases/latest"><img src="https://img.shields.io/github/v/release/SavingPot/Obsidian-DidaFocus?style=flat-square&color=00b894" alt="Latest Release"></a>
+<a href="https://github.com/SavingPot/Obsidian-DidaFocus/blob/main/LICENSE"><img src="https://img.shields.io/github/license/SavingPot/Obsidian-DidaFocus?style=flat-square&color=636e72" alt="License"></a>
 </p>
 
 <p align="center"><a href="./README_EN.md">English</a> | <b>简体中文</b></p>
@@ -34,7 +34,7 @@
 
 ### 在笔记里行动
 
-把 Markdown 的 `- [ ]` 关联到滴答任务；或按日、周、月、年把任务写进你的笔记模板。也可以直接在正文插入 `didasync` 代码块，把可交互的任务列表嵌进笔记，不用打开侧边栏。
+把 Markdown 的 `- [ ]` 关联到滴答任务；或按日、周、月、年把任务写进你的笔记模板。也可以直接在正文插入 `didafocus` 代码块，把可交互的任务列表嵌进笔记，不用打开侧边栏。
 
 要创建子任务，请先在“同步”设置中开启“根据缩进创建子任务”，再同步或关联父任务，缩进其下方的 checkbox 并执行创建滴答任务。
 
@@ -56,7 +56,7 @@
 
 | 功能 | 何时使用 | 入口 |
 | --- | --- | --- |
-| 双向任务同步 | 在两个应用中处理同一组任务 | DidaSync 侧边栏 / 命令“手动双向同步” |
+| 双向任务同步 | 在两个应用中处理同一组任务 | DidaFocus 侧边栏 / 命令“手动双向同步” |
 | 原生任务同步 | 希望在笔记中直接管理待办 | 设置 -> 同步 -> 启用原生任务同步 |
 | 任务写入笔记 | 写日记、周记、计划与复盘 | 命令“同步任务到笔记” |
 | 笔记内嵌任务块 | 想在正文里直接查看和勾选任务，不打开侧边栏 | 命令“插入笔记内嵌任务块” |
@@ -67,21 +67,21 @@
 
 > **两种笔记功能的区别**：任务写入笔记是按时间范围生成任务汇总；滴答笔记同步是把 NOTE 保存为单独的 Markdown 文件。两者可以同时使用。
 
-> **标签颜色说明**：滴答开放 API（`GET /open/v1/tag`）会返回标签颜色，DidaSync 同步时按标签名缓存并优先使用真实颜色；没有颜色（旧缓存或本地新建标签）时按标签名在本地稳定生成，仅用于界面区分，不会写回滴答账号。
+> **标签颜色说明**：滴答开放 API（`GET /open/v1/tag`）会返回标签颜色，DidaFocus 同步时按标签名缓存并优先使用真实颜色；没有颜色（旧缓存或本地新建标签）时按标签名在本地稳定生成，仅用于界面区分，不会写回滴答账号。
 
-> **收集箱颜色说明**：滴答开放 API 不提供收集箱颜色（清单接口的收集箱数据没有 `color` 字段，`POST /open/v1/preference` 也只返回时区），所以 **收集箱颜色无法自动同步，只能手动设置**。设置方法：`设置 -> DidaSync -> 界面 -> 启用收集箱颜色显示`，开启后「收集箱颜色」默认使用 `#7BCAD3`，也可以改成与滴答里一致的颜色；颜色只保存在本地，不会写回滴答账号。关闭开关则不显示颜色标记，点重置按钮恢复默认色。
+> **收集箱颜色说明**：滴答开放 API 不提供收集箱颜色（清单接口的收集箱数据没有 `color` 字段，`POST /open/v1/preference` 也只返回时区），所以 **收集箱颜色无法自动同步，只能手动设置**。设置方法：`设置 -> DidaFocus -> 界面 -> 启用收集箱颜色显示`，开启后「收集箱颜色」默认使用 `#7BCAD3`，也可以改成与滴答里一致的颜色；颜色只保存在本地，不会写回滴答账号。关闭开关则不显示颜色标记，点重置按钮恢复默认色。
 
 ## 3 步开始
 
 1. [安装并启用插件](#安装)。
-2. 打开 `设置 -> DidaSync -> OAuth`，完成 Dida365 或 TickTick 授权。
-3. 点击功能区 DidaSync 图标，或运行 **打开滴答清单**，然后执行一次 **手动双向同步**。
+2. 打开 `设置 -> DidaFocus -> OAuth`，完成 Dida365 或 TickTick 授权。
+3. 点击功能区 DidaFocus 图标，或运行 **打开滴答清单**，然后执行一次 **手动双向同步**。
 
 日常使用建议在 `设置 -> 同步` 开启自动同步。
 
 ## 使用指南
 
-完整操作与边界说明请阅读 [DidaSync 使用指南](./docs/USER_GUIDE_ZH.md)：
+完整操作与边界说明请阅读 [DidaFocus 使用指南](./docs/USER_GUIDE_ZH.md)：
 
 - [同步并组织任务](./docs/USER_GUIDE_ZH.md#同步并组织任务)
 - [在 Markdown 中管理待办](./docs/USER_GUIDE_ZH.md#在-markdown-中管理待办)
@@ -90,34 +90,34 @@
 - [安排、回顾与专注](./docs/USER_GUIDE_ZH.md#安排回顾与专注)
 - [MCP / AI](./docs/USER_GUIDE_ZH.md#mcp--ai桌面端)
 
-插件内也提供 **设置 -> DidaSync -> 指南**：按使用场景说明功能，并可直接跳转到相应设置。
+插件内也提供 **设置 -> DidaFocus -> 指南**：按使用场景说明功能，并可直接跳转到相应设置。
 
 ## 安装
 
 ### 官方插件市场
 
 1. 打开 Obsidian 的 `设置 -> 第三方插件`。
-2. 点击 `浏览`，搜索 `DidaSync`。
+2. 点击 `浏览`，搜索 `DidaFocus`。
 3. 安装并启用插件。
 
-![Obsidian 第三方插件市场中的 DidaSync](./assets/readme/zh/market.png)
+![Obsidian 第三方插件市场中的 DidaFocus](./assets/readme/zh/market.png)
 
 ### 手动安装
 
-1. 从 [Releases](https://github.com/SavingPot/Obsidian-DidaSync/releases) 下载最新的 `main.js`、`manifest.json` 和 `styles.css`。
-2. 放入 `<vault>/.obsidian/plugins/didasync/`。
+1. 从 [Releases](https://github.com/SavingPot/Obsidian-DidaFocus/releases) 下载最新的 `main.js`、`manifest.json` 和 `styles.css`。
+2. 放入 `<vault>/.obsidian/plugins/didafocus/`。
 3. 在 Obsidian 设置中启用插件。
 
 ## 授权与隐私
 
-- DidaSync 通过官方 OAuth 2.0 连接 Dida365 或 TickTick，不保存用户名或密码。
+- DidaFocus 通过官方 OAuth 2.0 连接 Dida365 或 TickTick，不保存用户名或密码。
 - OAuth token、MCP token 与插件设置均保存在本地 Obsidian 插件数据中。
 - MCP 服务仅监听本机 `127.0.0.1`；请勿公开 token。
 - 插件不上传遥测数据，也不包含广告。
 
 ### 不要把 `data.json` 同步到其他设备
 
-`.obsidian/plugins/didasync/data.json` 是**本机状态**，不是用来同步的文件。它保存 OAuth / MCP token（凭据）、本地任务缓存和待同步队列，而且 Obsidian 打开期间插件会不断重写它。用 Syncthing、Dropbox 等工具实时同步它会带来实际问题：
+`.obsidian/plugins/didafocus/data.json` 是**本机状态**，不是用来同步的文件。它保存 OAuth / MCP token（凭据）、本地任务缓存和待同步队列，而且 Obsidian 打开期间插件会不断重写它。用 Syncthing、Dropbox 等工具实时同步它会带来实际问题：
 
 - 两台设备同时写入会不断产生冲突文件（`data.sync-conflict-*.json`）、让任务缓存过期，还可能丢掉或重放待同步操作——例如在滴答服务器上出现重复任务。
 - 队列和每台设备各自的界面状态（折叠、排序等）都是设备本地的，跨设备合并没有意义。
@@ -125,8 +125,8 @@
 
 把 `data.json` 排除在同步范围之外：
 
-- **Syncthing**：把 `<vault>/.obsidian/plugins/didasync/data.json` 加进忽略规则（`.stignore`），或用其他方式排除这个文件。
-- 其他同步工具：如果支持按路径选择，排除同一个文件（或整个 `.obsidian/plugins/didasync/` 目录）。
+- **Syncthing**：把 `<vault>/.obsidian/plugins/didafocus/data.json` 加进忽略规则（`.stignore`），或用其他方式排除这个文件。
+- 其他同步工具：如果支持按路径选择，排除同一个文件（或整个 `.obsidian/plugins/didafocus/` 目录）。
 
 排除它不会丢东西：每台设备下次同步时会从服务器重建任务缓存，并用自己的 token 重新连接。
 
@@ -134,7 +134,7 @@
 
 ## 支持
 
-欢迎提交 [Issue](https://github.com/SavingPot/Obsidian-DidaSync/issues) 或 Pull Request。
+欢迎提交 [Issue](https://github.com/SavingPot/Obsidian-DidaFocus/issues) 或 Pull Request。
 
 ## 特别鸣谢
 

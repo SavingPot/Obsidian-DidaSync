@@ -1,5 +1,5 @@
 import { App, Notice, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { DEFAULT_SETTINGS } from "../../types";
 import { normalizePomodoroPresetMinutes } from "../../utils";
 import { DEFAULT_INBOX_COLOR, normalizeProjectColor } from "../../projectColor";
@@ -9,13 +9,14 @@ import { TASK_DATE_FILTER_LABEL_KEYS, TASK_DATE_FILTER_TAB_VALUES, TaskDateFilte
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class UISettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 
     render(containerEl: HTMLElement): void {
         const t = (key: MessageKey, params?: MessageParams) => this.t(key, params);
-        const languageSetting = new Setting(containerEl)
+        const generalSection = this.addSection(containerEl, t("settings.views.generalHeading"), { open: true });
+        const languageSetting = new Setting(generalSection)
             .setName(t("settings.language.name"))
             .setDesc(t("settings.language.desc"))
             .addDropdown(dropdown => dropdown
@@ -29,28 +30,28 @@ export class UISettingsView extends AbstractSettingsView {
                     new Notice(t("settings.language.reloadNotice"));
                 }));
         this.addReloadNote(languageSetting, t("settings.reloadNote.change"));
-        containerEl.createEl("h3", { text: t("settings.views.sidebarHeading") });
-        new Setting(containerEl).setName(t("settings.views.defaultViewMode.name")).setDesc(t("settings.views.defaultViewMode.desc")).addDropdown(d => d.addOption("task", t("settings.views.viewMode.task")).addOption("timeblock", t("settings.views.viewMode.timeblock")).setValue(this.plugin.settings.defaultViewMode || "task").onChange(async value => {
+        const sidebarSection = this.addSection(containerEl, t("settings.views.sidebarHeading"), { open: true });
+        new Setting(sidebarSection).setName(t("settings.views.defaultViewMode.name")).setDesc(t("settings.views.defaultViewMode.desc")).addDropdown(d => d.addOption("task", t("settings.views.viewMode.task")).addOption("timeblock", t("settings.views.viewMode.timeblock")).setValue(this.plugin.settings.defaultViewMode || "task").onChange(async value => {
             this.plugin.settings.defaultViewMode = value as any;
             await this.plugin.saveSettings();
         }));
-        new Setting(containerEl).setName(t("settings.views.showTimeline.name")).setDesc(t("settings.views.showTimeline.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showTimelineEntry !== false).onChange(async value => {
+        new Setting(sidebarSection).setName(t("settings.views.showTimeline.name")).setDesc(t("settings.views.showTimeline.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showTimelineEntry !== false).onChange(async value => {
             this.plugin.settings.showTimelineEntry = value;
             await this.plugin.saveSettings();
             this.plugin.updateOptionalEntryVisibility();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showPomodoro.name")).setDesc(t("settings.views.showPomodoro.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showPomodoroEntry !== false).onChange(async value => {
+        new Setting(sidebarSection).setName(t("settings.views.showPomodoro.name")).setDesc(t("settings.views.showPomodoro.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showPomodoroEntry !== false).onChange(async value => {
             this.plugin.settings.showPomodoroEntry = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        containerEl.createEl("h3", { text: t("settings.views.taskListHeading") });
-        new Setting(containerEl).setName(t("settings.views.autoSelectTitle.name")).setDesc(t("settings.views.autoSelectTitle.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.autoSelectTaskTitleOnOpen === true).onChange(async value => {
+        const taskListSection = this.addSection(containerEl, t("settings.views.taskListHeading"), { open: false });
+        new Setting(taskListSection).setName(t("settings.views.autoSelectTitle.name")).setDesc(t("settings.views.autoSelectTitle.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.autoSelectTaskTitleOnOpen === true).onChange(async value => {
             this.plugin.settings.autoSelectTaskTitleOnOpen = value;
             await this.plugin.saveSettings();
         }));
-        new Setting(containerEl).setName(t("settings.views.composerStyleDesktop.name")).setDesc(t("settings.views.composerStyleDesktop.desc")).addDropdown(dropdown => dropdown
+        new Setting(taskListSection).setName(t("settings.views.composerStyleDesktop.name")).setDesc(t("settings.views.composerStyleDesktop.desc")).addDropdown(dropdown => dropdown
             .addOption("compact", t("settings.views.composerStyle.compact"))
             .addOption("detailed", t("settings.views.composerStyle.detailed"))
             .setValue(this.plugin.settings.taskComposerStyleDesktop === "detailed" ? "detailed" : "compact")
@@ -59,7 +60,7 @@ export class UISettingsView extends AbstractSettingsView {
                 await this.plugin.saveSettings();
                 this.plugin.refreshTaskView();
             }));
-        new Setting(containerEl).setName(t("settings.views.composerStyleMobile.name")).setDesc(t("settings.views.composerStyleMobile.desc")).addDropdown(dropdown => dropdown
+        new Setting(taskListSection).setName(t("settings.views.composerStyleMobile.name")).setDesc(t("settings.views.composerStyleMobile.desc")).addDropdown(dropdown => dropdown
             .addOption("compact", t("settings.views.composerStyle.compact"))
             .addOption("detailed", t("settings.views.composerStyle.detailed"))
             .setValue(this.plugin.settings.taskComposerStyleMobile === "compact" ? "compact" : "detailed")
@@ -68,17 +69,17 @@ export class UISettingsView extends AbstractSettingsView {
                 await this.plugin.saveSettings();
                 this.plugin.refreshTaskView();
             }));
-        new Setting(containerEl).setName(t("settings.views.hideAllDayTimeRange.name")).setDesc(t("settings.views.hideAllDayTimeRange.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.hideAllDayTimeRange === true).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.hideAllDayTimeRange.name")).setDesc(t("settings.views.hideAllDayTimeRange.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.hideAllDayTimeRange === true).onChange(async value => {
             this.plugin.settings.hideAllDayTimeRange = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showQuickDateFilters.name")).setDesc(t("settings.views.showQuickDateFilters.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showQuickDateFilters !== false).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.showQuickDateFilters.name")).setDesc(t("settings.views.showQuickDateFilters.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showQuickDateFilters !== false).onChange(async value => {
             this.plugin.settings.showQuickDateFilters = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.defaultDateFilter.name")).setDesc(t("settings.views.defaultDateFilter.desc")).addDropdown(dropdown => {
+        new Setting(taskListSection).setName(t("settings.views.defaultDateFilter.name")).setDesc(t("settings.views.defaultDateFilter.desc")).addDropdown(dropdown => {
             TASK_DATE_FILTER_TAB_VALUES.forEach(value => dropdown.addOption(value, t(TASK_DATE_FILTER_LABEL_KEYS[value])));
             const current = this.plugin.settings.defaultDateFilter;
             dropdown.setValue(current && TASK_DATE_FILTER_TAB_VALUES.includes(current) ? current : "").onChange(async value => {
@@ -86,22 +87,22 @@ export class UISettingsView extends AbstractSettingsView {
                 await this.plugin.saveSettings();
             });
         });
-        new Setting(containerEl).setName(t("settings.views.includeOverdueInToday.name")).setDesc(t("settings.views.includeOverdueInToday.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.includeOverdueInTodayFilter !== false).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.includeOverdueInToday.name")).setDesc(t("settings.views.includeOverdueInToday.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.includeOverdueInTodayFilter !== false).onChange(async value => {
             this.plugin.settings.includeOverdueInTodayFilter = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showAllTaskLists.name")).setDesc(t("settings.views.showAllTaskLists.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAllTaskLists !== false).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.showAllTaskLists.name")).setDesc(t("settings.views.showAllTaskLists.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAllTaskLists !== false).onChange(async value => {
             this.plugin.settings.showAllTaskLists = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showAbandonedList.name")).setDesc(t("settings.views.showAbandonedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAbandonedList !== false).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.showAbandonedList.name")).setDesc(t("settings.views.showAbandonedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showAbandonedList !== false).onChange(async value => {
             this.plugin.settings.showAbandonedList = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showDeletedList.name")).setDesc(t("settings.views.showDeletedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showDeletedList !== false).onChange(async value => {
+        new Setting(taskListSection).setName(t("settings.views.showDeletedList.name")).setDesc(t("settings.views.showDeletedList.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.showDeletedList !== false).onChange(async value => {
             this.plugin.settings.showDeletedList = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
@@ -114,7 +115,7 @@ export class UISettingsView extends AbstractSettingsView {
             inboxColorPicker?.setDisabled(!enabled);
             inboxColorReset?.setDisabled(!enabled);
         };
-        new Setting(containerEl)
+        new Setting(taskListSection)
             .setName(t("settings.views.inboxColorEnabled.name"))
             .setDesc(t("settings.views.inboxColorEnabled.desc"))
             .addToggle(toggle => toggle
@@ -125,7 +126,7 @@ export class UISettingsView extends AbstractSettingsView {
                     applyInboxColorEnabledState(value);
                     this.plugin.refreshTaskView();
                 }));
-        new Setting(containerEl)
+        new Setting(taskListSection)
             .setName(t("settings.views.inboxColorOverride.name"))
             .setDesc(t("settings.views.inboxColorOverride.desc"))
             .addColorPicker(picker => {
@@ -155,8 +156,8 @@ export class UISettingsView extends AbstractSettingsView {
                     });
             });
 
-        containerEl.createEl("h3", { text: t("settings.views.dateDisplayHeading") });
-        new Setting(containerEl).setName(t("settings.views.relativeDateStyle.name")).setDesc(t("settings.views.relativeDateStyle.desc")).addDropdown(dropdown => dropdown
+        const dateDisplaySection = this.addSection(containerEl, t("settings.views.dateDisplayHeading"), { open: false });
+        new Setting(dateDisplaySection).setName(t("settings.views.relativeDateStyle.name")).setDesc(t("settings.views.relativeDateStyle.desc")).addDropdown(dropdown => dropdown
             .addOption("weekday", t("settings.views.relativeDateStyle.weekday"))
             .addOption("days", t("settings.views.relativeDateStyle.days"))
             .setValue(this.plugin.settings.relativeDateStyle === "days" ? "days" : "weekday")
@@ -166,19 +167,19 @@ export class UISettingsView extends AbstractSettingsView {
                 this.plugin.refreshTaskView();
             }));
 
-        containerEl.createEl("h3", { text: t("settings.views.calendarHeading") });
+        const calendarSection = this.addSection(containerEl, t("settings.views.calendarHeading"), { open: false });
         const defaultCalendarMode = this.plugin.settings.defaultCalendarMode === "month" || this.plugin.settings.defaultCalendarMode === "year" ? this.plugin.settings.defaultCalendarMode : "day";
-        new Setting(containerEl).setName(t("settings.views.calendarGranularity.name")).setDesc(t("settings.views.calendarGranularity.desc")).addDropdown(d => d.addOption("day", t("settings.views.calendarMode.day")).addOption("month", t("settings.views.calendarMode.month")).addOption("year", t("settings.views.calendarMode.year")).setValue(defaultCalendarMode).onChange(async value => {
+        new Setting(calendarSection).setName(t("settings.views.calendarGranularity.name")).setDesc(t("settings.views.calendarGranularity.desc")).addDropdown(d => d.addOption("day", t("settings.views.calendarMode.day")).addOption("month", t("settings.views.calendarMode.month")).addOption("year", t("settings.views.calendarMode.year")).setValue(defaultCalendarMode).onChange(async value => {
             this.plugin.settings.defaultCalendarMode = value as any;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.showCompleted.name")).setDesc(t("settings.views.showCompleted.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.defaultShowCompletedInCalendar === true).onChange(async value => {
+        new Setting(calendarSection).setName(t("settings.views.showCompleted.name")).setDesc(t("settings.views.showCompleted.desc")).addToggle(toggle => toggle.setValue(this.plugin.settings.defaultShowCompletedInCalendar === true).onChange(async value => {
             this.plugin.settings.defaultShowCompletedInCalendar = value;
             await this.plugin.saveSettings();
             this.plugin.refreshTaskView();
         }));
-        new Setting(containerEl).setName(t("settings.views.calendarColorMode.name")).setDesc(t("settings.views.calendarColorMode.desc")).addDropdown(dropdown => dropdown
+        new Setting(calendarSection).setName(t("settings.views.calendarColorMode.name")).setDesc(t("settings.views.calendarColorMode.desc")).addDropdown(dropdown => dropdown
             .addOption("priority", t("taskView.calendarColorMode.priority"))
             .addOption("project", t("taskView.calendarColorMode.project"))
             .addOption("tag", t("taskView.calendarColorMode.tag"))
@@ -188,13 +189,13 @@ export class UISettingsView extends AbstractSettingsView {
                 await this.plugin.saveSettings();
                 this.plugin.refreshTaskView();
             }));
-        new Setting(containerEl).setName(t("settings.views.hourHeight.name")).setDesc(t("settings.views.hourHeight.desc")).addSlider(slider => slider.setLimits(50, 100, 5).setValue(this.plugin.settings.timeBlockHourHeight || 80).setDynamicTooltip().onChange(async value => {
+        new Setting(calendarSection).setName(t("settings.views.hourHeight.name")).setDesc(t("settings.views.hourHeight.desc")).addSlider(slider => slider.setLimits(50, 100, 5).setValue(this.plugin.settings.timeBlockHourHeight || 80).setDynamicTooltip().onChange(async value => {
             this.plugin.settings.timeBlockHourHeight = value;
             await this.plugin.saveSettings();
             document.documentElement.style.setProperty("--dida-hour-height", value + "px");
         }));
 
-        new Setting(containerEl).setName(t("settings.views.startHour.name")).setDesc(t("settings.views.startHour.desc")).addDropdown(dropdown => {
+        new Setting(calendarSection).setName(t("settings.views.startHour.name")).setDesc(t("settings.views.startHour.desc")).addDropdown(dropdown => {
             for (let hour = 0; hour < 24; hour++) {
                 const label = hour.toString().padStart(2, "0") + ":00";
                 dropdown.addOption(hour.toString(), label);
@@ -206,14 +207,14 @@ export class UISettingsView extends AbstractSettingsView {
             });
         });
 
-        const pomodoroHeading = containerEl.createDiv({ cls: "setting-item-heading" });
+        const pomodoroHeading = calendarSection.createDiv({ cls: "setting-item-heading" });
         pomodoroHeading.createDiv({ text: t("settings.views.pomodoroHeading") });
         pomodoroHeading.createDiv({
             cls: "setting-item-description",
             text: t("settings.views.pomodoroHeadingDesc")
         });
 
-        new Setting(containerEl).setName(t("settings.views.shortBreak.name")).setDesc(t("settings.views.shortBreak.desc")).addSlider(slider =>
+        new Setting(calendarSection).setName(t("settings.views.shortBreak.name")).setDesc(t("settings.views.shortBreak.desc")).addSlider(slider =>
             slider.setLimits(1, 15, 1)
                 .setValue(this.plugin.settings.pomodoroSettings?.shortBreakMinutes || 5)
                 .setDynamicTooltip()
@@ -232,7 +233,7 @@ export class UISettingsView extends AbstractSettingsView {
                 })
         );
 
-        new Setting(containerEl).setName(t("settings.views.longBreak.name")).setDesc(t("settings.views.longBreak.desc")).addSlider(slider =>
+        new Setting(calendarSection).setName(t("settings.views.longBreak.name")).setDesc(t("settings.views.longBreak.desc")).addSlider(slider =>
             slider.setLimits(15, 30, 1)
                 .setValue(this.plugin.settings.pomodoroSettings?.longBreakMinutes || 15)
                 .setDynamicTooltip()
@@ -260,8 +261,8 @@ export class UISettingsView extends AbstractSettingsView {
                     });
                 })
         );
-        containerEl.createEl("h3", { text: t("settings.views.soundHeading") });
-        new Setting(containerEl)
+        const soundSection = this.addSection(containerEl, t("settings.views.soundHeading"), { open: false });
+        new Setting(soundSection)
             .setName(t("settings.views.completionSound.name"))
             .setDesc(t("settings.views.completionSound.desc"))
             .addToggle(toggle => toggle
@@ -271,7 +272,7 @@ export class UISettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 })
             );
-        new Setting(containerEl)
+        new Setting(soundSection)
             .setName(t("settings.views.completionSoundPath.name"))
             .setDesc(t("settings.views.completionSoundPath.desc"))
             .addText(text => text

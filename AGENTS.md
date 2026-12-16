@@ -1,4 +1,4 @@
-# AGENTS.md — DidaSync
+# AGENTS.md — DidaFocus
 
 ## 0. 适用范围与优先级
 
@@ -9,23 +9,23 @@
 ## 1. 项目一句话
 
 - Obsidian ↔ Dida365/TickTick 的任务同步插件（MIT 许可）。
-- 插件 id `didasync`；产物是 esbuild 打包的 `main.js`。
+- 插件 id `didafocus`；产物是 esbuild 打包的 `main.js`。
 
 ## 2. 构建 / 测试 / 部署
 
 - 构建：`npm run build`（esbuild → `main.js`）；监听：`npm run dev`。
 - 测试：`npm test`（跑全部）；单个如 `npm run test:i18n`。测试无框架，直接 tsc/esbuild + node。**无 lint 脚本**。
 - 类型检查：`npx tsc --noEmit`（src）与 `npx tsc -p tsconfig.tests.json --noEmit`（tests）必须均为 **0 错误**（`tsconfig` 保持 `noImplicitAny:false`、`strictNullChecks:false`）。
-- 部署（**改完 JS/CSS 必做**）：vault 路径读仓库根的 `.didasync-dev-config`（TOML，键 `vault-path = "<绝对路径>"`；已 gitignore，不要提交）。插件目录按 `manifest.json` 里的 `"id": "didasync"` 找——vault 里的文件夹名可能是 `dida-sync`，**不要写死目录名**：
+- 部署（**改完 JS/CSS 必做**）：vault 路径读仓库根的 `.didafocus-dev-config`（TOML，键 `vault-path = "<绝对路径>"`；已 gitignore，不要提交）。插件目录按 `manifest.json` 里的 `"id": "didafocus"` 找——vault 里的文件夹名可能是 `didafocus`，**不要写死目录名**：
 
   ```bash
-  VAULT="$(sed -n 's/^[[:space:]]*vault-path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' .didasync-dev-config | head -n 1 | sed 's:/*$::')"
-  PLUGIN_DIR="$(dirname "$(grep -l '"id": "didasync"' "$VAULT"/.obsidian/plugins/*/manifest.json | head -n 1)")"
+  VAULT="$(sed -n 's/^[[:space:]]*vault-path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' .didafocus-dev-config | head -n 1 | sed 's:/*$::')"
+  PLUGIN_DIR="$(dirname "$(grep -l '"id": "didafocus"' "$VAULT"/.obsidian/plugins/*/manifest.json | head -n 1)")"
   cp main.js styles.css manifest.json "$PLUGIN_DIR/"
   ```
 
   复制后在回复里写明部署路径，并让用户在 Obsidian 里 **Reload app without saving**（或禁用/启用插件）后自测。
-- **部署失败必须明说**：如果 `.didasync-dev-config` 不存在、缺少 `vault-path` 或值为空，或按 `"id": "didasync"` 找不到插件目录，**不要跳过、也不要当作成功**；在回复里明确写「**部署失败：<原因>**」，并说明用户需要补什么（例如在 `.didasync-dev-config` 里写 `vault-path = "<vault 绝对路径>"`），再做后续操作。
+- **部署失败必须明说**：如果 `.didafocus-dev-config` 不存在、缺少 `vault-path` 或值为空，或按 `"id": "didafocus"` 找不到插件目录，**不要跳过、也不要当作成功**；在回复里明确写「**部署失败：<原因>**」，并说明用户需要补什么（例如在 `.didafocus-dev-config` 里写 `vault-path = "<vault 绝对路径>"`），再做后续操作。
 - 发布：打 tag → `.github/workflows/release.yml` 自动构建并上传 `main.js/manifest.json/styles.css`；版本用 `npm run version`（`version-bump.mjs`）。
 
 ## 3. 模块地图（先看这里，别全仓搜）
@@ -49,7 +49,7 @@
 | `src/managers/SyncManager.ts` | 核心同步门面 |
 | `src/managers/NativeTaskSyncManager.ts` | markdown `- [ ]` 行 ↔ 滴答（**仅带链接的行**） |
 | `src/managers/NoteSyncManager.ts` | 滴答**笔记** ↔ Obsidian 笔记（默认关） |
-| `src/managers/TaskNoteSyncManager.ts` | 把任务写进笔记的 didasync 块（**手动/快照**） |
+| `src/managers/TaskNoteSyncManager.ts` | 把任务写进笔记的 didafocus 块（**手动/快照**） |
 | `src/managers/RepeatTaskManager.ts`、`src/core/RRuleParser.ts` | 重复规则 |
 | `src/managers/McpServerManager.ts` | MCP 服务（**桌面专用**） |
 | `src/api/DidaApiClient.ts` | Dida/TickTick HTTP API |
@@ -62,7 +62,7 @@
 | `src/editor/NativeTaskActionExtension.ts` | 编辑器里 `- [ ]` 行尾的按钮 |
 | `src/platform/DesktopOAuthCallbackServer.ts` | 桌面 OAuth 回调服务器 |
 | `src/settings/views/*` | 设置页分区 |
-| `src/skills/dida-skill-doc.ts`、`skills/dida.md` | MCP 的 skill 文档 |
+| `src/skills/didafocus-skill-doc.ts`、`skills/didafocus.md` | MCP 的 skill 文档 |
 | `styles.css` | **同一选择器多处重复定义**；新规则**追加到末尾** |
 
 ## 4. 已知坑（改前必读，避免试错长尾）
@@ -75,11 +75,11 @@
    - 任务同步：滴答 ↔ `data.json`（`SyncManager` / `sync/*`）
    - 原生任务同步：markdown `- [ ]` 行 ↔ 滴答（`NativeTaskSyncManager`，**仅带 Dida 链接的行**）
    - 笔记同步：滴答笔记 ↔ Obsidian 笔记（`NoteSyncManager`，默认关）
-   - 任务写入笔记块：把某范围任务写进 `> [!todo]` didasync 块（`TaskNoteSyncManager`，**手动/快照**）
+   - 任务写入笔记块：把某范围任务写进 `> [!todo]` didafocus 块（`TaskNoteSyncManager`，**手动/快照**）
 6. **链接即契约**：`[🔗Dida](obsidian://dida-task?didaId=…)` 是行与滴答任务的绑定键，去链接=断开同步。解析/生成只走 `taskLineFormat.ts`，别自写正则。
 7. **别重造抽象**：vault 读写走 Obsidian API；同步走现有 service；不要绕过它们直接改文件或自建 HTTP。
 8. **端口/服务**：MCP 绑 `127.0.0.1:${mcpPort||35829}`（桌面专用）；OAuth 回调端口 `serverPort`（默认 `8080`）。不要改默认端口。
-9. **对外事件契约**：广播用 `eventOut.ts` 的 `dida-sync:task-completed` / `dida-sync:task-uncompleted`（payload `version: 1`）；下游依赖其结构，改结构视为 breaking，需升 `version`。
+9. **对外事件契约**：广播用 `eventOut.ts` 的 `dida-focus:task-completed` / `dida-focus:task-uncompleted`（payload `version: 1`）；下游依赖其结构，改结构视为 breaking，需升 `version`。
 10. **日期按时区**：按本地时区（如 `+08:00`）比较"今天"，不要用 UTC 直接判。
 11. **不要用浏览器原生 tooltip**：给元素加 `title` 弹出的是系统 tooltip（慢、无主题样式、样式和 Obsidian 不一致）。要 tooltip 就 `import { setTooltip } from "obsidian"` 后 `setTooltip(el, text)`；它内部会写 `aria-label`，所以纯无障碍标记单独用 `aria-label` 也可以。**新代码禁止 `setAttribute("title", …)`**。
 12. **自定义图标按钮会吃 Obsidian 全局按钮样式**：Obsidian 的 `button:not(.clickable-icon)` 优先级是 (0,1,1)，**高于任何单类选择器 (0,1,0)**，所以单个类名写的 `border: none / background: transparent` 会被它盖掉（表现为按钮有边框），它的大内边距还会把 flex 里的 `svg` 挤到几像素（表现为图标极小）。正确做法（见 `styles.css` 的 `.dida-task-context-icon-btn`）：
@@ -94,7 +94,7 @@
 18. **Obsidian 全局 `input[type=text]` 样式会压过插件类名**：基础态 `input[type=text] { background: var(--background-modifier-form-field); … }` 优先级 (0,1,1)，悬停态 `@media(hover:hover) input[type=text]:where(:not(:disabled)):hover { background-color: var(--background-modifier-form-field-hover); … }` 优先级 (0,2,1)，都比单类 (0,1,0) / 两个类 (0,2,0) 高。症状：嵌在灰色圆角行里的标签搜索框（`.dida-task-tag-menu .dida-tag-menu-input`，本应 `background: transparent`）一悬停就变成白色表单底。正确做法：插件规则带上同样的伪类提权，如 `.dida-task-tag-menu .dida-tag-menu-input:hover { background-color: transparent; }`（(0,3,1)）；要覆盖基础态则至少用两层类名。改输入框底色/边框前先查 Obsidian `resources/` 里 `obsidian.asar` 内的 `app.css`（`npx @electron/asar extract-file obsidian.asar app.css`）。
 19. **滴答把「单点时间」存成 `startDate == dueDate`**：本地只写 `dueDate` 的任务，同步回来后两个字段都存在且相等。症状：列表时间行显示 `15:15～15:15`；打开时间选择器被当成时间段，结束时刻自动补成 `start + 60` 分钟（显示 `15:15～16:15`），点「确定」把假区间写回。正确做法：判定单点时间用**时间戳相等**（`startDate.getTime() === dueDate.getTime()`；不要比 `HH:mm` 字符串，跨天同刻不是单点）：列表只显示一个时刻；`createTaskScheduleState` 遇到相等时间戳按「单一日期 + 时刻」回填（`mode: "date"`、`isAllDay: false`、`endMinutes` 取该时刻），只有真正的时间段（end > start）才走 range 并强制结束晚于开始。`taskScheduleSync.ts` 的 `hasTaskTimeRange` / `areSameTaskDateTime` 已是同口径；`tests/taskSchedule.test.ts` 有单点时间回填用例。
 20. **任务列表「展开/收起子任务」的按钮在筛选态会看起来失灵**：`renderTaskListContent` 在 `hasActiveTaskFilter()`（日期筛选或搜索）为真时把 `forceExpandedTaskKeys` 设为全部 `renderableTaskKeys`，渲染门（`collectTaskRowEntries`）无条件强制展开匹配任务的子任务，因此手动收起无效。正确做法：强制展开只对**没有显式收起状态**（`childTaskCollapsedStates` 无该 key 或非 `true`）的任务生效；`toggleTaskChildrenCollapsed` 取反时按「当前可见状态」（筛选态下无显式状态的匹配项视为已展开）计算，并 `renderTaskList()`（已无 preserveScroll/preserveSearch 参数，keyed 增量自然保留滚动位置）。行内的计数按钮还要 `onmousedown` 阻止冒泡 + `click` `preventDefault`（行是 `draggable`），与时间段视图的 `renderTimeBlockChildToggle` 保持一致。
-21. **远端完成只广播、不写「已完成」缓存**：`TaskSyncService` 检测到滴答端完成（状态由未完成变为 `2`，或对账补判）时只调 `notifyRemoteTaskCompleted`（广播给 mover 等外部插件），不会写 `settings.completedTasks`；而「已完成」视图只读该缓存，且 `completedTaskCacheSegments` 标记该月区间已覆盖后不会重新拉取，所以手机上完成的任务在 DidaSync 已完成里缺失。正确做法：`notifyRemoteTaskCompleted` 里先 `upsertCompletedTaskCache(task)`（早于 24h 静默判断）再广播；对称地 `emitTaskUncompletedEvent` 里 `removeCompletedTaskCache(task)`，避免远端取消完成后残留脏数据。**但缓存维护绝不能挡住广播**：`TaskSyncService` 的两个调用点都 `try {} catch (e) {}` 吞异常，缓存写入一抛（如 `completedTasks` 里混入 null 脏条目），广播就被跳过，mover 静默失效——症状是「已完成视图修复后 mover 反而收不到完成」。所以两处缓存调用都包 `try/catch` + `console.warn`，且 `upsert/removeCompletedTaskCache` 先经 `sanitizeCompletedTaskCacheEntries` 清掉非对象条目（顺带修复脏缓存）。回归用例见 `tests/remoteCompletionCache.test.ts`（`npm run test:remote-completion-cache`）。
+21. **远端完成只广播、不写「已完成」缓存**：`TaskSyncService` 检测到滴答端完成（状态由未完成变为 `2`，或对账补判）时只调 `notifyRemoteTaskCompleted`（广播给 mover 等外部插件），不会写 `settings.completedTasks`；而「已完成」视图只读该缓存，且 `completedTaskCacheSegments` 标记该月区间已覆盖后不会重新拉取，所以手机上完成的任务在 DidaFocus 已完成里缺失。正确做法：`notifyRemoteTaskCompleted` 里先 `upsertCompletedTaskCache(task)`（早于 24h 静默判断）再广播；对称地 `emitTaskUncompletedEvent` 里 `removeCompletedTaskCache(task)`，避免远端取消完成后残留脏数据。**但缓存维护绝不能挡住广播**：`TaskSyncService` 的两个调用点都 `try {} catch (e) {}` 吞异常，缓存写入一抛（如 `completedTasks` 里混入 null 脏条目），广播就被跳过，mover 静默失效——症状是「已完成视图修复后 mover 反而收不到完成」。所以两处缓存调用都包 `try/catch` + `console.warn`，且 `upsert/removeCompletedTaskCache` 先经 `sanitizeCompletedTaskCacheEntries` 清掉非对象条目（顺带修复脏缓存）。回归用例见 `tests/remoteCompletionCache.test.ts`（`npm run test:remote-completion-cache`）。
 22. **任务列表多选（仅列表视图）的入口分工**：桌面端 `Ctrl/Cmd+点击` 切换选中、`Shift+点击` 按 `lastRenderedTaskRowKeys`（渲染顺序）做范围选、`Esc` 退出；手机端行**不可拖动**（`draggable` 与 `_enableTaskDragToMarkdown` 都受 `Platform.isMobile` 门控），**长按（contextmenu）= 进入多选**，原来的右键菜单改由**任务详情浮层右下角**的「⋯」按钮（`.dida-task-detail-more-btn`，仅手机渲染，`TaskDetailsPanel` 的 `onMoreActions` 回调由宿主 TaskView 接到 `openTaskContextMenu`；任务行右侧不再有 ⋯）打开。注意三点：① 长按后浏览器可能补发合成 click，会把刚选中的行又取消——用 `suppressSelectionClickUntil`（400ms）吞掉；② 选中键统一用 `getDidaTaskTreeKey`，`renderTaskList` 的 finally 里 `pruneTaskSelection` 会把不在本次渲染行里的键清掉，从而切到完成页 / 时间块 / 笔记视图时自动退出多选；③ 批量完成要跳过「已达标」的任务（`(current.status === 2) === completeTarget`），否则父任务级联完成子任务后，子任务会被反向切换回去。底部 UI 仿滴答原版：多选期间用 `.dida-task-selection-header`（返回箭头 + 「选中 N 项」，`prepend` 到滚动容器并隐藏常规标题栏）＋ `.dida-task-selection-bar`（`position: sticky; bottom: 0`，左侧「全选」，右侧日期 / 移动 / 删除 / ⋮ 四个图标；完成与优先级放在 ⋮ 的 Obsidian Menu 里，`setChecked` 显示共同优先级）。两条都是滚动容器（`.view-content`）的直系子元素，别改成 body 级 fixed 浮层。多选期间行首 `.dida-task-select-marker` 替代完成勾选框（`is-task-selectable` 隐藏原 checkbox，`is-task-selected` 显示蓝勾），顶部栏右侧「取消」按钮退出多选。手机端行右键菜单（`TaskContextMenu`）走 `is-mobile-sheet`：顶部对齐 `.dida-task-filter-bar`（新建任务条）覆盖它、全宽、maxHeight 到屏底；二级菜单走 `TaskMenuBase.openSubmenu` 里的 `is-mobile-sheet-submenu` 分支，同宽叠在触发项下方（否则侧向展开会被屏幕夹到主面板上）。二级菜单的开关：`pointerenter` 只在 `pointerType === "mouse"` 时开门（触摸点按会先 pointerenter 再 click，悬停也开门就永远折不上，见「移动到 / 开始专注只能开不能关」）；触摸的 `click` 按 `submenuEl.dataset.kind === kind` 做折叠开关，鼠标 click 维持「打开」不闪烁。手机端打开面板时同时 `enableMobileBackdrop()`：body 级黑色遮罩 `.dida-task-menu-backdrop`（z-index 949，低于菜单 950/951、高于详情浮层 900），遮罩点按关闭，走通用接口 `attachBackdropDismiss`（`src/utils.ts`，与日期/时间选择遮罩共用）：`touchstart` 里 `preventDefault` 后立即关闭，preventDefault 用来吞掉合成 click，否则菜单被移除后点击会穿透到底下的任务行 / 输入框；系统侧滑返回由 Obsidian 移动端接管、插件不拦截（该诉求已删除，别再尝试）；`bindGlobalEvents` 的 outside pointerdown 要跳过遮罩（`backdropEl.contains(target) → return`），把关闭交给遮罩自己。**不要用 `history.pushState` + `popstate` 拦 Android 返回 / 侧滑返回**：Obsidian 移动端自己接管返回手势，popstate 收不到；而且每次主动关闭都 `history.back()` 会触发应用级返回，造成「操作菜单后视图乱跳」。遮罩清理只在 `TaskMenuBase.teardown()`（`close()` 所有路径都经过它），别在子类另写；遮罩存在时要配 `body:has(.dida-task-menu-backdrop) .tooltip { z-index: 10050; }`，否则菜单内 tooltip 被遮罩盖住（同第 16 条）。
 23. **同步等背景刷新不许关掉打开着的详情浮层 / 右键菜单，也不许重建已复用的任务节点**：列表/日历/时间线均为 keyed 增量，内容刷新不重建外壳与任务根节点，详情浮层锚点通常保持连接；不要先关后开（`.dida-task-details-popup` 有 120ms 入场动画，会重放闪烁）。列表侧 `TaskStore` delta → `handleTaskStoreDelta` → keyed 重绘 → `refreshOpenDetailsFromStore`：**编辑中**（`TaskDetailsPopup.isEditing()`）只 `retarget` 不重建、不 flush；**空闲态**仅在任务变化时在同一个浮层元素里原位重绘并恢复 `popup.el.scrollTop`；行找不到则关闭（关闭会 flush）；回调用 `findTaskRowElement` 取实时锚点。日历/时间块侧任务根节点按 key 复用，`syncOpenDetailsAfterCalendarRender` 仅在锚点失联时关闭、否则 `reposition()`。右键菜单不随内容重绘关闭，动作前用 `TaskContextMenu.resolveTaskItem()` / `findTaskRowElement` 解析实时锚点；`renderTaskList` 末尾 `closeOrphanedTaskContextMenu()` 在任务被删除/筛掉后闭合菜单。**`taskDetailsTask` 必须在 `openTaskDetailsPopup()` 之后赋值**：该函数开头 `closeTaskDetailsPopup()` 会把它置空；`onDismiss` 可能在赋值前触发，用 `dismissed` 标记兜底。**外部点按按层判定**：详情浮层通过 `layerManager.open` 登记（`ignoreHostOverlayTargets: true`，`ignoreOutsideTarget` 排除 `.dida-timeline-custom-window, .dida-task-header`，点顶栏不算点外部）；日期/时间选择器等更高层由层栈按归属处理，不会误关详情。**不要用 `history.pushState` + `popstate` 拦 Android 返回 / 侧滑返回**（Obsidian 移动端接管返回手势，主动关闭 `history.back()` 会造成视图乱跳）；移动端菜单遮罩用 `attachBackdropDismiss`，清理只在 `TaskMenuBase.teardown()`。
 24. **原生 Menu 在下方放不下时向上翻转会盖住触发按钮**：`Menu.showAtPosition({x, y})` 内部在 `y + 菜单高 > 视口高` 时把菜单翻到上方，并让菜单底边停在 `y + 2`（top = `y - 菜单高 + 2`）；我们原来传 `y = anchorRect.bottom + 4`，翻转后菜单从按钮下沿往上整个盖住按钮（症状：详情底栏「清单 / 优先级」、多选底栏菜单打开后压住原按钮）。修复在 `utils.showToggleMenu`：`showAtPosition` 返回后（桌面端同步挂载）读 `menu.dom`（公开 d.ts 没有，用 `unknown` 断言）的 `getBoundingClientRect()`，若与锚点垂直相交就把 top 上移到「菜单底边 = 按钮顶边 - 4」；上方也放不下完整菜单（top < 8）时改为按钮左侧展开（`left = 按钮左边 - 菜单宽 - 4`），保证不遮按钮。移动端菜单是 sheet（`mod-sheet`），跳过修正。`menu.dom` 是内部属性，Obsidian 升级后若改名需对照 app.js 重新核对。
@@ -118,7 +118,7 @@
 - [ ] `npm run build` 通过
 - [ ] `npm test` 全绿
 - [ ] `npx tsc --noEmit` 与 `npx tsc -p tsconfig.tests.json --noEmit` 均为 **0 错误**
-- [ ] 改了 JS/CSS：按 §2 部署到 `.didasync-dev-config` 指向的 vault（回复里给出部署路径），Reload 后自测；**部署失败（无配置/找不到目录）必须在回复里明确写出「部署失败：原因」**
+- [ ] 改了 JS/CSS：按 §2 部署到 `.didafocus-dev-config` 指向的 vault（回复里给出部署路径），Reload 后自测；**部署失败（无配置/找不到目录）必须在回复里明确写出「部署失败：原因」**
 - [ ] 改了 i18n
 - [ ] 改了对外事件或行格式：说明兼容性影响与 `version` 处理
 
@@ -150,13 +150,17 @@
 
 ### 6.3 用户说「合并」（没提 PR）时
 
-1. **合并前先检查 `git status`**：确认工作区没有未提交的无关改动或未跟踪的临时/敏感文件（如 `.didasync-dev-config`、`data.json`）。
-2. 在当前分支 commit 全部相关改动。
-3. `git switch main && git pull --ff-only`。
-4. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
-5. **合并后重跑 §5 验证**（build / test / tsc）。
-6. **合并完直接推送**：`git push origin main`，不要再询问用户。
-7. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
+**默认把所有改动都合并**：用户说「合并」时指的是**工作区里当前所有未提交的改动**（不止本次会话的变更），包括别的并行会话 / 分支留下的 WIP。
+
+1. **本次对话中第一次合并前先问一句**：「要把工作区里的所有改动都合并吗？包括 <列出非本会话的改动>」。用户确认后再继续；同一对话后续再说「合并」时不必重复询问（除非又出现了新的、明显无关的改动）。
+2. **合并前检查 `git status`**：列出全部改动并区分哪些不是本会话产生的；敏感 / 临时文件（`.didafocus-dev-config`、`data.json`、其他 token 文件）一律不提交，在回复里说明已跳过。
+3. **按逻辑拆成原子 commit**：许可证、同步修复、索引修复、当前功能等互不相关的改动分别提交（在同一分支上连续提交即可，这是 §6.1「一个分支只做一件事」在合并场景下的例外），不要把无关改动混进一个 commit。
+4. 需要切分支 / 跑验证时，用 `git stash push -u --keep-index` 之类把非本会话改动暂存，合并完成后 `git stash pop` 原样恢复；**这些改动不能丢**。
+5. `git switch main && git pull --ff-only`。
+6. `git merge --no-ff <branch>`（保留特性边界；冲突就地解决并在回复里说明）。
+7. **合并后重跑 §5 验证**（build / test / tsc）。
+8. **合并完直接推送**：`git push origin main`，不要再询问用户。
+9. `git branch -d <branch>`；若分支 push 过，再 `git push origin --delete <branch>`。
 
 ### 6.4 用户要 PR 时
 

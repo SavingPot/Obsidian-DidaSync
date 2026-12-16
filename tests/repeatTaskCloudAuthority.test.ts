@@ -18,7 +18,7 @@ const originalLoad = (Module as any)._load;
         };
     }
     if (request === "../main" || request.endsWith("/main")) {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     if (request === "../views/TaskView" || request.endsWith("/views/TaskView")) {
         return {

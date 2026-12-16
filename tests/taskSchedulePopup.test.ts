@@ -7,6 +7,7 @@ const originalLoad = (Module as any)._load;
 const obsidianMock = {
     App: class { },
     ItemView: class { },
+    Component: class { },
     MarkdownRenderChild: class { },
     WorkspaceLeaf: class { },
     Notice: class { },

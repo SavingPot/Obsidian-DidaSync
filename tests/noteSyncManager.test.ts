@@ -28,7 +28,7 @@ const obsidianMock = {
 
 (Module as any)._load = function (request: string, parent: unknown, isMain: boolean) {
     if (request === "obsidian") return obsidianMock;
-    if (request === "../main" || request.endsWith("/main")) return class DidaSyncPlugin { };
+    if (request === "../main" || request.endsWith("/main")) return class DidaFocusPlugin { };
     return originalLoad.call(this, request, parent, isMain);
 };
 

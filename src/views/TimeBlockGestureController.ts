@@ -1,4 +1,4 @@
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { MessageKey, MessageParams } from "../i18n";
 import {
     clampMinutes,
@@ -13,7 +13,7 @@ import {
 } from "../timeGrid";
 
 export interface TimeBlockGestureHost {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     getContainerEl(): HTMLElement;
     getSelectedDate(): Date | null;
     getRelativeDayLabelOptions(): any;
@@ -31,7 +31,7 @@ export class TimeBlockGestureController {
 
     constructor(private host: TimeBlockGestureHost) {}
 
-    private get plugin(): DidaSyncPlugin { return this.host.plugin; }
+    private get plugin(): DidaFocusPlugin { return this.host.plugin; }
     private get containerEl(): HTMLElement { return this.host.getContainerEl(); }
     private get selectedDate(): Date | null { return this.host.getSelectedDate(); }
 

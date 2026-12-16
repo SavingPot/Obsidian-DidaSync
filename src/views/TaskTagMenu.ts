@@ -1,5 +1,5 @@
 import { Platform, setTooltip } from "obsidian";
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import type { MessageKey, MessageParams } from "../i18n";
 import { setIconElement } from "../utils";
 import { LAYER_Z, LayerHandle, layerManager } from "../layerManager";
@@ -13,7 +13,7 @@ export interface TaskTagMenuAnchor {
 }
 
 export interface TaskTagMenuOptions {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     /** 触发按钮的位置（用 getBoundingClientRect() 取）。 */
     anchorRect: TaskTagMenuAnchor;
     /** "right" 时浮层右边对齐锚点，便于挂在输入框右侧按钮下方。 */
@@ -31,7 +31,7 @@ export interface TaskTagMenuOptions {
 }
 
 /** 汇总所有任务上出现过的标签，供选择器展示。 */
-export function collectExistingTags(plugin: DidaSyncPlugin): string[] {
+export function collectExistingTags(plugin: DidaFocusPlugin): string[] {
     const existing = new Set<string>();
     (plugin.settings.tasks || []).forEach((task) => {
         (task.tags || []).forEach((tag) => {

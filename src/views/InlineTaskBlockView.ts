@@ -1,6 +1,5 @@
 import { MarkdownRenderChild } from "obsidian";
-import type { App, WorkspaceLeaf } from "obsidian";
-import type DidaSyncPlugin from "../main";
+import type DidaFocusPlugin from "../main";
 import { MessageKey, MessageParams } from "../i18n";
 import { resolveTaskIndex } from "../taskIndex";
 import { getDidaTaskTreeKey } from "../taskTree";
@@ -21,7 +20,7 @@ import { TaskScheduleValue } from "../taskSchedule";
 import { DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { TaskDetailsPanel, TaskDetailsPopup } from "./TaskDetailsPanel";
 import { TaskContextMenu, TaskContextMenuHost } from "./TaskContextMenu";
-import { TaskView } from "./TaskView";
+import { TaskViewSurface } from "./TaskView";
 import { PomodoroController } from "./PomodoroController";
 import { openAddTaskModal } from "../modals/addTaskModalHost";
 import { duplicateTaskFromHost } from "./taskDuplicate";
@@ -29,14 +28,14 @@ import { duplicateTaskFromHost } from "./taskDuplicate";
 const MOBILE_MENU_LONG_PRESS_MS = 480;
 
 /**
- * 笔记正文里的内嵌任务块（```didasync）。
+ * 笔记正文里的内嵌任务块（```didafocus）。
  *
  * 与四象限 / 时间线一样是「脱离 TaskView 的独立任务面」：数据走 TaskStore，
  * 完成勾选框、标题、标签、检查项进度全部复用 taskPresenter / taskCardRenderer，
  * 详情浮层复用 TaskDetailsPopup + TaskDetailsPanel，不另写一套渲染。
  */
 export class InlineTaskBlockChild extends MarkdownRenderChild {
-    private readonly plugin: DidaSyncPlugin;
+    private readonly plugin: DidaFocusPlugin;
     private readonly source: string;
     private config: InlineTaskBlockConfig = { range: { kind: "filter", filter: "today" }, projects: [], title: "" };
     private configError: string | null = null;
@@ -54,10 +53,10 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
     private menuLongPressOrigin: { x: number; y: number; item: HTMLElement; task: DidaTask } | null = null;
     private menuLongPressActivated = false;
     private suppressRowClickUntil = 0;
-    private mountedTaskView: TaskView | null = null;
+    private mountedSurface: TaskViewSurface | null = null;
     private disposed = false;
 
-    constructor(containerEl: HTMLElement, source: string, plugin: DidaSyncPlugin) {
+    constructor(containerEl: HTMLElement, source: string, plugin: DidaFocusPlugin) {
         super(containerEl);
         this.source = source;
         this.plugin = plugin;
@@ -105,10 +104,10 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
 
     onunload(): void {
         this.disposed = true;
-        const mounted = this.mountedTaskView;
-        this.mountedTaskView = null;
+        const mounted = this.mountedSurface;
+        this.mountedSurface = null;
         if (mounted) {
-            try { void (mounted as any).close(); } catch (e) { }
+            try { void mounted.close(); } catch (e) { }
         }
         this.unsubscribeTaskStore();
         this.cancelMenuLongPress();
@@ -123,28 +122,25 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
     }
 
     /**
-     * 把真正的 TaskView（与侧边栏同一个类）挂进笔记块。
-     *
-     * Obsidian 的 View.open(parentEl) 就是 workspace 用来挂载视图的入口：
-     * 把 view.containerEl append 到 parentEl，再 load() + onOpen()。
-     * 这里用一个只提供 app / containerEl / history / on 的「无主 leaf」实例化视图，
-     * 不注册进 workspace，所以不会出现在标签页或侧边栏里。
+     * 把 TaskViewSurface（与侧边栏同一份实现）挂进笔记块。
+     * 不经过 ItemView/leaf，容器与滚动宿主都是普通 DOM 节点。
      */
     private async mountFullTaskView(root: HTMLElement): Promise<void> {
         const mount = root.createDiv("dida-inline-full-task-view");
-        let view: TaskView | null = null;
+        let surface: TaskViewSurface | null = null;
         try {
-            view = new TaskView(createHeadlessLeaf(this.plugin.app), this.plugin);
-            this.mountedTaskView = view;
-            await (view as any).open(mount);
-            if (this.disposed || this.mountedTaskView !== view) {
-                try { await (view as any).close(); } catch (e) { }
+            const contentEl = mount.createDiv("dida-inline-task-view-embed");
+            surface = new TaskViewSurface(this.plugin, contentEl, contentEl);
+            this.mountedSurface = surface;
+            await surface.open();
+            if (this.disposed || this.mountedSurface !== surface) {
+                try { await surface.close(); } catch (e) { }
                 return;
             }
-            view.containerEl.addClass("dida-inline-task-view-embed");
         } catch (error) {
-            console.error("[DidaSync] 在笔记里挂载完整任务视图失败", error);
-            if (this.mountedTaskView === view) this.mountedTaskView = null;
+            console.error("[DidaFocus] 在笔记里挂载完整任务视图失败", error);
+            if (this.mountedSurface === surface) this.mountedSurface = null;
+            try { await surface?.close(); } catch (e) { }
             mount.empty();
             mount.addClass("is-error");
             mount.createDiv({
@@ -589,8 +585,8 @@ export class InlineTaskBlockChild extends MarkdownRenderChild {
     }
 }
 
-const inlinePomodoroControllers = new WeakMap<DidaSyncPlugin, PomodoroController>();/** 内嵌块的「开始专注」：优先复用侧栏任务视图的控制器；没有就按插件共享一个。 */
-function getInlinePomodoroController(plugin: DidaSyncPlugin): PomodoroController {
+const inlinePomodoroControllers = new WeakMap<DidaFocusPlugin, PomodoroController>();/** 内嵌块的「开始专注」：优先复用侧栏任务视图的控制器；没有就按插件共享一个。 */
+function getInlinePomodoroController(plugin: DidaFocusPlugin): PomodoroController {
     const existing = plugin.getTaskViewSafely()?.pomodoro;
     if (existing) return existing;
     let controller = inlinePomodoroControllers.get(plugin);
@@ -604,27 +600,4 @@ function getInlinePomodoroController(plugin: DidaSyncPlugin): PomodoroController
         inlinePomodoroControllers.set(plugin, controller);
     }
     return controller;
-}
-
-interface HeadlessLeafStub {
-    app: App;
-    containerEl: HTMLElement;
-    history: { backHistory: unknown[]; forwardHistory: unknown[] };
-    /** ItemView.load() 会 registerEvent(leaf.on(...))，EventRef 形状是 { e: { offref(ref) } }。 */
-    on: () => { e: { offref(ref: unknown): void } };
-}
-
-/**
- * 不给 workspace 的「无主 leaf」：View / ItemView 构造只用到
- * leaf.app、leaf.containerEl、leaf.history 和 leaf.on（对照 Obsidian app.js 的 View/ItemView）。
- */
-function createHeadlessLeaf(app: App): WorkspaceLeaf {
-    const emitter = { offref(_ref: unknown) { } };
-    const stub: HeadlessLeafStub = {
-        app,
-        containerEl: document.createElement("div"),
-        history: { backHistory: [], forwardHistory: [] },
-        on: () => ({ e: emitter })
-    };
-    return stub as unknown as WorkspaceLeaf;
 }

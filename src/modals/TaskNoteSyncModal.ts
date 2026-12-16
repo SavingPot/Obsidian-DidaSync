@@ -1,10 +1,10 @@
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import {
     TaskNoteDidaBlockAnalysis,
     TaskNoteSyncRangeType
 } from "../managers/TaskNoteSyncManager";
-import { DidaSyncBlockConfig } from "../taskNoteBlock";
+import { DidaFocusBlockConfig } from "../taskNoteBlock";
 import { ProjectCatalogEntry } from "../types";
 import { DatePickerModal } from "./DatePickerModal";
 import { TaskNoteProjectPickerModal } from "./TaskNoteProjectPickerModal";
@@ -12,7 +12,7 @@ import { TaskNoteProjectPickerModal } from "./TaskNoteProjectPickerModal";
 type TaskNoteSyncModalMode = "note" | "blocks";
 
 export class TaskNoteSyncModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     sourceFile: TFile | null;
     targetFile: TFile | null = null;
     mode: TaskNoteSyncModalMode = "note";
@@ -26,7 +26,7 @@ export class TaskNoteSyncModal extends Modal {
     previewEl: HTMLElement | null = null;
     blockAnalysis: TaskNoteDidaBlockAnalysis | null = null;
     selectedBlockIndex = -1;
-    blockHeader = "> [!didasync]";
+    blockHeader = "> [!didafocus]";
     blockRangeType: "day" | "custom" = "day";
     blockBaseDate = "";
     blockStartDate = "";
@@ -34,7 +34,7 @@ export class TaskNoteSyncModal extends Modal {
     blockProjectScope: "all" | "custom" = "all";
     blockProjectKeys: string[] = [];
 
-    constructor(app: App, plugin: DidaSyncPlugin, sourceFile: TFile | null = null) {
+    constructor(app: App, plugin: DidaFocusPlugin, sourceFile: TFile | null = null) {
         super(app);
         this.plugin = plugin;
         this.sourceFile = sourceFile;
@@ -265,7 +265,7 @@ export class TaskNoteSyncModal extends Modal {
             .setDesc(this.plugin.t("taskNote.block.title.desc"))
             .addDropdown((dropdown) => {
                 const configured = (this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!todo]").trim();
-                const headers = Array.from(new Set([configured, "> [!didasync]", this.blockHeader].filter(Boolean)));
+                const headers = Array.from(new Set([configured, "> [!didafocus]", this.blockHeader].filter(Boolean)));
                 headers.forEach((header) => dropdown.addOption(header, header));
                 dropdown
                     .setValue(this.blockHeader)
@@ -371,7 +371,7 @@ export class TaskNoteSyncModal extends Modal {
 
     initializeBlockForm() {
         const today = this.baseDate || this.plugin.taskNoteSyncManager.formatDateOnly(new Date());
-        this.blockHeader = (this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didasync]").trim();
+        this.blockHeader = (this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didafocus]").trim();
         this.blockRangeType = "day";
         this.blockBaseDate = today;
         this.blockStartDate = today;
@@ -388,7 +388,7 @@ export class TaskNoteSyncModal extends Modal {
         const item = this.blockAnalysis?.items.find((candidate) => candidate.blockIndex === this.selectedBlockIndex);
         if (!item) {
             this.selectedBlockIndex = -1;
-            this.blockHeader = (this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didasync]").trim();
+            this.blockHeader = (this.plugin.settings.taskNoteSyncTargetBlockHeader || "> [!didafocus]").trim();
             return;
         }
 
@@ -411,7 +411,7 @@ export class TaskNoteSyncModal extends Modal {
         this.blockProjectScope = this.blockProjectKeys.length > 0 ? "custom" : "all";
     }
 
-    buildBlockConfig(): DidaSyncBlockConfig {
+    buildBlockConfig(): DidaFocusBlockConfig {
         const range = this.blockRangeType === "custom"
             ? this.plugin.taskNoteSyncManager.createRange("custom", this.blockStartDate, this.blockEndDate)
             : this.plugin.taskNoteSyncManager.createRange("day", this.blockBaseDate);

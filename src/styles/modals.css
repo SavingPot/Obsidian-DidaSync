@@ -1,21 +1,21 @@
 /* modals.css — 独立弹窗、四象限、番茄钟、任务写入笔记、笔记同步与确认框 */
 
 /* 滴答清单同步插件样式 */
-.dida-sync-modal {
+.dida-focus-modal {
     max-width: 500px;
 }
 
-.dida-sync-modal h2 {
+.dida-focus-modal h2 {
     margin-bottom: 20px;
     color: var(--text-accent);
 }
 
-.dida-sync-modal p {
+.dida-focus-modal p {
     margin-bottom: 15px;
     line-height: 1.5;
 }
 
-.dida-sync-modal a {
+.dida-focus-modal a {
     color: var(--text-accent);
     text-decoration: none;
     padding: var(--dida-space-8) var(--dida-space-16);
@@ -25,11 +25,11 @@
     margin-bottom: 15px;
 }
 
-.dida-sync-modal a:hover {
+.dida-focus-modal a:hover {
     background: var(--background-modifier-hover);
 }
 
-.dida-sync-modal input {
+.dida-focus-modal input {
     width: 100%;
     padding: var(--dida-space-8);
     border: 1px solid var(--background-modifier-border);
@@ -39,7 +39,7 @@
     margin-bottom: 15px;
 }
 
-.dida-sync-modal button {
+.dida-focus-modal button {
     padding: 8px 16px;
     background: var(--interactive-accent);
     color: var(--text-on-accent);
@@ -48,7 +48,7 @@
     cursor: pointer;
 }
 
-.dida-sync-modal button:hover {
+.dida-focus-modal button:hover {
     background: var(--interactive-accent-hover);
 }
 
@@ -1282,32 +1282,32 @@
     color: var(--text-error);
 }
 
-.dida-sync-failure-modal .dida-sync-failure-summary {
+.dida-focus-failure-modal .dida-focus-failure-summary {
     color: var(--text-muted);
     margin-bottom: 0.75em;
 }
 
-.dida-sync-failure-actions {
+.dida-focus-failure-actions {
     display: flex;
     gap: var(--dida-space-8);
     margin-top: var(--dida-space-12);
 }
 
-.dida-sync-failure-list {
+.dida-focus-failure-list {
     max-height: 55vh;
     overflow-y: auto;
     padding-right: 0.5em;
 }
 
-.dida-sync-failure-list li {
+.dida-focus-failure-list li {
     margin-bottom: 0.8em;
 }
 
-.dida-sync-failure-title {
+.dida-focus-failure-title {
     font-weight: 600;
 }
 
-.dida-sync-failure-meta, .dida-sync-failure-reason, .dida-sync-failure-empty {
+.dida-focus-failure-meta, .dida-focus-failure-reason, .dida-focus-failure-empty {
     color: var(--text-muted);
     font-size: var(--font-small);
     margin-top: 0.2em;
@@ -1621,7 +1621,7 @@
     cursor: grabbing;
 }
 
-/* 任务删除确认浮层：覆盖并居中于 DidaSync 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
+/* 任务删除确认浮层：覆盖并居中于 DidaFocus 视图 / 时间线窗口内部，而不是整个 Obsidian 窗口。
 宿主容器作为绝对定位参照；本身非 static 的宿主（如 fixed 的时间线窗口）不需要补类。 */
 .dida-confirm-host {
     position: relative;

@@ -1,17 +1,17 @@
 import { Modal, Notice, setIcon } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DatePickerModal } from "./DatePickerModal";
 import { DidaTask } from "../types";
 
 export class CompletedTasksModal extends Modal {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     startFieldEl: HTMLElement | null = null;
     endFieldEl: HTMLElement | null = null;
     resultEl: HTMLElement | null = null;
     loadingEl: HTMLElement | null = null;
     currentQuery: any = {};
 
-    constructor(app: any, plugin: DidaSyncPlugin) {
+    constructor(app: any, plugin: DidaFocusPlugin) {
         super(app);
         this.plugin = plugin;
         this.currentQuery = {

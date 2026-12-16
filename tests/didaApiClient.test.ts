@@ -25,7 +25,7 @@ const originalLoad = (Module as any)._load;
         };
     }
     if (request === "../main" || request.endsWith("/main")) {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     if (request.includes("AuthUrlModal")) {
         return { AuthUrlModal: class AuthUrlModal { open() { authUrlModalOpenCount++; } } };

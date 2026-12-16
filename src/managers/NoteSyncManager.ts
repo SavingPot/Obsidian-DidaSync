@@ -1,5 +1,5 @@
 import { App, normalizePath, Notice, TFile } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { DUPLICATE_LOCAL_FILE_MARKER, DidaNoteSyncRecord, DidaNoteSyncRunSource, DidaNoteSyncStatus, DidaNoteSyncSummary, DidaTask, INBOX_PROJECT_NAME } from "../types";
 import { resolveWholeEntityConflict } from "../sync/WholeEntityConflictPolicy";
 import { LocalDeletionTracker } from "../sync/LocalDeletionTracker";
@@ -29,10 +29,10 @@ const DUPLICATE_LOCAL_FILE_ERROR = "检测到多个本地 Markdown 拥有相同 
 
 export class NoteSyncManager {
     app: App;
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     private localDeletionTracker: LocalDeletionTracker;
 
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         this.app = app;
         this.plugin = plugin;
         this.localDeletionTracker = new LocalDeletionTracker(app, plugin);

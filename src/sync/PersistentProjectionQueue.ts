@@ -1,7 +1,7 @@
-import { DidaSyncSettings, SyncProjectionOperation } from "../types";
+import { DidaFocusSettings, SyncProjectionOperation } from "../types";
 
 interface ProjectionQueueHost {
-    settings: DidaSyncSettings;
+    settings: DidaFocusSettings;
     saveSettings(): Promise<void>;
 }
 

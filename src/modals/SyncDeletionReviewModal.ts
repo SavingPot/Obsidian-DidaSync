@@ -1,12 +1,12 @@
 import { App, Modal, Setting } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { MessageKey, MessageParams } from "../i18n";
 import { SyncDeletionCandidate } from "../types";
 
 export class SyncDeletionReviewModal extends Modal {
     constructor(
         app: App,
-        private plugin: DidaSyncPlugin,
+        private plugin: DidaFocusPlugin,
         private candidate: SyncDeletionCandidate,
         private resolveCandidate: (action: "delete_remote" | "detach") => Promise<void>,
         private closed?: () => void

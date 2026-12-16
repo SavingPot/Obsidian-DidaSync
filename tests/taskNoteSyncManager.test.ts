@@ -26,7 +26,7 @@ const obsidianMock = {
         return obsidianMock;
     }
     if (request === "../main" || request.endsWith("/main")) {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     return originalLoad.call(this, request, parent, isMain);
 };
@@ -34,7 +34,7 @@ const obsidianMock = {
 async function run() {
     const { TaskNoteSyncManager } = require("../src/managers/TaskNoteSyncManager");
     const { TFile } = require("obsidian");
-    const file = new TFile("DidaSync/2026-06-24.md");
+    const file = new TFile("DidaFocus/2026-06-24.md");
     const vaultData = new Map<string, string>([[file.path, "# Day\n"]]);
     const abstractFiles = new Map<string, any>([[file.path, file]]);
     const createdFolders: string[] = [];
@@ -72,7 +72,7 @@ async function run() {
             ],
             taskNoteSyncUseRemoteQuery: false,
             taskNoteSyncTargetBlockHeader: "> [!todo]",
-            taskNoteSyncFolder: "DidaSync",
+            taskNoteSyncFolder: "DidaFocus",
             taskNoteSyncWeekStart: "monday",
             taskNoteSyncPathPatterns: { day: "", week: "", month: "", year: "" }
         },
@@ -111,7 +111,7 @@ async function run() {
     assert.match(written, /> - \[ \] Beta/);
 
     await manager.saveDidaBlockConfigInFile(file, {
-        header: "> [!didasync]",
+        header: "> [!didafocus]",
         config: { range: "2026-06-24~2026-06-25", projects: ["id:p1"] }
     });
     const analysis = await manager.analyzeDidaBlocksInFile(file);
@@ -121,7 +121,7 @@ async function run() {
 
     await manager.syncDidaBlocksInFile(file);
     const syncedBlock = vaultData.get(file.path) || "";
-    assert.match(syncedBlock, /<!-- didasync:start -->/);
+    assert.match(syncedBlock, /<!-- didafocus:start -->/);
     assert.match(syncedBlock, /Beta/);
 
     let remoteFilters: any = null;

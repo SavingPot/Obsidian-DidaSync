@@ -1,4 +1,4 @@
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { parseTaskLine } from "../taskLineFormat";
 
 export interface NativeTask {
@@ -21,11 +21,11 @@ export interface NativeTask {
 }
 
 export class NativeTaskSyncManager {
-    plugin: DidaSyncPlugin;
+    plugin: DidaFocusPlugin;
     taskRegex: RegExp;
     isOnline: boolean;
 
-    constructor(plugin: DidaSyncPlugin) {
+    constructor(plugin: DidaFocusPlugin) {
         this.plugin = plugin;
         this.taskRegex = /^(\s*)-\s*\[([ x])\]\s*(.+?)(\s*\[🔗Dida\]\(obsidian:\/\/dida-task\?didaId=([a-zA-Z0-9]+)\))?$/gm;
         this.isOnline = navigator.onLine;

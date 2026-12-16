@@ -1,18 +1,18 @@
 import { App, Setting } from "obsidian";
-import DidaSyncPlugin from "../../main";
+import DidaFocusPlugin from "../../main";
 import { ProjectVisibilityModal } from "../../modals/ProjectVisibilityModal";
 import { TaskNoteProjectPickerModal } from "../../modals/TaskNoteProjectPickerModal";
 import { AbstractSettingsView } from "./abstract-settings-view";
 
 export class SyncSettingsView extends AbstractSettingsView {
-    constructor(app: App, plugin: DidaSyncPlugin) {
+    constructor(app: App, plugin: DidaFocusPlugin) {
         super(app, plugin);
     }
 
     render(containerEl: HTMLElement): void {
-        containerEl.createEl("h3", { text: this.t("settings.sync.heading.basic") });
+        const basicSection = this.addSection(containerEl, this.t("settings.sync.heading.basic"), { open: true });
 
-        new Setting(containerEl)
+        new Setting(basicSection)
             .setName(this.t("settings.sync.autoSync.name"))
             .setDesc(this.t("settings.sync.autoSync.desc"))
             .addToggle((toggle) => toggle
@@ -23,7 +23,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     this.plugin.setupAutoSync();
                 }));
 
-        new Setting(containerEl)
+        new Setting(basicSection)
             .setName(this.t("settings.sync.interval.name"))
             .setDesc(this.t("settings.sync.interval.desc"))
             .addSlider((slider) => slider
@@ -36,7 +36,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     this.plugin.setupAutoSync();
                 }));
 
-        new Setting(containerEl)
+        new Setting(basicSection)
             .setName(this.t("settings.sync.manual.name"))
             .setDesc(this.t("settings.sync.manual.desc"))
             .addButton((button) => button
@@ -45,9 +45,9 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.manualSync();
                 }));
 
-        containerEl.createEl("h3", { text: this.t("settings.sync.heading.visibility") });
+        const visibilitySection = this.addSection(containerEl, this.t("settings.sync.heading.visibility"), { open: true });
 
-        new Setting(containerEl)
+        new Setting(visibilitySection)
             .setName(this.t("settings.sync.showArchived.name"))
             .setDesc(this.t("settings.sync.showArchived.desc"))
             .addDropdown((dropdown) => dropdown
@@ -66,7 +66,7 @@ export class SyncSettingsView extends AbstractSettingsView {
         const hiddenCount = configurableProjects
             .filter((project) => !this.plugin.isProjectVisible(project.id, project.name))
             .length;
-        new Setting(containerEl)
+        new Setting(visibilitySection)
             .setName(this.t("settings.sync.visibility.name"))
             .setDesc(this.t("settings.sync.visibility.desc", { hidden: hiddenCount, total: configurableProjects.length }))
             .addButton((button) => button
@@ -78,12 +78,12 @@ export class SyncSettingsView extends AbstractSettingsView {
                     }).open();
                 }));
 
-        containerEl.createEl("h3", { text: this.t("settings.sync.heading.native") });
+        const nativeSection = this.addSection(containerEl, this.t("settings.sync.heading.native"), { open: false });
 
-        const nativeInfo = containerEl.createDiv("dida-settings-info dida-settings-info--primary");
+        const nativeInfo = nativeSection.createDiv("dida-settings-info dida-settings-info--primary");
         nativeInfo.setText(this.t("settings.sync.nativeInfo"));
 
-        const nativeTaskSyncSetting = new Setting(containerEl)
+        const nativeTaskSyncSetting = new Setting(nativeSection)
             .setName(this.t("settings.sync.nativeEnable.name"))
             .setDesc(this.t("settings.sync.nativeEnable.desc"))
             .addToggle((toggle) => toggle
@@ -94,7 +94,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         this.addReloadNote(nativeTaskSyncSetting, this.t("settings.reloadNote.toggle"));
 
-        new Setting(containerEl)
+        new Setting(nativeSection)
             .setName(this.t("settings.sync.indentedSubtasks.name"))
             .setDesc(this.t("settings.sync.indentedSubtasks.desc"))
             .addToggle((toggle) => toggle
@@ -104,12 +104,12 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
-        containerEl.createEl("h3", { text: this.t("settings.sync.heading.notes") });
+        const notesSection = this.addSection(containerEl, this.t("settings.sync.heading.notes"), { open: false });
 
-        const didaNoteInfo = containerEl.createDiv("dida-settings-info dida-settings-info--primary");
+        const didaNoteInfo = notesSection.createDiv("dida-settings-info dida-settings-info--primary");
         didaNoteInfo.setText(this.t("settings.sync.noteInfo"));
 
-        new Setting(containerEl)
+        new Setting(notesSection)
             .setName(this.t("settings.sync.noteEnable.name"))
             .setDesc(this.t("settings.sync.noteEnable.desc"))
             .addToggle((toggle) => toggle
@@ -120,7 +120,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     this.plugin.refreshTaskView();
                 }));
 
-        new Setting(containerEl)
+        new Setting(notesSection)
             .setName(this.t("settings.sync.noteFolder.name"))
             .setDesc(this.t("settings.sync.noteFolder.desc"))
             .addText((text) => text
@@ -131,7 +131,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(notesSection)
             .setName(this.t("settings.sync.projects.name"))
             .setDesc(this.t("settings.sync.projects.desc", { count: (this.plugin.settings.didaNoteSyncProjectIds || []).length }))
             .addButton((button) => button
@@ -159,7 +159,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     ).open();
                 }));
 
-        new Setting(containerEl)
+        new Setting(notesSection)
             .setName(this.t("settings.sync.runNow.name"))
             .setDesc(this.t("settings.sync.runNow.desc"))
             .addButton((button) => button
@@ -168,12 +168,12 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.syncDidaNotes();
                 }));
 
-        containerEl.createEl("h3", { text: this.t("settings.sync.heading.taskNote") });
+        const taskNoteSection = this.addSection(containerEl, this.t("settings.sync.heading.taskNote"), { open: false });
 
-        const noteSyncInfo = containerEl.createDiv("dida-settings-info dida-settings-info--primary");
+        const noteSyncInfo = taskNoteSection.createDiv("dida-settings-info dida-settings-info--primary");
         noteSyncInfo.setText(this.t("settings.sync.taskNoteInfo"));
 
-        new Setting(containerEl)
+        new Setting(taskNoteSection)
             .setName(this.t("settings.sync.blockHeader.name"))
             .setDesc(this.t("settings.sync.blockHeader.desc"))
             .addText((text) => text
@@ -184,12 +184,12 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
-        const rootFolderSetting = new Setting(containerEl)
+        const rootFolderSetting = new Setting(taskNoteSection)
             .setName(this.t("settings.sync.rootFolder.name"))
             .setDesc(this.t("settings.sync.rootFolder.desc"))
             .addText((text) => text
-                .setPlaceholder("DidaSync")
-                .setValue(this.plugin.settings.taskNoteSyncFolder || "DidaSync")
+                .setPlaceholder("DidaFocus")
+                .setValue(this.plugin.settings.taskNoteSyncFolder || "DidaFocus")
                 .onChange(async (value) => {
                     this.plugin.settings.taskNoteSyncFolder = value;
                     await this.plugin.saveSettings();
@@ -197,7 +197,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         const rootFolderPreview = this.appendSettingPreview(rootFolderSetting, this.getTaskNoteRootFolderPreviewText());
 
-        const dayPathSetting = new Setting(containerEl)
+        const dayPathSetting = new Setting(taskNoteSection)
             .setName(this.t("settings.sync.dayPath.name"))
             .setDesc(this.t("settings.sync.pathDesc.plain"))
             .addText((text) => text
@@ -210,7 +210,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         const dayPathPreview = this.appendSettingPreview(dayPathSetting, this.getTaskNotePathPreviewText("day"));
 
-        const weekPathSetting = new Setting(containerEl)
+        const weekPathSetting = new Setting(taskNoteSection)
             .setName(this.t("settings.sync.weekPath.name"))
             .setDesc(this.t("settings.sync.weekPath.desc"))
             .addText((text) => text
@@ -223,7 +223,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         const weekPathPreview = this.appendSettingPreview(weekPathSetting, this.getTaskNotePathPreviewText("week"));
 
-        const monthPathSetting = new Setting(containerEl)
+        const monthPathSetting = new Setting(taskNoteSection)
             .setName(this.t("settings.sync.monthPath.name"))
             .setDesc(this.t("settings.sync.pathDesc.plain"))
             .addText((text) => text
@@ -236,7 +236,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         const monthPathPreview = this.appendSettingPreview(monthPathSetting, this.getTaskNotePathPreviewText("month"));
 
-        const yearPathSetting = new Setting(containerEl)
+        const yearPathSetting = new Setting(taskNoteSection)
             .setName(this.t("settings.sync.yearPath.name"))
             .setDesc(this.t("settings.sync.yearPath.desc"))
             .addText((text) => text
@@ -249,7 +249,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                 }));
         const yearPathPreview = this.appendSettingPreview(yearPathSetting, this.getTaskNotePathPreviewText("year"));
 
-        new Setting(containerEl)
+        new Setting(taskNoteSection)
             .setName(this.t("settings.sync.createNew.name"))
             .setDesc(this.t("settings.sync.createNew.desc"))
             .addToggle((toggle) => toggle
@@ -259,7 +259,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(taskNoteSection)
             .setName(this.t("settings.sync.weekStart.name"))
             .setDesc(this.t("settings.sync.weekStart.desc"))
             .addDropdown((dropdown) => dropdown
@@ -272,7 +272,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     weekPathPreview.setText(this.getTaskNotePathPreviewText("week"));
                 }));
 
-        new Setting(containerEl)
+        new Setting(taskNoteSection)
             .setName(this.t("settings.sync.remoteQuery.name"))
             .setDesc(this.t("settings.sync.remoteQuery.desc"))
             .addToggle((toggle) => toggle
@@ -282,7 +282,7 @@ export class SyncSettingsView extends AbstractSettingsView {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(taskNoteSection)
             .setName(this.t("settings.sync.scope.name"))
             .setDesc(this.getTaskNoteProjectScopePreviewText())
             .addDropdown((dropdown) => dropdown

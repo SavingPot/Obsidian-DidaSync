@@ -16,7 +16,7 @@ const originalLoad = (Module as any)._load;
         };
     }
     if (request.endsWith("/main") || request === "../main") {
-        return class DidaSyncPlugin { };
+        return class DidaFocusPlugin { };
     }
     if (request.endsWith("/views/TaskView") || request === "../views/TaskView") {
         return { TASK_VIEW_TYPE: "dida-task-view", TaskView: class TaskView { } };

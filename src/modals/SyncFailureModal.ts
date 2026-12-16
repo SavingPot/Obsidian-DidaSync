@@ -1,16 +1,16 @@
 import { Modal, Notice } from "obsidian";
-import DidaSyncPlugin from "../main";
+import DidaFocusPlugin from "../main";
 import { ColorFetchFailure, SyncFailureDetail, SyncResult } from "../types";
 
 export class SyncFailureModal extends Modal {
-    constructor(app: any, private plugin: DidaSyncPlugin, private result: SyncResult) {
+    constructor(app: any, private plugin: DidaFocusPlugin, private result: SyncResult) {
         super(app);
     }
 
     onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.addClass("dida-sync-failure-modal");
+        contentEl.addClass("dida-focus-failure-modal");
 
         const details = this.result.failedDetails || [];
         const scopeFailures = this.result.failedScopes || [];
@@ -28,7 +28,7 @@ export class SyncFailureModal extends Modal {
                 : this.plugin.t("modal.syncFailure.title")
         });
 
-        const summary = contentEl.createDiv("dida-sync-failure-summary");
+        const summary = contentEl.createDiv("dida-focus-failure-summary");
         if (colorOnly) {
             summary.setText(this.plugin.t("modal.colorFetchFailure.summary"));
         } else {
@@ -41,27 +41,27 @@ export class SyncFailureModal extends Modal {
 
         const totalItems = details.length + effectiveScopeFailures.length + operationFailures.length + colorFetchFailures.length;
         if (totalItems === 0) {
-            contentEl.createDiv({ text: this.plugin.t("modal.syncFailure.empty"), cls: "dida-sync-failure-empty" });
+            contentEl.createDiv({ text: this.plugin.t("modal.syncFailure.empty"), cls: "dida-focus-failure-empty" });
             return;
         }
 
-        const list = contentEl.createEl("ol", { cls: "dida-sync-failure-list" });
+        const list = contentEl.createEl("ol", { cls: "dida-focus-failure-list" });
         for (const detail of details) this.renderDetail(list, detail);
         for (const scope of effectiveScopeFailures) {
             const item = list.createEl("li");
-            item.createEl("div", { text: this.plugin.t("modal.syncFailure.scope", { scope }), cls: "dida-sync-failure-title" });
-            item.createEl("div", { text: this.plugin.t("modal.syncFailure.scopeReason"), cls: "dida-sync-failure-reason" });
+            item.createEl("div", { text: this.plugin.t("modal.syncFailure.scope", { scope }), cls: "dida-focus-failure-title" });
+            item.createEl("div", { text: this.plugin.t("modal.syncFailure.scopeReason"), cls: "dida-focus-failure-reason" });
         }
         for (const failure of colorFetchFailures) this.renderColorFailure(list, failure);
         if (details.length === 0) {
             for (const reason of operationFailures) {
                 const item = list.createEl("li");
-                item.createEl("div", { text: this.plugin.t("modal.syncFailure.operationFailed"), cls: "dida-sync-failure-title" });
-                item.createEl("div", { text: this.plugin.t("modal.syncFailure.reason", { reason }), cls: "dida-sync-failure-reason" });
+                item.createEl("div", { text: this.plugin.t("modal.syncFailure.operationFailed"), cls: "dida-focus-failure-title" });
+                item.createEl("div", { text: this.plugin.t("modal.syncFailure.reason", { reason }), cls: "dida-focus-failure-reason" });
             }
         }
 
-        const actions = contentEl.createDiv("dida-sync-failure-actions");
+        const actions = contentEl.createDiv("dida-focus-failure-actions");
         if (!colorOnly) {
             const retry = actions.createEl("button", {
                 text: this.plugin.t("modal.syncFailure.retry"),
@@ -84,14 +84,14 @@ export class SyncFailureModal extends Modal {
         const label = failure.target === "projects"
             ? this.plugin.t("modal.colorFetchFailure.projects")
             : this.plugin.t("modal.colorFetchFailure.tags");
-        item.createEl("div", { text: label, cls: "dida-sync-failure-title" });
+        item.createEl("div", { text: label, cls: "dida-focus-failure-title" });
         item.createEl("div", {
             text: this.plugin.t("modal.colorFetchFailure.endpoint", { endpoint: failure.endpoint }),
-            cls: "dida-sync-failure-meta"
+            cls: "dida-focus-failure-meta"
         });
         item.createEl("div", {
             text: this.plugin.t("modal.syncFailure.reason", { reason: failure.reason }),
-            cls: "dida-sync-failure-reason"
+            cls: "dida-focus-failure-reason"
         });
     }
 
@@ -99,10 +99,10 @@ export class SyncFailureModal extends Modal {
         const item = list.createEl("li");
         const title = detail.title?.trim() || detail.localTaskId || detail.didaId || this.plugin.t("common.untitledTask");
         const operation = this.getOperationLabel(detail.operation);
-        item.createEl("div", { text: `${title} · ${operation}`, cls: "dida-sync-failure-title" });
-        if (detail.projectName) item.createEl("div", { text: this.plugin.t("modal.syncFailure.projectLabel", { name: this.plugin.getProjectDisplayName(detail.projectName) }), cls: "dida-sync-failure-meta" });
-        item.createEl("div", { text: this.plugin.t("modal.syncFailure.reason", { reason: detail.reason }), cls: "dida-sync-failure-reason" });
-        if (detail.attempts) item.createEl("div", { text: this.plugin.t("modal.syncFailure.retried", { count: detail.attempts }), cls: "dida-sync-failure-meta" });
+        item.createEl("div", { text: `${title} · ${operation}`, cls: "dida-focus-failure-title" });
+        if (detail.projectName) item.createEl("div", { text: this.plugin.t("modal.syncFailure.projectLabel", { name: this.plugin.getProjectDisplayName(detail.projectName) }), cls: "dida-focus-failure-meta" });
+        item.createEl("div", { text: this.plugin.t("modal.syncFailure.reason", { reason: detail.reason }), cls: "dida-focus-failure-reason" });
+        if (detail.attempts) item.createEl("div", { text: this.plugin.t("modal.syncFailure.retried", { count: detail.attempts }), cls: "dida-focus-failure-meta" });
     }
 
     private getOperationLabel(operation?: string) {

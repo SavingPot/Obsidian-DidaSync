@@ -94,7 +94,7 @@ const completedTask = { status: 2, completedTime: null as string | null };
 assert.equal(ensureTaskCompletedTime(completedTask, new Date("2026-06-26T04:05:06.000Z")), completedTask.completedTime);
 assert.equal(typeof completedTask.completedTime, "string");
 
-// 原生菜单在 DidaSync 自定义浮层打开时被抬到最高层之上（移动端底部选择框不再被详情盖住）
+// 原生菜单在 DidaFocus 自定义浮层打开时被抬到最高层之上（移动端底部选择框不再被详情盖住）
 const fakeBg: any = { classList: { contains: (name: string) => name === "suggestion-bg" }, style: { zIndex: "" } };
 const fakeMenuEl: any = { style: { zIndex: "" }, previousElementSibling: fakeBg };
 elevateMenuAboveLayers({ dom: fakeMenuEl } as any);
