@@ -30,6 +30,12 @@ interface RemotePullState {
     inboxSucceeded: boolean;
 }
 
+export interface PendingOperationsFlushResult {
+    uploaded: number;
+    failed: string[];
+    failures: SyncFailureDetail[];
+}
+
 export class TaskSyncService {
     plugin: DidaSyncPlugin;
     isSyncing: boolean = false;
@@ -39,6 +45,8 @@ export class TaskSyncService {
     private remoteCommandExecutor: RemoteCommandExecutor;
     private projectionQueue: PersistentProjectionQueue;
     private remoteSnapshotLoader: TaskRemoteSnapshotLoader;
+    /** 串行化 flush：并发调用方共用同一条队列，避免两轮 flush 同时处理同一个 outbox operation。 */
+    private flushChain: Promise<PendingOperationsFlushResult> = Promise.resolve({ uploaded: 0, failed: [], failures: [] });
     private _remoteProjectListCache: Map<string, { at: number; ids: Set<string> | null }> = new Map();
 
     constructor(plugin: DidaSyncPlugin) {
@@ -405,7 +413,22 @@ export class TaskSyncService {
         if (operation) await this.outbox.markFailed(operation, error);
     }
 
-    async flushPendingOperations(): Promise<{ uploaded: number; failed: string[]; failures: SyncFailureDetail[] }> {
+    /**
+     * 串行执行远端刷写。
+     * 批量操作会对每个任务并发调用本方法；如果不排队，多轮 flush 会各自快照同一批 outbox
+     * operation，同一个任务可能被重复 move/update（重复计数、失败误标、重复请求）。
+     * 本地状态更新与界面刷新仍由调用方并行完成，这里只给远端刷写加互斥。
+     */
+    flushPendingOperations(): Promise<PendingOperationsFlushResult> {
+        const previous = this.flushChain;
+        const next = previous
+            .catch((): PendingOperationsFlushResult => ({ uploaded: 0, failed: [], failures: [] }))
+            .then(() => this.flushPendingOperationsInternal());
+        this.flushChain = next.catch((): PendingOperationsFlushResult => ({ uploaded: 0, failed: [], failures: [] }));
+        return next;
+    }
+
+    private async flushPendingOperationsInternal(): Promise<PendingOperationsFlushResult> {
         let uploaded = 0;
         const failed: string[] = [];
         const failures: SyncFailureDetail[] = [];
